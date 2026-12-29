@@ -38,9 +38,9 @@ awk -F '\t' '$2=="function" && $4=="src/agent.rs::continue_goal" {print $10,$11,
 ```
 
 - `coverage-v1` identifies a Rust declaration by `(subject, guard)` and keeps the syn fingerprint. Count distinct keys, not rows: one function can have multiple replay links. `level` is the linked Lean declaration’s abstraction level, not an assessment of Rust proof strength. `replay-link` means the indexes agree about the owner, theorem, test and receipt, **not** that this run passed. Use the full gate for fresh AST and behavior checks.
-- [State owners](coverage/owners.tsv) name reviewed `/goal` and adapter boundaries. `source-note` is a source observation; `unmodeled` means no registered contract here. `unknown` records missing attribution, `-` an absent or inapplicable field. The [module map](coverage/modules.tsv) supplies a source boundary, entry surface and possible effects for each production module. `module:` and `module scope:` are inherited context for functions and guards without a more specific review, not an assertion that every function performs those effects. Domain and target alone are not state ownership or reachability. Tests, experiments and exclusions have separate scopes and reasons.
-- [The generator](coverage/matrix.py) follows the workspace’s literal manifests and conventional module layout. It captures inherited test edges, shared sources, feature declarations and single-line guard sites, not a compiler-resolved feature graph. The lexical scan may miss new syntax or match comments. Macro expansions, closures, dependency internals and remote services are not individually classified. Script detection uses Git entries, nonignored local files, executable modes and known paths or suffixes. The adapter list and effect annotations remain incomplete.
-- [Reviewed pins](coverage/pins.tsv) summarize ordered row groups, including unlinked declarations and raw script/module digests. For intentional changes generate a candidate with `python3 -B verification/coverage/matrix.py --summary > target/verification/candidate.tsv` **after** refreshing both indexes. Review the changed rows and source diff before replacing pins. Never regenerate the baseline inside a gate. [Controls](coverage/probe.py) reject missing rows, invalid proof links, removed exclusions, scripts and features, and coordinated deletion from all three declaration inputs.
+- [State owners](coverage/owners.tsv) name the owner, entry and effects of every production Rust declaration in this snapshot. `source-note` is a source observation; `unmodeled` means no registered contract here. `unknown` records missing attribution, `-` an absent or inapplicable field. The [module map](coverage/modules.tsv) supplies a source boundary, entry surface and possible effects for each production module. Only targets and modules may use `module:` context. A production function must keep its own record; each guard must resolve to one reviewed [selection boundary](coverage/supplement.tsv). Domain and target alone are not state ownership or reachability. Tests, experiments and exclusions have separate scopes and reasons.
+- [The generator](coverage/matrix.py) follows the workspace’s literal manifests and conventional module layout. It captures inherited test edges, shared sources, feature declarations and single-line guard sites, not a compiler-resolved feature graph. The lexical scan may miss new syntax or match comments. Macro expansions, closures, dependency internals and remote services are not individually classified. Script detection uses Git entries, nonignored local files, executable modes and known paths or suffixes. New operational scripts need explicit owner and effect entries. Adapter notes identify checkout entry points, not runtime-selected services or complete transitive effects.
+- [Reviewed pins](coverage/pins.tsv) summarize ordered row groups, including unlinked declarations and raw script/module digests. For intentional changes generate a candidate with `python3 -B verification/coverage/matrix.py --summary > target/verification/candidate.tsv` **after** refreshing both indexes. Review the changed rows and source diff before replacing pins. Never regenerate the baseline inside a gate. [Controls](coverage/probe.py) reject missing rows, invalid proof links, removed exclusions, scripts and features, and coordinated deletion from all five inputs (name baseline, symbol, footprint, owner and contract index).
 
 ## Qualified Rust contracts
 
@@ -310,6 +310,49 @@ These are one-part observations. The induction assumes serialized fresh
 terminal outcomes, normalized non-overflowing units and successful storage;
 control, space and plan checks are inputs. It does not establish arbitrary
 transport grouping, summary truth, crash atomicity or live ID freshness.
+
+### Interrupted automatic summary and capped restart
+
+[SummaryIntent](Coder/System/SummaryIntent.lean) joins the spending gate,
+settled turn histories and recovery. A submission freezes the owner and
+records the **billing ID, time, prompt and request**. Only a matching ID
+can settle that slot. A prompt match is not a billing identity: it suppresses
+automatic retries of uncertain work, not fresh attempts after known rejection.
+
+* `reservation` derives admission from the state at a particular prefix.
+  `history` and `partial_run` preserve the ordered list of complete intents:
+  the inherited slot plus accepted starts equals new closures plus the final
+  slot. `rows_exact` and `accounting` relate the billed subsequence to the
+  session ledger, including unusable responses. Rejection consumes the ID
+  without charging. A busy owner refuses a **proposal**, not a performed effect.
+* `durable` and `recovery_cut` join a persisted submission to the original
+  goal. With no durable answer, one unknown charge precedes parking. A second
+  recovery is inert. `after_commit` instead keeps the existing settlement.
+  `crash_sticky`, `duplicate` and `suppress` protect the missing price, prompt
+  marker and closed IDs after arbitrary legal suffixes.
+* [IntentReplay](Coder/System/IntentReplay.lean) `capped_resume` follows that
+  denial through the command interpreter. Even after intervening work a
+  capped resume cannot change the state. With a free slot and an existing
+  objective it fails preflight. `cap_matters` contrasts an uncapped model
+  restart: the unbudgeted goal becomes active, still at 27 units and with
+  unknown lifetime cost. This witness does not promise a later dispatch.
+
+`goal::goal_summary_interrupted` starts real Full goals, not seeded metadata.
+After a progress reply reports 20,000 microdollars, the test kills the process
+while the loopback server holds the automatic summary POST. It checks the
+submission hash and saved ID, the recovered timestamp, unchanged transcript,
+ordered journal and absence of a new request on two inspections and a $100
+capped resume. In both controllers the goal retains 27 units, now estimated:
+`usage_limited` if budgeted and `paused` otherwise. The subtotal survives;
+the lifetime total is unknown. `goalSummaryInterrupted` compares four
+40-field histories. Twelve controls challenge the charge, status, ordered
+observations, suppression and restart decision.
+
+The model assumes one serialized owner, faithful associations, fresh IDs,
+logical persistence and recovery before new work. The full list of closed
+IDs is proof history, not a Rust callback table. These tests do not establish
+UUID uniqueness, authentication, atomic writes, arbitrary transport races,
+manual retry policy or protection against rollback.
 
 ### Interactive replacement and spending
 

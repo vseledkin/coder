@@ -104,6 +104,10 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/compaction.rs::compact", "-", "System.SummaryBatch.splice", "goalSummaryActive"),
   ("src/agent.rs::SummaryAttempt::settle", "-", "System.SummaryCut.live_goal", "goalSummaryActive"),
   ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.SummaryGuard.after_budget", "goalSummaryActive"),
+  ("src/session/billing.rs::Session::submit_summary", "-", "System.SummaryIntent.reserve_iff", "goalSummaryInterrupted"),
+  ("src/session/billing.rs::Session::recover_billing", "-", "System.SummaryIntent.recovery_cut", "goalSummaryInterrupted"),
+  ("src/session/billing.rs::Session::uncertain_summary", "-", "System.SummaryIntent.crash_sticky", "goalSummaryInterrupted"),
+  ("src/agent.rs::check_cost", "-", "System.IntentReplay.capped_resume", "goalSummaryInterrupted"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

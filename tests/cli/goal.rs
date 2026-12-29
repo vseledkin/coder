@@ -3856,3 +3856,147 @@ fn goal_summary_active() {
     }
     design::observe("goalSummaryActive.json", &rows);
 }
+
+// Stop the actual foreground process with a submitted automatic summary.
+// Neither the goal nor the pending submission is written by the fixture.
+fn summary_interruption(graph: bool, budgeted: bool) -> Vec<u64> {
+    use wait_timeout::ChildExt;
+    let f = setup();
+    let mut cfg = f.read("config.json");
+    cfg["compaction"] = json!({"enabled":true,"threshold_tokens":1050,"keep_recent_tokens":1});
+    cfg["context_window"] = json!(32768);
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let mut args = vec!["--max-turns", "4", "--timeout-s", "15"];
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    } else {
+        args.extend(["--context-policy", "full"]);
+    }
+    let cmd = if budgeted {
+        "/goal --budget 300 verify the ledger"
+    } else {
+        "/goal verify the ledger"
+    };
+    let mut child = plain(&f, &args, cmd);
+    let mut wire = Vec::new();
+    let first = unknown_post(&f, &mut wire);
+    reply(first, 200, active_reply(text("first section checked"), 0));
+    let held = pending_goal_request(&f, &mut wire);
+    assert_eq!(wire[1]["instructions"], ACTIVE_SUMMARY_SYSTEM);
+    assert_eq!(wire[1]["tools"], json!([]));
+    let task = wire[1]["input"][0]["content"][0]["text"].as_str().unwrap();
+    assert!(task.contains("verify the ledger"));
+    let hash: String = Sha256::digest(task.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let saved = metadata(&f);
+    let stamp = &saved["summary_submission"];
+    let id = stamp["id"].as_str().unwrap();
+    assert!(!id.is_empty() && stamp["ts"].is_number());
+    assert_eq!(stamp["prompt_hash"], hash);
+    assert_ne!(id, saved["last_billing_id"]);
+    assert_eq!(saved["thread_goal"]["status"], "active");
+    assert_eq!(saved["thread_goal"]["tokens_used"], 27);
+    assert_eq!(saved["cost_known"], true);
+    assert_eq!(saved["usage_complete"], true);
+    let transcript = session(&f).join("transcript.json");
+    let before = fs::read(&transcript).unwrap();
+    let prefix = pending_goal_log(&f);
+    assert_eq!(prefix.last().unwrap()["type"], "compaction_start");
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    drop(held);
+    args.push("--continue");
+    let mut row = vec![
+        graph.into(),
+        budgeted.into(),
+        wire.len() as u64,
+        saved["model_calls"].as_u64().unwrap(),
+    ];
+    // Inspect twice, then explicitly request a restart with a generous cap.
+    // A denial must come from unknown lifetime price, not a small allowance.
+    for attempt in 0..3 {
+        let restart = attempt == 2;
+        if restart {
+            args.extend(["--max-cost-usd", "100"]);
+        }
+        let mut child = plain(&f, &args, if restart { "/goal resume" } else { "/goal" });
+        if child
+            .wait_timeout(Duration::from_secs(7))
+            .unwrap()
+            .is_none()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("reopen stalled with an outstanding summary");
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        assert!(f.server.try_recv().unwrap().is_none());
+        let error = String::from_utf8(out.stderr).unwrap();
+        let blocked = error.contains("Cannot enforce a cost limit without pricing and usage");
+        assert_eq!(blocked, restart, "{error}");
+        let meta = metadata(&f);
+        assert_eq!(fs::read(&transcript).unwrap(), before);
+        assert!(meta["summary_submission"].is_null() && meta["billing_receipt"].is_null());
+        assert_eq!(meta["last_billing_id"], id);
+        assert_eq!(meta["uncertain_summaries"][&hash], id);
+        let goal = &meta["thread_goal"];
+        for key in ["objective", "token_budget", "tokens_used"] {
+            assert_eq!(goal[key], saved["thread_goal"][key]);
+        }
+        assert_eq!(
+            goal["status"],
+            if budgeted { "usage_limited" } else { "paused" }
+        );
+        for key in [
+            "turn",
+            "input_tokens",
+            "cached_tokens",
+            "output_tokens",
+            "cost_usd",
+        ] {
+            assert_eq!(meta[key], saved[key], "{key}");
+        }
+        let journal = pending_goal_log(&f);
+        assert!(journal.starts_with(&prefix));
+        assert!(!journal.iter().any(|e| e["type"] == "compaction"));
+        let charges: Vec<_> = journal.iter().filter(|e| e["type"] == "usage").collect();
+        assert_eq!(charges.len(), 2);
+        assert_eq!(charges[0]["billing_id"], saved["last_billing_id"]);
+        let recovery = charges[1];
+        assert_eq!(recovery["billing_id"], id);
+        assert_eq!(recovery["ts"], stamp["ts"]);
+        assert_eq!(recovery["purpose"], "compaction");
+        assert_eq!(recovery["request_model"], stamp["model"]);
+        assert_eq!(recovery["usage_complete"], false);
+        assert_eq!(recovery["cost_known"], false);
+        row.extend([
+            (goal["status"] == "usage_limited").into(),
+            goal["tokens_used"].as_u64().unwrap(),
+            goal["estimated"].as_bool().unwrap().into(),
+            meta["turn"].as_u64().unwrap(),
+            meta["model_calls"].as_u64().unwrap(),
+            meta["usage_complete"].as_bool().unwrap().into(),
+            meta["cost_known"].as_bool().unwrap().into(),
+            active_micros(&meta["cost_usd"]),
+            meta["economics"]["summary_calls"].as_u64().unwrap(),
+            charges.len() as u64,
+            meta["uncertain_summaries"].as_object().unwrap().len() as u64,
+            blocked.into(),
+        ]);
+    }
+    row
+}
+
+#[test]
+fn goal_summary_interrupted() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for budgeted in [false, true] {
+            rows.push(summary_interruption(graph, budgeted));
+        }
+    }
+    design::observe("goalSummaryInterrupted.json", &rows);
+}

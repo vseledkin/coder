@@ -229,12 +229,6 @@ def contracts(verification, indexes, sources):
     return symbols, domains, expected, levels
 
 
-# No fallback to module-level attribution after the declaration review.
-# A new production file in a completed subtree requires its own owners too.
-REVIEWED = re.compile(r'^(?:src/(?:agent|compaction|console|control|goal|history|program|session|usage)(?:\.rs$|/)|'
-                      r'crates/(?:coder-scope|scope-window)/|voice/)')
-
-
 def rust(rows, roots, sources, args):
     paths = modules(roots, sources)
     symbols, domains, bindings, levels = contracts(args.verification, args.indexes, sources)
@@ -246,7 +240,7 @@ def rust(rows, roots, sources, args):
         require(kind in ('foreground', 'adapter', 'linked') and symbol not in anchors, f'bad anchor: {symbol}')
         anchors[symbol] = kind, owner, entry, effect
     seen = set()
-    for path, edges in paths.items():
+    for path, edges in sorted(paths.items()):
         targets = ','.join(sorted(t + ('[test]' if test else '') for t, test in edges))
         excluded = all(test for _, test in edges)
         common = dict(domain=domains.get(path, 'unknown'), target=targets)
@@ -291,10 +285,10 @@ def rust(rows, roots, sources, args):
                 rows.append(Row(kind, 'workspace', **base, owner=owner, entry=entry, effect=effect,
                                 evidence='source-note', gap='manual boundary; not execution evidence'))
         require(not links or owner not in ('unknown', '-'), f'missing replay owner: {symbol}')
-        if REVIEWED.match(path) and not links:
-            require(all(v == v.strip() and v not in ('unknown', '-') for v in (owner, entry, effect)),
-                    f'missing individual source review: {symbol}')
         if not links:
+            require(all(v == v.strip() and v not in ('unknown', '-') for v in (owner, entry, effect))
+                    and not owner.startswith('module: ') and not effect.startswith('module scope: '),
+                    f'missing individual source review: {symbol}')
             rows.append(Row('function', 'workspace', **base, owner=owner,
                             entry=entry, effect=effect,
                             gap='no reviewed replay link; effects not established'))
@@ -307,6 +301,32 @@ def rust(rows, roots, sources, args):
 
 def other(rows, tracked, sources):
     operations = {
+        '.github/workflows/homebrew.yml': ('Homebrew tap and prefix', 'compare formula, check fetched URL and digest in Lean, install and test'),
+        '.github/workflows/licenses.yml': ('CI license and packaging workspace', 'install tools, check licenses and build distribution'),
+        '.github/workflows/release-build.yml': ('tagged Linux candidates', 'verify version, package, upload artifacts and attest, not publish'),
+        '.github/workflows/verification.yml': ('CI model and implementation jobs', 'check models, replay implementation and inspect conformance log'),
+        'verification/Audit.lean': ('Lean environment', 'audit model imports, declarations, dependencies and allowed axioms'),
+        'verification/CheckCatalog.lean': ('bundled and offline model data', 'verify catalog rates, capabilities and effort values'),
+        'verification/CheckSigil.lean': ('offline retry cases', 'compare granted reply projections without executing a graph'),
+        'verification/Homebrew.lean': ('host package selection', 'compare supplied release URL and digest with immutable archive expectations'),
+        'verification/ProofIndex.lean': ('proof and source indexes', 'validate declaration attribution, documentation and replay links; export indexes'),
+        'verification/Scenarios.lean': ('product fixture inputs', 'emit ordered default or terminal journey pairs'),
+        'verification/Suite.lean': ('test plan and discovered results', 'check ownership and results and write observation list'),
+        'verification/VerifyUsage.lean': ('numeric usage stream', 'validate each cache partition and price before publishing totals'),
+        'verification/check-harbor.sh': ('Docker trial observations', 'validate external numeric data and run Lean comparison'),
+        'verification/check.sh': ('verification workspace', 'dispatch model or implementation gate, collect receipts, replay and challenge results'),
+        'verification/contract_probe.py': ('isolated proof-index copies', 'challenge symbol, fingerprint and link acceptance'),
+        'verification/control_probe.py': ('worker and diagnostic fixtures', 'exercise evidence failures and rejection diagnostics'),
+        'verification/controls.py': ('Lean control workers', 'run mutated cases and require intended rejection diagnostics'),
+        'verification/coverage/boundaries.py': ('assumptions and resources', 'check trust ranges, resource graph, joint edges and negative cases'),
+        'verification/coverage/check_profiles.py': ('support inventory', 'check profile outcomes, source pins and negative cases'),
+        'verification/coverage/check_supplement.py': ('checkout delta', 'check path assignments, source sites, selections and guard coverage'),
+        'verification/coverage/external.py': ('non-core producer inventory', 'check source bindings and optional receipt shapes, not value equality'),
+        'verification/coverage/matrix.py': ('coverage inventory', 'join checkout, owners and proof indexes and emit or compare matrix'),
+        'verification/coverage/probe.py': ('isolated inventory copies', 'mutate ownership and coverage inputs and require targeted failures'),
+        'verification/evidence.py': ('producer workspace', 'dispatch capture workers and publish checked output sets'),
+        'verification/install_probe.py': ('installation dry run', 'observe Make selection without installing packages'),
+        'verification/release_evidence.py': ('disposable release fixtures', 'exercise archive and approval checks with isolated keys and simulated services'),
         'Makefile': ('build workspace', 'dispatch builds, checks and packaging'),
         'Formula/coder-agent.rb': ('Homebrew prefix', 'install packaged binary'),
         'coder_harbor.py': ('Harbor environment', 'run Coder agent'),
@@ -342,10 +362,7 @@ def other(rows, tracked, sources):
               or (p.parent == Path('verification') and p.suffix == '.lean' and p.name != 'Coder.lean')):
             scope = 'test' if test else 'experiment' if experiment else 'operations'
             owner, effect = operations.pop(path, ('unknown', 'unknown'))
-            if path.startswith('.github/workflows/'):
-                owner, effect = 'CI runner', 'workflow: ' + p.stem
-            elif owner == 'unknown' and path.startswith('verification/'):
-                owner, effect = 'verification tooling', 'check or produce verification evidence'
+            require(scope != 'operations' or owner != 'unknown', f'missing operational owner: {path}')
             rows.append(Row('script', scope, path, entry=path, domain='operations', sha=digest(p.read_bytes()),
                             owner=owner, effect=effect,
                             evidence='unmodeled' if scope == 'operations' else 'excluded',
@@ -364,8 +381,25 @@ def other(rows, tracked, sources):
 MODULES = ['module', 'state-boundary', 'entry-surface', 'potential-effects']
 
 
-def attribute(rows, path):
+def guard_sites(path):
+    # Use the reviewed checkout delta, not the enclosing module's effects.
+    # check_supplement.py independently pins these ranges and their contents.
+    sites = defaultdict(list)
+    for key, scope, _, ranges, owner, entry, effect, gap in table(
+            path, 8, 'id scope paths sites owner entry effect gap'.split()):
+        if ranges == '-':
+            continue
+        for region in ranges.split(';'):
+            source, spans = region.rsplit(':', 1)
+            for span in spans.split(','):
+                endpoints = span.split('-')
+                sites[source].append((int(endpoints[0]), int(endpoints[-1]), key, scope, owner, entry, effect, gap))
+    return sites
+
+
+def attribute(rows, path, supplement):
     """Report the reviewed outer boundary, not inferred per-function behavior."""
+    sites = guard_sites(supplement)
     boundaries = {}
     for module, owner, entry, effect in table(path, 4, MODULES):
         require(module not in boundaries, f'duplicate module authority: {module}')
@@ -386,12 +420,19 @@ def attribute(rows, path):
                           gap='manifest selection only; runtime behavior not linked')
         elif r.kind == 'graph':
             yield replace(r, owner='Sigil program data', effect='supply graph to loader or viewer')
-        elif r.kind in ('bin', 'lib', 'cfg', 'module', 'function'):
+        elif r.kind == 'cfg':
+            source, line, _ = r.subject.rsplit(':', 2)
+            matches = [site for site in sites[source] if site[0] <= int(line) <= site[1]]
+            require(len(matches) == 1, f'guard attribution: {r.subject}')
+            _, _, key, scope, owner, entry, effect, gap = matches[0]
+            require(scope in ('optional', 'shipped', 'build'), f'non-product guard: {r.subject}')
+            yield replace(r, owner=owner, entry=entry, effect=effect, evidence='source-note',
+                          gap=f'{key}: {gap}')
+        elif r.kind == 'function':
+            yield r  # Keep the required individual review, even without a replay.
+        elif r.kind in ('bin', 'lib', 'module'):
             module = r.subject.partition(':')[0]
             owner, entry, effect = boundaries[module]
-            if r.kind == 'function' and r.owner != 'unknown':
-                yield r  # A reviewed source note is more specific than a module.
-                continue
             yield replace(r, owner='module: ' + owner, effect='module scope: ' + effect,
                           entry=r.entry if r.kind in ('bin', 'lib') else entry,
                           gap='module context only; individual effects and contract not established')
@@ -427,7 +468,7 @@ def generate(args):
     roots, sources = workspace(tracked, rows)
     rust(rows, roots, sources, args)
     other(rows, tracked, sources)
-    rows = list(attribute(rows, args.modules))
+    rows = list(attribute(rows, args.modules, args.supplement))
     rows.extend(local_sites(rows, args.verification / 'system-sites.tsv'))
     require(len(set(rows)) == len(rows), 'duplicate matrix row')
     return sorted(rows)
@@ -451,6 +492,7 @@ def main():
     parser.add_argument('--indexes', type=Path, default=Path('target/verification'))
     parser.add_argument('--owners', type=Path, default=HERE/'owners.tsv')
     parser.add_argument('--modules', type=Path, default=HERE/'modules.tsv')
+    parser.add_argument('--supplement', type=Path, default=HERE/'supplement.tsv')
     parser.add_argument('--summary', action='store_true', help='emit compact per-group review pins')
     parser.add_argument('--check', type=Path, help='verify an existing matrix (or --summary pins)')
     args = parser.parse_args()

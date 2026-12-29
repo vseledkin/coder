@@ -870,3 +870,1072 @@ adapter	src/usage/pricing.rs::tier	Selected tariff	Request pricing	Use nonnull l
 adapter	src/usage/report.rs::Meter::model_info	Resolved model report	Model inspection	Render window, limits, optional policy, tier quotes with publication and provenance caveats, catalog ages and sanitized capability metadata without live provider call
 adapter	src/usage/report.rs::amounts	Tariff caption	Price report	Format rates per million, masking unpublished reads and both write durations as unknown
 adapter	src/usage/report.rs::time	Snapshot age caption	Metadata report	Convert optional Unix seconds to UTC and whole days from now, warning on negative day count or falling back to unknown date
+adapter	src/terminal.rs::<Guard as Drop>::drop	Guard worker and update channel	Screen teardown	Send Quit, clear thread sender, join worker ignoring panic and emulate captured termination signal if present
+adapter	src/terminal.rs::<Input as From < String >>::from	New Input draft	String conversion	Set raw text and default origin, expansion, attachments and marks
+adapter	src/terminal.rs::<Restore as Drop>::drop	Restore terminal modes	Raw screen scope exit	Best-effort reset colors, cursor, mouse, paste, alternate screen, wrap and raw mode; poll stdin on macOS
+adapter	src/terminal.rs::<Termination as Drop>::drop	Termination signal registrations	Termination guard release	Drain registered handles and unregister each signal hook
+adapter	src/terminal.rs::Guard::start	Guard, signal flags and screen thread	Full-screen startup	Register TERM/HUP, enter raw alternate screen and spawn worker; cancel on run errors, restore terminal and optionally emit metrics or final rows
+adapter	src/terminal.rs::Guard::stopping	Termination signal flag	Control shutdown probe	Return whether a nonzero termination signal was recorded, not ordinary Ctrl-C state
+adapter	src/terminal.rs::Input::local_text	Input expansion and raw text	Local command detection	Return trailing-trimmed original only when no expansion exists
+adapter	src/terminal.rs::Input::prompt	Input prompt selection	Provider or queue text lookup	Prefer expanded content, otherwise borrow untrimmed original
+adapter	src/terminal.rs::Queue::followup	Shared input deque	Idle delivery preparation	Take entire queue under lock and delegate construction of one follow-up; no channel send here
+adapter	src/terminal.rs::Queue::lines	Queue mutex	Queue access	Lock shared deque and panic on poison rather than returning an empty queue
+adapter	src/terminal.rs::Queue::withdraw	Withdrawable input history	Queued draft recall	Remove last withdrawable item by position, leaving later shell entries in place
+adapter	src/terminal.rs::Screen::apply_updates	Screen inbox, redraw flag and follow-up queue	Event loop update drain	On idle take follow-up and log before best-effort send; coalesce progress and titles, stop on Quit and poll manual job
+adapter	src/terminal.rs::Screen::finish_thought	Thought buffer, last title and streamed log	Reasoning boundary	Cache finished title or clear on interruption, append available full summary in full mode and reset thought state
+adapter	src/terminal.rs::Screen::notice	Screen log entries	Local status message	Append branch while busy or standalone note while idle with supplied dim flag
+adapter	src/terminal.rs::Screen::run	Screen event loop and terminal backend	Worker main loop	Poll updates, voice, models and VT, draw dirty frames and dispatch input; release may open browser or copy selection, reporting failures; propagate terminal I/O errors
+adapter	src/terminal.rs::Screen::run_live	Live snapshot and thread-local update routing	Busy slash command	Temporarily capture UI updates, open prepared Scope or invoke live handler, restore sender and surface outputs or errors as notices
+adapter	src/terminal.rs::Screen::thought_title	Thinking mode and cached title	Activity label lookup	Hide when off; otherwise split current reasoning using readiness or fall back to last title
+adapter	src/terminal.rs::Screen::update	Screen log, draft, status and pending requests	Single UI update dispatch	Apply stream rollback or commit, restore failed queues and notify on receipt; dispatch login subprocess and context editor with different reply channels; Quit ends loop
+adapter	src/terminal.rs::active	Active update payload	Control work transition	Post busy flag; idle follow-up delivery is handled by the screen drain
+adapter	src/terminal.rs::agent_session	Session display payload	External chat activation	Post empty Antigravity session log, history and menu without importing the parked conversation
+adapter	src/terminal.rs::antigravity_status	External Status payload	External model refresh	Build cleaned model label and connection picker source with remaining status defaults and enqueue it
+adapter	src/terminal.rs::attachments	Attachment label update	Delivered input display	Queue nonempty labels only with active UI sender; no file attachment processing
+adapter	src/terminal.rs::check_output	Stdout and latched write error	CLI output finalization	Flush locked stdout through error recorder and return contextualized first retained failure without clearing it
+adapter	src/terminal.rs::clean	Sanitized display copy	Untrusted UI text	Remove control-regex matches into an owned string, retaining tabs and line feeds
+adapter	src/terminal.rs::compacting	Compacting update payload	Summary busy transition	Enqueue indicator flag without performing context reduction
+adapter	src/terminal.rs::context_edit	Compaction note and Live snapshot	Summary outcome display	Clean history note, queue counts and successful-edit animation on screen or print note to stderr otherwise
+adapter	src/terminal.rs::continuation	Continuation update messages	Steering acknowledgement display	Clean and collect messages for provisional log insertion, not durable submission
+adapter	src/terminal.rs::correct	Correction update text	Invalid command feedback	Queue cleaned command for hint and conditional draft restoration
+adapter	src/terminal.rs::delivered	Delivered text update	User message display	Send cleaned text to enabled UI without modifying session storage
+adapter	src/terminal.rs::delta	Assistant stream update	Decoded text chunk	Strip terminal controls and enqueue partial reply text
+adapter	src/terminal.rs::editor	Editor request and completion receiver	Context editor launch request	Post path and wait for acknowledgment or channel loss; handler reports edit failure separately
+adapter	src/terminal.rs::enabled	Thread-local UPDATES slot	Output routing probe	Test sender presence only, not worker liveness or physical terminal state
+adapter	src/terminal.rs::end	End update marker	Response stream close request	Post end marker for screen-side log closure and commit
+adapter	src/terminal.rs::finish_thought	ThoughtEnd payload	Reasoning completion signal	Queue finished flag; title and log changes occur on receipt
+adapter	src/terminal.rs::help	Command and shortcut listing	Full-screen help formatter	Emit grouped commands and width-dependent shortcut columns via UI print routing
+adapter	src/terminal.rs::hung_up	Descriptor poll flags	Terminal disconnection check	Poll immediately for HUP or ERR; absent events or poll failure return false
+adapter	src/terminal.rs::input	Input replacement request	Draft prefill	Post supplied string for screen-side cleaning and input reset
+adapter	src/terminal.rs::login	Login request and result receiver	Interactive service setup	Send service and home to screen and wait, propagating channel and operation errors
+adapter	src/terminal.rs::manual_settings	Manual worker template update	Bash permission change	Queue optional execution settings; does not start a worker
+adapter	src/terminal.rs::output	UI sender or locked output stream	UI print macros	Queue formatted output when enabled, otherwise sanitize TTY only and write stdout or stderr with error recording
+adapter	src/terminal.rs::picker	Sessions picker update	Resume chooser request	Load session choices before posting, propagating lookup errors but not send failure
+adapter	src/terminal.rs::preferences	Preferences payload	Configuration display refresh	When enabled derive theme, thinking, Vim and mouse settings and post without writing configuration
+adapter	src/terminal.rs::receipt	Receipt status update	Turn completion display	Post status to enabled screen for later receipt handling, not a billing write
+adapter	src/terminal.rs::record_write	Process-wide first output error	Plain write or flush result	Latch first error except broken pipe or EIO on confirmed hung-up descriptor
+adapter	src/terminal.rs::replay	Reconstructed display log and recall list	Open or refresh session	Read available timeline, reconstruct text, tool results and receipts, prepend saved inputs and enqueue session; tolerate timeline failure
+adapter	src/terminal.rs::restore	Unsent Input update	Submission rejection	Enqueue whole input for screen-side queue and draft repair
+adapter	src/terminal.rs::retry	Retry marker	Discard streamed attempt	Request screen rollback, not transport resubmission
+adapter	src/terminal.rs::retry_wait	Timed retry payload	Backoff indicator change	Post start instant, duration and cleaned reason or clear wait; no sleeping
+adapter	src/terminal.rs::scope	Scope request slot update	Viewer capability refresh	Queue optional prepared request without opening a viewer
+adapter	src/terminal.rs::send	Thread-local update sender	UI message transfer	Send when installed, silently drop absent or disconnected delivery
+adapter	src/terminal.rs::status	Native Status and live snapshot	Session display refresh	When enabled collect cwd, connection label, model choices, tool directory and meter projections, then enqueue status
+adapter	src/terminal.rs::suggestion	Draft suggestion payload	Hint completion or dismissal	Post optional suggested text without accepting or submitting it
+adapter	src/terminal.rs::terminal_controls	Lazy compiled control pattern	Output sanitation setup	Compile shared CSI, OSC, charset and control-byte matcher once, expecting a valid pattern
+adapter	src/terminal.rs::thought	Thought fragment payload	Reasoning stream display	Clean and enqueue fragment only with active UI sender
+adapter	src/terminal.rs::thought_ready	Thought readiness marker	Reasoning title boundary	Post readiness flag for subsequent title parsing
+adapter	src/terminal.rs::tool	Command Step payload	Tool start display	Clean command and normalize label to 120 characters, attach manual flag and timeout and enqueue; no launch
+adapter	src/terminal.rs::tool_end	Tool completion payload	Tool output display	Clean final output and post only with enabled sender
+adapter	src/terminal.rs::tool_progress	Tool progress payload	Running command display	Queue cleaned interim text for latest step, without finalizing the command
+adapter	src/terminal.rs::transcript_edit	Edit update and live counters	Transcript change display	When enabled enqueue history note, optional paired estimates and animation unless viewed; no transcript rewrite
+adapter	src/terminal.rs::tty_text	Terminal-safe plain output	Direct TTY formatting	Escape matched DEL and C1 characters as Unicode literals and remove other matched terminal controls
+adapter	src/terminal/activity.rs::Activity::reserves_preview	Activity preview phase	Compact command layout	Reserve space during both open and cooling phases
+adapter	src/terminal/activity.rs::Activity::update_preview	Activity preview clock	Command visibility change	Open on output, sustain existing reservation while running, cool briefly then close; report reservation changes
+adapter	src/terminal/activity.rs::Screen::activity_tick	Frame timing predicates	Redraw scheduling	Compare hidden loading, voice, edit animation, busy seconds, running step and retry countdown across frames
+adapter	src/terminal/activity.rs::Screen::edit_bar	Edit animation sample	Context reduction indicator	After delay interpolate before/after fractions smoothly over 1.6 seconds and bound filled and empty cells
+adapter	src/terminal/activity.rs::Screen::refresh_activity	Screen activity and log visibility	Periodic refresh	Reveal delayed commands, update compact preview and debounce Thinking, title or Writing labels
+adapter	src/terminal/activity.rs::Screen::retry_countdown	Backoff display clock	Retry caption	Hide first 200 ms then return rounded-up remaining seconds and borrowed reason
+adapter	src/terminal/copy.rs::Screen::clipboard	System clipboard or stdout	Copy selected text	Try native copy outside SSH; otherwise or on failure write and flush base64 OSC52, propagating I/O errors
+adapter	src/terminal/copy.rs::Screen::copy	Reply log and pending block picker	Local /copy	Validate reverse reply ordinal; copy whole reply or sole fenced block immediately, otherwise open local chooser
+adapter	src/terminal/copy.rs::Screen::finish_copy	Pending copy selection	Copy dialog completion	Consume available choice, copy valid selected block and display success or failure; ignore cancellation
+adapter	src/terminal/copy.rs::blocks	Fenced Markdown blocks	Copy code extraction	Collect fenced text and language, trim terminal newlines and default empty language to text
+adapter	src/terminal/copy.rs::copied	Clipboard and success notice	Selected reply or block	Delegate clipboard write and only on success format grouped character count
+adapter	src/terminal/dialog.rs::<Questions as Drop>::drop	Questions lifetime signal	Dialog sequence teardown	Enqueue QuestionsDone so screen can clear modal wait state
+adapter	src/terminal/dialog.rs::Dialog::finish	Dialog reply sender	Modal confirmation or cancellation	Attempt optional value delivery and return closed even if receiver disappeared
+adapter	src/terminal/dialog.rs::Dialog::local_picker	Local choice channel	Copy chooser construction	Create nonfilterable picker at index zero and return receiver without blocking screen
+adapter	src/terminal/dialog.rs::Dialog::matches	Filtered choice references	Dialog query	Match folded label substring or ID prefix against trimmed lowercase query
+adapter	src/terminal/dialog.rs::Dialog::render	Dialog frame and cursor	Modal redraw	Lay out clipped hint, masked password or input, wrapped selection window and navigation hints without replying
+adapter	src/terminal/dialog.rs::ask	Dialog channel and initial field	Synchronous UI question	Clean title, hint and initial text, enqueue dialog and wait; channel loss becomes no answer
+adapter	src/terminal/dialog.rs::model	Known model reply and confirmation choices	Typed model validation	Accept current or listed name and empty listing, otherwise offer bounded similarity suggestions, override or keep; cancellation returns none
+adapter	src/terminal/dialog.rs::password	Password dialog request	Private key prompt	Ask for empty masked input and return optional answer without saving it
+adapter	src/terminal/dialog.rs::select	Choice dialog defaults	Ordinary selection prompt	Delegate to indexed selection with first row initially highlighted
+adapter	src/terminal/dialog.rs::select_at	Picker initial index	Positioned selection prompt	Clamp initial selection to choice bounds and ask with requested filtering mode
+adapter	src/terminal/dialog.rs::text	Editable dialog value	Text prompt	Request text field initialized from caller and return optional reply
+adapter	src/terminal/draft.rs::Screen::display_draft	Rendered draft and cursor	Composer projection	Replace folded ranges from end, remap cursor and insert pending voice spaces in display copy
+adapter	src/terminal/draft.rs::Screen::edge	Fold-aware cursor position	Movement boundary	Snap strictly interior position to requested edge without changing input
+adapter	src/terminal/draft.rs::Screen::folds	Nonoverlapping display spans	Draft folding	Skip prompts, expanded and command drafts; sort paste and attachment labels and suppress overlaps
+adapter	src/terminal/draft.rs::Screen::line_at	Logical line bounds	Vertical movement lookup	Find surrounding newlines outside folded spans and return byte range
+adapter	src/terminal/draft.rs::Screen::paste_clipboard	Draft and image drop map	Clipboard image insertion	Checkpoint, allocate unused numbered marker, insert marker and space and retain bytes locally
+adapter	src/terminal/draft.rs::Screen::vertical	Draft cursor and preferred column	Up or down motion	Traverse graphemes and whole folds preserving column; at outer boundary invoke history only outside prompts
+adapter	src/terminal/editing.rs::Edits::end_speech	Undo and redo speech snapshots	Dictation cleanup	Strip speech references from history and optionally drop speech-bearing snapshots
+adapter	src/terminal/editing.rs::Screen::checkpoint	Draft edit stacks	Before editing	Coalesce typing, clear redo on fresh checkpoint, evict older snapshots by count and byte pressure and save text, cursor, marks and speech
+adapter	src/terminal/editing.rs::Screen::clear_draft	Draft history and cleared drops	Composer clear	Save nonempty input, drop references and marks for recall, reset draft and history index
+adapter	src/terminal/editing.rs::Screen::close_prompt	Suspended draft state	Prompt dismissal	Restore saved text, cursor, edits, mode and scroll anchor and close menu
+adapter	src/terminal/editing.rs::Screen::open_prompt	Saved draft and temporary input	Find, history, model or setting prompt	Detach voice, close previous prompt, save editing and scroll state then initialize empty or model-prefixed input
+adapter	src/terminal/editing.rs::Screen::prompt	Saved prompt kind	Editing mode query	Return active temporary prompt discriminator when a draft is parked
+adapter	src/terminal/editing.rs::Screen::transpose	Draft text, speech and paste marks	Swap adjacent units	Checkpoint and exchange neighboring slices within line, adjust speech and exact matching marks and advance cursor
+adapter	src/terminal/editing.rs::Screen::undo	Undo/redo stacks and live preview	Draft history action	Swap snapshot with opposite stack, end typing group, detach undone preview and snap cursor to fold boundary
+adapter	src/terminal/editor.rs::Screen::editor	Draft and temporary Markdown file	External draft edit	Detach voice, write temporary file, invoke editor and clean reread text; checkpoint changes and clear marks, propagating I/O failures
+adapter	src/terminal/editor.rs::executable	PATH file metadata	Editor resolution	Return first regular candidate with any execute bit; skip metadata errors without launching it
+adapter	src/terminal/input.rs::Screen::accept	Completion and draft contents	Selected suggestion	Recall history or replace path or token with quoting and spacing as needed, without dispatch
+adapter	src/terminal/input.rs::Screen::align_cursor	Grapheme cursor offset	After input mutation	Move internal grapheme offset forward to next detected boundary
+adapter	src/terminal/input.rs::Screen::capture_drop	Possible dropped path burst	Raw key batch	Track contiguous typed path and on burst delimiter replace recognized raw path via image insertion, consuming space but not Enter
+adapter	src/terminal/input.rs::Screen::choices	Completion list and discovery caches	Draft prefix lookup	Filter history, sessions, commands and settings or delegate model loading and periodically rescan files for mentions
+adapter	src/terminal/input.rs::Screen::command_draft	Composer command classification	Fold and attachment eligibility	Exclude pasted literals and argument-bearing skill drafts before checking trimmed slash or bang prefix
+adapter	src/terminal/input.rs::Screen::command_hint	Command and skills menu	Unknown command feedback	Rank near names by normalized edit similarity and format suggestion and literal-send guidance
+adapter	src/terminal/input.rs::Screen::confirming_ctrl_c	Interrupt confirmation clock	Repeated Ctrl-C	Require empty input and timestamp younger than 1500 ms
+adapter	src/terminal/input.rs::Screen::confirming_escape	Escape confirmation clock	Repeated Esc	Check one-second window without clearing or rewinding anything
+adapter	src/terminal/input.rs::Screen::confirming_quit	Busy quit warning clock	Repeated Ctrl-D	Test whether warning is under three seconds old
+adapter	src/terminal/input.rs::Screen::history	Recall position, parked draft and drops	History navigation	Bound index, detach voice, swap draft and cleared attachments across entries and restore marks when returning
+adapter	src/terminal/input.rs::Screen::insert	Draft insertion point	Text entry	Splice at cursor via tracked replacement, advance to grapheme boundary and reset choice and preferred column
+adapter	src/terminal/input.rs::Screen::insert_images	Draft attachments and path mentions	Recognized image paths	Read each file under limit, reject invalid bytes with notice, store valid images and insert quoted references
+adapter	src/terminal/input.rs::Screen::key	Voice interaction and key result	Screen key event	Mark manual input, dispatch with production image clipboard callback, align cursor and propagate loop decision
+adapter	src/terminal/input.rs::Screen::key_with_clipboard	Key modes, draft, cancel flag and outbound inputs	Decoded keyboard action	Route editing, suspension, editor, clipboard and local actions; validated Enter can cancel and send active goal pause or clear, start manual work, queue busy drafts or send console input; submission errors flash
+adapter	src/terminal/input.rs::Screen::local	Local command handlers	Unexpanded submission	Dispatch voice, busy live command or copy, surfacing copy errors; return false for console routing otherwise
+adapter	src/terminal/input.rs::Screen::paste	Voice preview and draft paste state	Bracketed paste	Commit waiting spaces and normalize prompt to one line, otherwise try image insertion or clean text and mark large pastes
+adapter	src/terminal/input.rs::Screen::paste_image	Paste interpretation	Noncommand draft paste	Delegate recognized paths outside prompts to image insertion; recognition does not guarantee successful reads
+adapter	src/terminal/input.rs::Screen::pasted_message	Draft and remembered paste bodies	Literal detection	Require no temporary prompt and a matching literal paste prefix
+adapter	src/terminal/input.rs::Screen::picking_model	Model menu visibility	Completion routing	Require open menu and model prefix at cursor outside search, session editing and literal pastes
+adapter	src/terminal/input.rs::Screen::prepare_submission	Active session constraints and optional expansion	Enter validation	Reject unsupported external, busy, output and image combinations; distinguish literal and local commands and expand eligible busy skills using project permission
+adapter	src/terminal/input.rs::Screen::recall_input	Recalled paste identity	History item activation	Reset input then register eligible large stored command-like text as paste or restore indexed marks
+adapter	src/terminal/input.rs::Screen::set_input	Composer replacement state	Whole draft reset	Detach voice, clear pending model, edits, Vi prefix and column, install text at end and reset selection
+adapter	src/terminal/input.rs::Screen::shell_mode	Bang draft discriminator	Submission classification	Require leading bang and nonliteral input before treating draft as shell
+adapter	src/terminal/input.rs::Screen::with_shell_terminal	Terminal modes and appearance tracking	External operation wrapper	Leave alternate raw UI, run callback with termios restoration, reenter screen and request clear; setup or restoration errors can propagate
+adapter	src/terminal/input.rs::file_query	Unfinished file mention	Completion token parsing	Locate boundary @ outside closed quotes and decode escaped quotes or spaces in unfinished path
+adapter	src/terminal/input.rs::reserved	Built-in command names	Slash command ownership check	Recognize aliases and catalog names except skill-overridable init and review
+adapter	src/terminal/manual.rs::<Job as Drop>::drop	Manual Job join handle	Job release	If worker still owned request cancellation and join, ignoring panic
+adapter	src/terminal/manual.rs::Job::cancel	Manual worker cancel flag	Foreground interruption	Set shared atomic cancellation request without waiting for termination
+adapter	src/terminal/manual.rs::Screen::poll_manual	Foreground job and shareable output	Worker polling	Drain step updates, retain unfinished job, join completed worker and report panic; queue uncancelled output while busy or send session-tagged context when idle
+adapter	src/terminal/manual.rs::Screen::start_manual	Screen foreground Job	Busy local bang command	Require settings, directory and session or notify; spawn worker with private UI channel and delegate Bash execution and output-sharing checks to shell::manual
+adapter	src/terminal/markdown.rs::<RichLine as From < Row >>::from	RichLine row	Plain row conversion	Wrap existing line with empty hyperlink metadata
+adapter	src/terminal/markdown.rs::RichLine::append_cell	RichLine table destination	Column assembly	Clip styled spans to fit, offset visible link ranges excluding ellipsis, optionally bold and return width used
+adapter	src/terminal/markdown.rs::RichLine::push	RichLine spans and links	Inline span addition	Underline linked spans and record display cell range and shared URL, otherwise append unchanged
+adapter	src/terminal/markdown.rs::RichLine::text	RichLine auto-link spans	Ordinary Markdown text	Scan HTTP candidates, trim punctuation and unmatched closers, style accepted links and preserve surrounding text
+adapter	src/terminal/markdown.rs::code	Code display rows	Markdown code block close	Use cached syntax tables for eligible short tagged code, falling back to plain code color on lookup or highlight failure
+adapter	src/terminal/markdown.rs::flush	Pending Markdown row	Block boundary	Move nonempty span row into result and reset accumulator, not terminal I/O
+adapter	src/terminal/markdown.rs::gap	Markdown spacing	Block separation	Append a blank only after a nonblank rendered row
+adapter	src/terminal/markdown.rs::render	Markdown layout and link metadata	Reply formatting	Fold parser events into styled rows, tables, lists and code; suppress fenced language highlighting during streaming and trim trailing blanks
+adapter	src/terminal/markdown.rs::table	Table column layout	Markdown table end	Allocate width per column and emit bordered clipped cells or separator-joined rows on narrow screens
+adapter	src/terminal/markdown.rs::web_url	Link target validation	Explicit or detected URI	Reject whitespace, controls, backslashes and malformed or credentialed targets; return parsed hosted HTTP(S) URL without navigation
+adapter	src/terminal/notify.rs::mode	Notification decision	Turn duration and preference	Choose silence below 30 seconds or when off, system on configured Mac, otherwise bell
+adapter	src/terminal/notify.rs::system_message	Notification subprocess	System notifier thread	Attempt osascript with message argument and kill and reap on wait failure or timeout; ignore delivery status
+adapter	src/terminal/origin.rs::Input::attachments	Input drop visibility	Attachment lookup	Expose borrowed drops only for original Draft origin
+adapter	src/terminal/origin.rs::Input::followup	Aggregate Input	Drained queue conversion	Reject empty batch; separately join display and prompt texts, preserving original lines in Followup and setting expansion
+adapter	src/terminal/origin.rs::Input::queued_text	Input origin class	Queued message check	Accept Queued or Shell origins, not aggregate Followup
+adapter	src/terminal/origin.rs::Input::shell_output	Input origin class	Command output check	Identify Shell origin only, not session-tagged Context
+adapter	src/terminal/origin.rs::Input::withdrawable	Queue recall eligibility	Up-key withdrawal predicate	Allow only Queued origin, excluding captured shell output
+adapter	src/terminal/output.rs::<Meter < \'_ , W > as Write>::flush	Meter writer	Instrumented flush	Forward flush result unchanged without incrementing byte counter
+adapter	src/terminal/output.rs::<Meter < \'_ , W > as Write>::write	Meter byte counter	Instrumented write	Delegate write and add reported successful byte count, propagating errors
+adapter	src/terminal/output.rs::<Output < W > as Backend>::clear	Output backend buffer	Full erase request	Delegate All clear to buffered regional clear
+adapter	src/terminal/output.rs::<Output < W > as Backend>::clear_region	Output cursor cache and bytes	Regional erase	Invalidate cursor and encode requested clear region into backing vector
+adapter	src/terminal/output.rs::<Output < W > as Backend>::draw	Output frame bytes and metrics	Backend cell diff	For nonempty changes invalidate cursor and encode cells, optionally counting them; no physical frame write here
+adapter	src/terminal/output.rs::<Output < W > as Backend>::flush	Output writer and pending bytes	Backend frame flush	Write nonempty buffer via synchronized update with optional meter; clear only after success, propagating nested errors
+adapter	src/terminal/output.rs::<Output < W > as Backend>::get_cursor_position	Crossterm cursor query	Backend position lookup	Delegate actual position query rather than returning cached requested position
+adapter	src/terminal/output.rs::<Output < W > as Backend>::hide_cursor	Output visibility cache	Cursor hide request	Encode hide only when not already known hidden and cache after success
+adapter	src/terminal/output.rs::<Output < W > as Backend>::set_cursor_position	Output position cache	Cursor movement	Encode changed position only and cache after successful buffering
+adapter	src/terminal/output.rs::<Output < W > as Backend>::show_cursor	Output visibility cache	Cursor show request	Buffer show unless already known visible and update visibility after encoding
+adapter	src/terminal/output.rs::<Output < W > as Backend>::size	Backend cell dimensions	Ratatui size lookup	Convert module size result to Size and propagate failure
+adapter	src/terminal/output.rs::<Output < W > as Backend>::window_size	Window geometry	Backend window query	Prefer stdout dimensions including pixels, falling back to backend query
+adapter	src/terminal/output.rs::Metrics::record	Draw metrics totals	Frame timing completion	Increment requested and nonempty counts, drain cell and byte counters and accumulate draw time
+adapter	src/terminal/output.rs::Metrics::report	Metrics summary string	Worker exit reporting	Format counts, draw microseconds and byte rate with minimum time denominator; caller prints
+adapter	src/terminal/output.rs::Output < W >::backend	Output byte vector	Crossterm adapter creation	Wrap mutable pending bytes as backend rather than targeting stdout directly
+adapter	src/terminal/output.rs::Output < W >::fullscreen	New terminal backend	Initial or reset screen	Initialize empty caches and counters, request clear and construct Terminal, forwarding errors
+adapter	src/terminal/output.rs::size	Terminal dimension source	Screen and help sizing	Read stdout row and column counts or fall back to crossterm size
+adapter	src/terminal/output.rs::stdout_window	Stdout winsize	Primary geometry probe	Query termios for cell and pixel sizes and map failure to absence
+adapter	src/terminal/paste.rs::large	Paste folding threshold	Pasted content classification	Test over 1500 characters or at least 20 newlines after trimming trailing linefeeds
+adapter	src/terminal/paste.rs::literal	Known paste prefixes	Command interpretation guard	Treat slash or bang text starting with remembered body as literal except double bang
+adapter	src/terminal/paste_labels.rs::Labels::clear_history	Label recall map	Session refresh	Clear history marks without resetting active label sequence
+adapter	src/terminal/paste_labels.rs::Mark::shift	Paste mark byte range	Text relocation	Offset both endpoints while retaining mark number
+adapter	src/terminal/paste_labels.rs::Screen::cut_text	Cut marks and input	Range deletion	Remember contained marks relative to cut, adjust remaining spans and drain text
+adapter	src/terminal/paste_labels.rs::Screen::cut_word	Kill buffer and cut chain	Directional word deletion	Cut to target, combining repeated same-key kills in direction order with rebased marks
+adapter	src/terminal/paste_labels.rs::Screen::move_marks	Speech and paste offsets	Pre-splice bookkeeping	Notify speech tracker, remove overlapping marks and shift later spans by length difference
+adapter	src/terminal/paste_labels.rs::Screen::paste_spans	Draft fold labels	Paste layout	Interleave explicit marks with recovered bodies and format numbered line counts
+adapter	src/terminal/paste_labels.rs::Screen::recovered_pastes	Unmarked draft segment	Fallback fold detection	Report matches of remembered paste bodies with default numbers through supplied callback
+adapter	src/terminal/paste_labels.rs::Screen::register_paste	Paste registry and ordered marks	Large paste identification	Allocate fresh number, deduplicate remembered body and insert mark by byte offset
+adapter	src/terminal/paste_labels.rs::Screen::remember_marks	History mark map	Before recording input	Save nonempty active marks under next history index
+adapter	src/terminal/paste_labels.rs::Screen::replace_text	Draft text and ranges	Tracked replacement	Move dependent marks then splice replacement into raw input
+adapter	src/terminal/paste_labels.rs::Screen::reset_pastes	Session-local paste identity	Session change	Detach voice, retain bodies still present, reset edit history and renumber defaults and live marks
+adapter	src/terminal/paste_labels.rs::Screen::restore_marks	Active marks	History recall	Clone marks if recorded for the requested history index
+adapter	src/terminal/paste_labels.rs::Screen::yank_text	Draft and restored cut markers	Kill buffer insertion	Insert killed text, shift contained marks, renumber conflicts and sort by position
+adapter	src/terminal/picker.rs::Models::answer	Model-name waiter	Listing completion	Take waiter only without outstanding discovery and best-effort send cloned names, possibly empty
+adapter	src/terminal/picker.rs::Models::closed	Models reopen state	Menu dismissal	Set closed flag without stopping in-flight discovery
+adapter	src/terminal/picker.rs::Models::hint	Model listing caption	Empty menu display	Distinguish active discovery, no available names and unmatched filter
+adapter	src/terminal/picker.rs::Models::list	Model cache freshness	Menu name lookup	Consume closed flag, expire completed empty or Codex listing on reopen and delegate load
+adapter	src/terminal/picker.rs::Models::load	Scoped model names and discovery receiver	Listing cache miss	Reset on scope change, prefer saved list or spawn throttled discovery that may request provider data and save catalog metadata; client setup failure disconnects receiver
+adapter	src/terminal/picker.rs::Models::loading_hidden	Discovery start time	Loading indicator delay	Suppress indicator during initial activity delay while receiver exists
+adapter	src/terminal/picker.rs::Models::poll	Model discovery result	Screen refresh	Ignore empty channel, discard changed scope, map disconnect to listing error, update names or error and answer waiter
+adapter	src/terminal/picker.rs::Models::request	Model-name reply slot	ModelNames update	Trigger load, install requester and attempt immediate answer if discovery finished
+adapter	src/terminal/picker.rs::Sessions::new	Session chooser entries	Resume picker initialization	Canonicalize cwd and enumerate history excluding current and whitespace IDs, marking outside sessions; propagate failures
+adapter	src/terminal/picker.rs::Source::new	Connection model source	Status setup	Clone store home and route, capture optional connection and initialize empty saved-list cache
+adapter	src/terminal/picker.rs::Source::saved_models	Saved connection list cache	Eligible route lookup	Check config inode and mtime, validate connection, credentials and names on revision change; unavailable or invalid data yields no list
+adapter	src/terminal/picker.rs::Source::scope	Model cache identity	Discovery scope check	Combine home, connection and route representation with optional credential-file inode and modification time
+adapter	src/terminal/picker.rs::files	File completion inventory	Mention cache refresh	Run timed git ls-files or fall back to scan, filter unsafe entries, add directory prefixes and deduplicate
+adapter	src/terminal/picker.rs::matches	Ranked path suggestions	File query completion	Rank path and basename prefixes, substrings and subsequences then return up to 30 mentions
+adapter	src/terminal/picker.rs::scan	Fallback filesystem walk	Unavailable git listing	Recursively collect up to 50000 relative entries skipping selected directories, invalid names and unreadable listings
+adapter	src/terminal/picker.rs::skip	File exclusion rules	Completion candidate screening	Recognize dependency, cache, metadata and compiled Python names
+adapter	src/terminal/picker.rs::super :: Screen::refresh_sessions	Visible resume choices	Session filter update	Filter outside and control-bearing IDs, clean titles with directory hints and reset selection
+adapter	src/terminal/picker.rs::super :: Screen::session_key	Session chooser edit and persistent history	Picker keystroke	Toggle scope or arm edit; on confirmation delegate ID check, lock and durable rename or trash and update rows or report error; startup cancel may send empty input
+adapter	src/terminal/picker/menu.rs::Menu::choice	Model choice snapshot	Highlighted row lookup	Clone indexed target-bearing choice when present
+adapter	src/terminal/picker/menu.rs::Menu::choices	Cross-connection rows and selection	Model prefix completion	Refresh targets and primary list, schedule up to three concurrent secondary listings, filter and preserve previous target across same query
+adapter	src/terminal/picker/menu.rs::Menu::close	Model menu navigation	Composer leaves model mode	Clear rows and navigation and mark secondary listings closed without cancelling workers
+adapter	src/terminal/picker/menu.rs::Menu::description	Model row label	Menu detail rendering	Disambiguate duplicates by login label and mark current model on current target
+adapter	src/terminal/picker/menu.rs::Menu::poll	Target resolver and secondary listings	Background menu refresh	Install resolved targets only at matching revision, clear disconnected receiver and poll other listings
+adapter	src/terminal/picker/menu.rs::Menu::refresh	Menu scope and resolver	Changed route or settings revision	Spawn target and Antigravity model lookup, clear stale rows and install fresh result receiver
+adapter	src/terminal/picker/menu.rs::Menu::same_target	Displayed choice identity	Before accepting model row	Compare current indexed choice with captured target, rejecting missing or changed row
+adapter	src/terminal/picker/menu.rs::Menu::status	Other connection listing caption	Model menu footer	Prioritize active secondary loading then give first failure hint with Google-specific guidance
+adapter	src/terminal/ruler.rs::Screen::ruler	Context budget display	Conversation gauge	Scale usage, reserve, compaction and price markers into styled cells and labels or omit on insufficient width
+adapter	src/terminal/ruler.rs::labels	Gauge label row	Budget caption layout	Try progressively shorter usage, remaining and reserve labels with optional tier caption, falling back to percent
+adapter	src/terminal/ruler.rs::price_caption	Tier annotation	Price boundary display	Choose first fitting threshold and rate wording, distinguishing reference API estimates
+adapter	src/terminal/ruler.rs::slots	Gauge label coordinates	Caption placement	Compute used and reserve positions and countdown space around shaded interval or decline cramped layout
+adapter	src/terminal/ruler.rs::tokens	Compact token label	Budget number formatting	Use exact small values, rounded thousands and trimmed two-decimal millions
+adapter	src/terminal/ruler.rs::usage	Usage percentage and palette	Context pressure display	Cap displayed percentage, distinguish tiny positive values and select warning at 70 and critical at 90 percent
+adapter	src/terminal/selection.rs::Screen::highlight_selection	Frame cells and selected string	Drag or word selection	Rebuild selected text from visible glyphs with row joins and skipped prefixes, reverse selected cells without copying to system clipboard
+adapter	src/terminal/selection.rs::Screen::link_at	Visible row links	Pointer hit test	Look up shared URL by row and column containment
+adapter	src/terminal/selection.rs::Screen::press_link	Pending link gesture	Left button down	Capture target only with mouse enabled and not selecting word
+adapter	src/terminal/selection.rs::Screen::release_link	Pending link gesture	Left button release	Consume pressed URL and return only on stationary matching click; opening belongs to event loop
+adapter	src/terminal/selection.rs::highlight_matches	Search result frame cells	Transcript find overlay	Map lowercase byte hits to grapheme cell ranges and underline with current-match emphasis
+adapter	src/terminal/theme.rs::<Appearance as Drop>::drop	Appearance subscription lifetime	Appearance destruction	Delegate cleanup of owned terminal appearance reporting mode
+adapter	src/terminal/theme.rs::<Theme as Default>::default	Initial theme palette	Theme default construction	Select automatic palette via Theme constructor
+adapter	src/terminal/theme.rs::Appearance::close	Appearance mode ownership	Unsubscribe	Attempt disable sequence only for owned mode and release ownership even on output failure
+adapter	src/terminal/theme.rs::Appearance::configure	Automatic appearance tracking	Theme or terminal transition	Toggle subscription or query mode on transition and request background report when automatic
+adapter	src/terminal/theme.rs::Appearance::report	Appearance reports and palette	VT report handling	Remember first mode response and subscribe, or return light or dark palette for automatic luminance report
+adapter	src/terminal/theme.rs::Appearance::subscribe	Appearance subscription request	Supported auto mode	Claim and enable mode if initially reset, then request appearance report for supported modes
+adapter	src/terminal/theme.rs::Appearance::write	Appearance stdout control stream	Terminal mode protocol	If attached write and flush control bytes, ignoring failures
+adapter	src/terminal/theme.rs::Theme::banner	Header display rows	Session heading	Fit model and optional provider, version and authentication label, clipping path from left
+adapter	src/terminal/theme.rs::Theme::new	Theme color set	Named palette selection	Choose light explicitly or from automatic COLORFGBG background index, otherwise dark
+adapter	src/terminal/theme.rs::blend	RGB interpolation	Gauge or theme styling	Mix channels with clamped weight and rounding or return second non-RGB-compatible color
+adapter	src/terminal/theme.rs::fit	Clipped display prefix	Width-constrained text	Keep fitting text or retain whole graphemes with ellipsis, empty for zero room
+adapter	src/terminal/theme.rs::rgb	Color conversion	Palette constants	Split packed integer into RGB component bytes
+adapter	src/terminal/theme.rs::suffix	Borrowed display tail	Left clipping	Walk graphemes backwards until next glyph would exceed cell budget
+adapter	src/terminal/transcript.rs::<CopyText as Default>::default	CopyText metadata	Plain row default	Initialize zero prefix, newline join and no links
+adapter	src/terminal/transcript.rs::<Log as From < Vec < Entry > >>::from	Rebuilt Log	History conversion	Replay commands through grouping and push other entries with local IDs
+adapter	src/terminal/transcript.rs::Entry::receipt	Done display entry	Turn status translation	Render successful duration or interrupted versus stopped marker, not a persisted outcome
+adapter	src/terminal/transcript.rs::Log::close	Partial reply and pending indices	Streaming boundary	Take nonempty partial under live ID, rotate ID and mark entry rollbackable
+adapter	src/terminal/transcript.rs::Log::commit	Log pending indices	Stream acceptance	Clear provisional index list without persisting messages
+adapter	src/terminal/transcript.rs::Log::fresh_id	Log ID sequence	Entry allocation	Increment and return local display identity
+adapter	src/terminal/transcript.rs::Log::invalidate	Log layout caches	Reflow request	Clear lines, copy metadata, starts and user marks and reset rendered count
+adapter	src/terminal/transcript.rs::Log::layout	Log row cache	Viewport layout	Invalidate changed dimensions or expansion then render unseen entries tracking starts and user jumps
+adapter	src/terminal/transcript.rs::Log::push	Log entries	Ordinary append	Allocate fresh ID and delegate bounded insertion
+adapter	src/terminal/transcript.rs::Log::push_with_id	Bounded entry deque	Identified insertion	Append and above 10000 evict oldest, rebase pending and command indices and invalidate rows
+adapter	src/terminal/transcript.rs::Log::rollback	Provisional stream entries	Retry display cleanup	Discard partial and pending entries, rebase step indices and count removed reply characters
+adapter	src/terminal/transcript.rs::Log::stream_entry	Provisional log index	Streamed nonpartial item	Push entry and register its index for possible rollback
+adapter	src/terminal/transcript.rs::Rows::part	Rows and copy metadata	Wrapped segment append	Store row alongside supplied prefix and join with initially empty links
+adapter	src/terminal/transcript.rs::Rows::push	Rows	Simple display append	Append with zero prefix and newline copy separator
+adapter	src/terminal/transcript.rs::append_lines	Wrapped reply rows	Markdown row integration	Insert branch prefixes and remap intersecting link cell ranges onto each wrapped row
+adapter	src/terminal/transcript.rs::cjk	Character class	Wrapping segmentation	Recognize selected East Asian codepoint ranges for grapheme splitting
+adapter	src/terminal/transcript.rs::duration	Time label	Elapsed seconds display	Format seconds, minutes with seconds or hours with minutes
+adapter	src/terminal/transcript.rs::render	Transcript row builder	Entry variant dispatch	Project messages, folded images, attachment labels, summaries, command groups, notes or completion into styled copy-aware rows
+adapter	src/terminal/transcript.rs::reply	Reply display rows	Assistant entry layout	Insert connector and append rendered Markdown at reduced body width
+adapter	src/terminal/transcript.rs::wrap	Wrapped row collection	Display wrapping	Collect emitted styled segments and copy joins without cell offsets
+adapter	src/terminal/transcript.rs::wrap_each	Line segmentation	Width-limited emission	Group punctuation and words, split oversized groups by grapheme and emit styled rows with copy joins and cell offsets
+adapter	src/terminal/transcript/commands.rs::Log::add_step	Log command groups	Step start or replay	Merge consecutive nonmanual steps or create group and track running index
+adapter	src/terminal/transcript/commands.rs::Log::changed	Command layout cache	Step mutation	Truncate cached rows, copy data, starts and jump marks from affected rendered entry
+adapter	src/terminal/transcript/commands.rs::Log::command_pending	Command slot presence	Activity reservation	Check either tracked index, not subprocess liveness
+adapter	src/terminal/transcript/commands.rs::Log::foreground	Manual command log slot	Manual step arrival	Push separate group and remember foreground index
+adapter	src/terminal/transcript/commands.rs::Log::progress_changes	Active preview visibility	Progress redraw check	Require revealed step and either manual or expanded view or changed last four lines
+adapter	src/terminal/transcript/commands.rs::Log::reveal_steps	Delayed step visibility	Activity refresh	Reveal eligible active and foreground steps after delay and invalidate affected layout
+adapter	src/terminal/transcript/commands.rs::Log::running	Revealed step lookup	Activity preview	Prefer foreground then active group last revealed step
+adapter	src/terminal/transcript/commands.rs::Log::update_command	Tracked Step output	Progress or completion	Select slot, preserve prior output on stopped marker, clear finished tracking and invalidate affected visible detail
+adapter	src/terminal/transcript/commands.rs::Log::update_foreground	Foreground output slot	Manual progress	Route update to foreground command index with completion flag
+adapter	src/terminal/transcript/commands.rs::Log::update_step	Active output slot	Tool progress	Route output to ordinary command tracking rather than foreground
+adapter	src/terminal/transcript/commands.rs::Step::failed	Step failure classification	Command summary	Exclude running, stopped and recognized zero exit labels from displayed failures
+adapter	src/terminal/transcript/commands.rs::Step::new	Step display timer	Live command description	Store command, description and manual flag, start clock with hidden empty output
+adapter	src/terminal/transcript/commands.rs::Step::parts	Step output and status	Command label parsing	Return running body or split recognized final bracket status, otherwise mark not run
+adapter	src/terminal/transcript/commands.rs::Step::recorded	Historical Step	Replay initialization	Create nonmanual placeholder with no running clock and stopped output
+adapter	src/terminal/transcript/commands.rs::Step::with_timeout	Step timeout metadata	Display annotation	Set optional timeout without enforcing a deadline
+adapter	src/terminal/transcript/commands.rs::body_line	Command body rows	Detailed output	Expand tabs, wrap and prefix lines with copy metadata
+adapter	src/terminal/transcript/commands.rs::detail	Command detail layout	Expanded or failed step	Format status, timeout and command then full or bounded output including omission indicator
+adapter	src/terminal/transcript/commands.rs::kind	Command label heuristic	Summary classification	Mask quotes and inspect redirects and verbs to choose search, read, list or run; not permission checking
+adapter	src/terminal/transcript/commands.rs::preview_line	Compact output row	Command preview	Expand tabs and clip single dim prefixed row
+adapter	src/terminal/transcript/commands.rs::render	Command group rows	Transcript command projection	Hide unrevealed running tail, show manual or expanded detail or summary and up to three failure details
+adapter	src/terminal/transcript/commands.rs::summary	Grouped command caption	Compact step display	Count heuristic kinds and choose active tense, plurality and stopped suffix
+adapter	src/terminal/transcript/stream.rs::<Reply as From < & str >>::from	Reply buffer	Text conversion	Own initial text with default empty layout caches
+adapter	src/terminal/transcript/stream.rs::Reply::is_empty	Partial text length	Stream presence probe	Test raw reply text rather than rendered row count
+adapter	src/terminal/transcript/stream.rs::Reply::layout	Streaming Markdown cache	Partial reply reflow	Reuse width, theme and length key, preserve eligible stable blocks and rerender unstable tail with copy metadata
+adapter	src/terminal/transcript/stream.rs::Reply::push_str	Reply text	Incoming delta	Append fragment without immediate parsing
+adapter	src/terminal/transcript/stream.rs::Reply::rows	Cached stream rows	Display lookup	Borrow existing rows without refreshing layout
+adapter	src/terminal/transcript/stream.rs::Reply::take	Partial Reply	Drain stream	Replace entire reply including caches with default and return former text
+adapter	src/terminal/vi.rs::Screen::after	Draft offset	Forward step	Advance one grapheme and snap to right fold edge
+adapter	src/terminal/vi.rs::Screen::before	Draft offset	Backward step	Find preceding grapheme start and snap to left fold edge
+adapter	src/terminal/vi.rs::Screen::goto	Vi row destination	Counted absolute motion	Locate one-based target from beginning and delegate row motion or operation
+adapter	src/terminal/vi.rs::Screen::horizontal	Row-local cursor target	Counted sideways motion	Walk fold-aware boundaries without leaving logical row
+adapter	src/terminal/vi.rs::Screen::join_rows	Draft line breaks	Vi join	Checkpoint once and replace successive breaks and indentation by spaces
+adapter	src/terminal/vi.rs::Screen::move_or_apply	Vi operator and cursor	Character motion	Move alone or apply operator to ordered interval between cursor and target
+adapter	src/terminal/vi.rs::Screen::operate	Vi registers and draft	Yank, delete or change	Store range and linewise mode, leave yank intact or checkpoint and cut, entering insert mode for change
+adapter	src/terminal/vi.rs::Screen::put	Vi register insertion	Paste command	Select register, reject excessive repeated paste with notice and checkpoint linewise or inline insertion
+adapter	src/terminal/vi.rs::Screen::relative_row	Logical row index	Vertical count lookup	Walk bounded logical lines in direction and return target start
+adapter	src/terminal/vi.rs::Screen::rows	Vi linewise motion	Row target dispatch	Apply operator across whole spanned rows or move to first nonblank
+adapter	src/terminal/vi.rs::Screen::toggle_case	Draft character casing	Vi tilde	Checkpoint and switch Unicode case outside folds then advance by replacement bytes
+adapter	src/terminal/vi.rs::Screen::vi_key	Pending Vi command	Normal mode key	Accumulate register, counts and prefixes, dispatch motions, edits, mode changes or undo and normalize normal cursor
+adapter	src/terminal/vi/count.rs::combine	Vi repetition count	Operator plus motion	Multiply counts treating missing values as one and cap at 999
+adapter	src/terminal/vi/count.rs::digit	Vi numeric prefix	Count entry	Append decimal digit with 999 ceiling
+adapter	src/terminal/vi/motion.rs::Screen::find_char	Row character target	Find or till motion	Locate counted visible grapheme excluding folds and adjust endpoint for direction and editing
+adapter	src/terminal/vi/motion.rs::Screen::first_nonblank	Row indentation	Line start motion	Skip initial whitespace up to first folded span or row end
+adapter	src/terminal/vi/motion.rs::Screen::forward_word	Draft word endpoint	Forward cut or movement	Return end of first nonspace run extending beyond cursor or draft end
+adapter	src/terminal/vi/motion.rs::Screen::word_motion	Vi word destination	Counted word navigation	Compute previous start, end or next start with operator row limits and change or fold exceptions
+adapter	src/terminal/vi/motion.rs::Screen::word_object	Vi text object	Inner or around word	Extend current run across counted words and optionally include adjacent whitespace
+adapter	src/terminal/vi/motion.rs::Screen::word_runs	Logical draft segments	Motion tokenization	Group graphemes by space, word and symbol with big-word mode and independent fold runs
+adapter	src/terminal/view.rs::Screen::activity	Working panel rows	Busy frame	Show edit animation or retry, elapsed, approximate stream tokens, running command preview and withdrawable queued drafts
+adapter	src/terminal/view.rs::Screen::composer	Draft display and caret	Input layout	Wrap projected graphemes, style speech and shell mode, insert optional caret and hints and calculate cursor coordinates
+adapter	src/terminal/view.rs::Screen::conversation	Viewport, scroll anchor and copy rows	History frame	Lay out cached and partial rows, resolve jumps and search, update scroll and visible metadata and highlight hits
+adapter	src/terminal/view.rs::Screen::footer	Status line	Bottom panel	Prioritize confirmations, flash and voice then fit model, hints, shell, cache and cost labels
+adapter	src/terminal/view.rs::Screen::input_rule	Goal divider	Composer border	Style live goal status and fit cleaned objective when space permits without changing goal
+adapter	src/terminal/view.rs::Screen::menu	Menu rows and navigation	Completion frame	Page help or chooser, invoke potentially loading choices, close inactive model menus and clamp highlighted selection
+adapter	src/terminal/view.rs::Screen::render	Screen frame	Draw callback	Handle small or modal layouts, compose history and panels, overlay selection or voice setup and position cursor; backend flush separate
+adapter	src/terminal/view.rs::ScrollAnchor::capture	ScrollAnchor snapshot	Scrolled viewport	Encode top row as banner or cached or live entry identity plus offset and scroll
+adapter	src/terminal/view.rs::ScrollAnchor::top	Restored viewport position	Reflow anchoring	Resolve saved identity with index fallback, clamp entry offset and compensate scroll difference
+adapter	src/terminal/voice.rs::<Settings as Default>::default	Voice settings defaults	Initial voice configuration	Default disabled with automatic language, submit enabled, terminal-sensitive cursor, double-space timing and default model sources
+adapter	src/terminal/voice.rs::Screen::commit_space_preview	Pending tap text	Space resolution	Clear gesture state and checkpoint and insert nonempty literal preview
+adapter	src/terminal/voice.rs::Screen::expire_spaces	Tap deadlines	Voice polling or key entry	Commit expired single space or resolve expired pair against configured tap window
+adapter	src/terminal/voice.rs::Screen::poll_voice	Deferred final and helper event queue	Screen polling	Expire taps, hold events during pair ambiguity, defer final during single tap and dispatch eligible events
+adapter	src/terminal/voice.rs::Screen::resolve_pair	Pending gesture and recording phase	Double space resolution	Commit literal pair or clear gesture and request start from Ready or stop from Recording
+adapter	src/terminal/voice.rs::Screen::save_voice_enabled	Persistent voice preference	Enablement update	Lock config, read for update, normalize voice object and write enabled setting; missing home skips, failure becomes notice
+adapter	src/terminal/voice.rs::Screen::space_tap	Tap and pair timestamps	Unmodified space	Record single, classify second as literal or trigger, or dispatch mute toggle on third
+adapter	src/terminal/voice.rs::Screen::voice_close	Pending cancellations and speech draft	Dictation cancellation	Request helper cancel, count expected acknowledgement, end speech with discard policy and return UI to Ready
+adapter	src/terminal/voice.rs::Screen::voice_command	Voice mode and preferences	Local /voice	Toggle setup, detach and disable with preference write, or change ready mute state; report unavailable or invalid choices
+adapter	src/terminal/voice.rs::Screen::voice_config	Voice settings read	Status restoration	Read configured store settings or substitute empty object on absent home or error
+adapter	src/terminal/voice.rs::Screen::voice_detach	Gesture and active speech	Composer transition	Clear taps and cancel recording or finishing while retaining dictated draft text
+adapter	src/terminal/voice.rs::Screen::voice_download	Voice download helper	Accepted setup choice	Reset progress and delegate isolator or checksum-parameterized model download to child; dispatch is not verification
+adapter	src/terminal/voice.rs::Screen::voice_event	Voice lifecycle and speech events	Helper event dispatch	Handle readiness and preference save, levels, cancellation suppression, draft and final events, download rechecks, repair consent and failure cleanup
+adapter	src/terminal/voice.rs::Screen::voice_final	Final dictation and submission route	Recognized final event	Discard cancelled or empty speech, commit cleaned revision or disable voice; eligible submit synthesizes Enter without checking delivery result
+adapter	src/terminal/voice.rs::Screen::voice_footer	Voice phase footer	Recording status display	Format loading or finishing spinner or recording meter, elapsed time and trigger hint
+adapter	src/terminal/voice.rs::Screen::voice_hint	Voice shortcut caption	Idle footer lookup	Choose unmute or configured talk trigger text for muted or ready phase
+adapter	src/terminal/voice.rs::Screen::voice_home	Voice store location	Current source lookup	Clone active picker source home if available
+adapter	src/terminal/voice.rs::Screen::voice_key	Voice gesture routing	Before ordinary key processing	Respect setup and editing exclusions, resolve spaces or dropped image, cancel or dispatch start and stop gestures
+adapter	src/terminal/voice.rs::Screen::voice_load	Speech service helper arguments	Models present	Build serve arguments with optional default checksum and input WAV, request helper launch and send command configuration
+adapter	src/terminal/voice.rs::Screen::voice_off	Voice helper lifetime and draft	Runtime shutdown	Discard tracked speech, reset cancellation and recording state, drop helper for child cleanup and set Off without preference write
+adapter	src/terminal/voice.rs::Screen::voice_on	Voice session settings	Explicit or restored activation	Require session home, optionally initialize settings, report config failures or parse settings and check models
+adapter	src/terminal/voice.rs::Screen::voice_require_models	Voice dependency state	Setup prerequisite check	Probe model and isolator files then load both, prompt for missing download when allowed or notify on restore
+adapter	src/terminal/voice.rs::Screen::voice_restore	Voice initialization latch	Status refresh	Capture first available home while off and activate saved enabled mode without download prompt
+adapter	src/terminal/voice.rs::Screen::voice_send	Helper control pipe	Voice protocol request	Delegate JSON to available helper, silently skip absent child; no acknowledgement here
+adapter	src/terminal/voice.rs::Screen::voice_start	Recording phase and clock	Talk trigger	Reset recording state, enter Recording and timestamp before sending start request
+adapter	src/terminal/voice.rs::Screen::voice_status	Voice label and color	Compact footer	Map off, ready and muted to themed labels, omitting transient phases
+adapter	src/terminal/voice.rs::Screen::voice_stop	Finishing phase	Stop trigger	Clear edit and tap timestamps and enter Finishing before requesting stop
+adapter	src/terminal/voice.rs::Settings::command_config	Speech command JSON	Helper configuration	Prefer explicit commands value otherwise serialize stop words
+adapter	src/terminal/voice.rs::Settings::from_config	Parsed voice settings	Config conversion	Apply typed defaults, restrict triggers, bound timing and parse model sources and helper override
+adapter	src/terminal/voice.rs::Settings::model	Speech model location	Path resolution	Use configured override or default filename under home models directory
+adapter	src/terminal/voice.rs::Voice::active	Voice phase predicate	Mode toggle	Treat every non-Off phase including setup as active
+adapter	src/terminal/voice.rs::Voice::animation_due	Voice redraw timing	Activity scheduler	Compare phase-specific interval or cursor changes only during recording, loading, finishing or download
+adapter	src/terminal/voice.rs::Voice::clear_tap	Space gesture state	Gesture reset	Discard single and paired taps without inserting text
+adapter	src/terminal/voice.rs::Voice::cursor	Voice caret presentation	Composer projection	Select blinking native or hidden cursor after edits, recording glyph or finishing spinner by phase
+adapter	src/terminal/voice.rs::Voice::manual_input	Recording edit timestamp	Keyboard or paste activity	Stamp last manual edit only during recording or finishing
+adapter	src/terminal/voice.rs::Voice::reset_recording	Voice transient state	Recording boundary	Clear levels, speaking, timing, taps and deferred final without changing phase
+adapter	src/terminal/voice.rs::Voice::space_preview	Pending literal spaces	Composer preview	Return one space for tap or two for literal pair otherwise empty
+adapter	src/terminal/voice.rs::animation_tick	Animation epoch	Voice animation sampling	Quantize elapsed monotonic milliseconds into 80 ms ticks
+adapter	src/terminal/voice.rs::bar	Level glyph	Meter rendering	Round normalized level to one of eight block heights
+adapter	src/terminal/voice.rs::isolator_path	Isolation model location	Dependency path construction	Join home models directory with fixed denoiser filename without accessing file
+adapter	src/terminal/voice.rs::loudness	Normalized audio level	Helper RMS sample	Convert floored amplitude to decibels then clamp scaled signal to unit interval
+adapter	src/terminal/voice.rs::meter_color	Voice meter palette	Audio bar styling	Use warning above 0.85 otherwise blend dim and accent by level
+adapter	src/terminal/voice.rs::spinner	Spinner frame	Loading or transcription display	Cycle through ten glyphs by animation tick
+adapter	src/terminal/voice/live.rs::Screen::end_speech	Live speech spans and edit history	End dictation	Detach speech, clean edit snapshots and on discard delete tracked ranges backwards with cursor repair
+adapter	src/terminal/voice/live.rs::Screen::voice_revision	Editable speech tail	Partial or final hypothesis	Checkpoint first revision, skip locked prefix, apply spacing and replace tail while remapping cursor and stable highlight
+adapter	src/terminal/voice/live.rs::Screen::voice_rewind	Locked speech prefix and earlier ranges	Helper rewind	Shorten locked word prefix and cut corresponding eligible earlier dictated ranges with cursor adjustment
+adapter	src/terminal/voice/live.rs::Speech::edit	Speech ownership intervals	Manual draft splice	Shift later tail or lock prior hypothesis on overlap and split earlier ranges around edited text
+adapter	src/terminal/voice/live.rs::Speech::highlight	Speech color boundaries	Composer lookup	Return tracked tail start, stable split and end offsets
+adapter	src/terminal/voice/live.rs::Speech::resume_at	Locked hypothesis offset	Revision alignment	Reuse matching whole-word prefix length or skip equivalent Unicode word count in new text
+adapter	src/terminal/voice/setup.rs::Panel::consent	Voice confirmation frame	Setup prompt layout	Display model or repair details, selection buttons and key hints without granting consent
+adapter	src/terminal/voice/setup.rs::Panel::line	Panel frame row	Setup text placement	Render centered line within inset dialog width
+adapter	src/terminal/voice/setup.rs::Panel::new	Voice panel geometry	Setup layout and hit testing	Center panel and compute button rectangles for narrow, normal or downloading states
+adapter	src/terminal/voice/setup.rs::Panel::progress	Download progress frame	Setup redraw	Use reported or pinned total, bound completed bytes and display stage, percentage and cancel affordance without verifying file
+adapter	src/terminal/voice/setup.rs::Screen::voice_setup_event	Consent focus and download lifecycle	Modal keyboard or mouse input	Pass resize through, adjust choice, launch download on affirmation or turn voice off and stop helper on cancellation
+adapter	src/terminal/voice/setup.rs::Voice::destination	Model path caption	Consent details	Choose model or isolator path, abbreviate home, sanitize and left-clip for display
+adapter	src/terminal/voice/setup.rs::Voice::render_setup	Voice overlay frame	Setup rendering	Dim background, clear panel and paint conditional title, consent or progress and footer
+adapter	src/terminal/voice/setup.rs::Voice::setup_open	Setup visibility	Modal routing predicate	Identify consent and downloading phases only
+adapter	src/terminal/voice/setup.rs::button	Voice button styling	Modal action label	Center supplied text and distinguish selection via foreground, background and weight
+adapter	src/terminal/voice/setup.rs::meter	Progress bar cells	Download animation	Generate filled gradient with moving highlight and unfilled rule glyphs from percentage
+adapter	src/terminal/vt.rs::Reader::decode	Reader pending bytes and event queues	VT decoding	Frame bracketed paste, divert appearance reports, decode mouse, CSI or UTF-8 keys and retain incomplete input while draining consumed bytes
+adapter	src/terminal/vt.rs::Reader::poll	Stdin reader and receive timer	Event loop input poll	Poll and read stdin, decode incoming or timed-out buffered bytes, tolerate interruptions and transient read unavailability, return unexpected EOF on zero read
+adapter	src/terminal/vt.rs::background	Terminal luminance result	OSC background parsing	Validate exactly three one-to-four-digit hex channels, normalize and threshold weighted brightness above one half
+adapter	src/terminal/vt.rs::csi	Keyboard and mouse event decoding	CSI or SS3 final byte	Parse SGR mouse or navigation and encoded keys with modifiers; ignore private, release-coded and unsupported key forms
+adapter	src/terminal/vt.rs::key	Character event mapping	Decoded Unicode scalar	Map special controls and control letters into key codes while retaining supplied modifiers
+adapter	src/terminal/vt.rs::mouse	Pointer event mapping	VT mouse report	Translate button, wheel, movement and modifier bits and convert coordinates to zero-based, rejecting zero or unknown cases
+adapter	src/terminal/vt/reports.rs::Parser::csi	Appearance parser pause state	Mode or scheme reply	Parse numeric prefix and expected suffix, consume optional report or record paused offset and consult incomplete-frame policy
+adapter	src/terminal/vt/reports.rs::Parser::osc	Background parser pause state	OSC 11 reply	Consume bell or string-terminated color response, wait on split terminator or track recognized RGB prefix for recovery
+adapter	src/terminal/vt/reports.rs::Parser::parse	Appearance parser router	Escape-prefixed input	Recognize OSC, mode and scheme prefixes, clear pause on consumption and leave unrelated bytes for ordinary decoding
+adapter	src/terminal/vt/reports.rs::Parser::unfinished	Incomplete appearance frame	Parser recovery decision	Convert cut policy into wait or byte consumption without emitting a report
+adapter	src/terminal/vt/reports.rs::rgb_prefix	Partial RGB recognition	Incomplete OSC body	Count matching literal and up to three slash-separated bounded hexadecimal channel prefixes without validating full color
+adapter	src/terminal/vt/reports/policy.rs::cut	Report recovery boundary	Incomplete frame policy	Return recognized length capped at prior pause on boundary or timed-out invalid paused input, otherwise defer
+adapter	src/acp.rs::Server::dispatch	ACP server state	RPC dispatch	Gate object params and single initialization, route open and prompt, set active job cancel flag without waiting for stop
+adapter	src/acp.rs::Server::open	ACP chat map	New or load	Validate cwd, servers and profile, limit chats and acquire or clone lease, reserve MCP names, open and save session info, replay on load then start broker and retain chat
+adapter	src/acp.rs::Server::prompt	ACP job slot	Prompt admission	Reject busy or changed binding and route, check prompt, credentials, session and cost, restore broker as needed then spawn cancellable turn with deferred Done event
+adapter	src/acp.rs::Server::receive	Inbound RPC	Frame handling	Validate JSON-RPC and duplicate active job IDs, ignore valid noncancel notifications, dispatch and defer successful prompt reply
+adapter	src/acp.rs::Server::sink	Session update sink	Chat output setup	Clone wire and bind session ID and cwd with empty current tool
+adapter	src/acp.rs::Turn::run	Editor turn	Worker run	Optionally refresh MCP context, submit prompt and run program, map cancellation and failures, invoke stop and finish handling, write result and log before returning stop reason
+adapter	src/acp.rs::Wire::reply	RPC reply envelope	Response enqueue	Wrap result or error with request ID and pass to Wire send, not stdout acknowledgement
+adapter	src/acp.rs::saved_session	Session record	Exact load guard	Constrain ID syntax, load exact record and require saved absolute cwd and optional workdir canonicalize to editor cwd
+adapter	src/acp/content.rs::Sink::finish_tool	Current tool	Completion update	Take pending ID, prefer direct unclipped result or bounded session log with unavailable fallback, send clipped completion or failure
+adapter	src/acp/content.rs::Sink::interrupt_tool	Current tool	Interrupted update	Take active tool and report failed with accumulated output
+adapter	src/acp/content.rs::Sink::progress	Tool preview	Incremental output	Append within 20000-character room and report cumulative in-progress content while room remains
+adapter	src/acp/content.rs::Sink::replay	Editor history	Session replay	Translate timeline into user, picture, assistant, thought and paired tool updates, skipping context-only user entries and closing interrupted tools
+adapter	src/acp/content.rs::Sink::retry	Editor output	Retry notice	Send agent text warning that partial output may repeat
+adapter	src/acp/content.rs::Sink::start	Current tool	Start update	Interrupt old tool, generate fresh ID, announce raw input and kind then retain ID and empty preview
+adapter	src/acp/content.rs::Sink::text	Editor text	Chunk forwarding	Wrap only nonempty text in specified update kind
+adapter	src/acp/content.rs::Sink::tool	Editor tool update	Status projection	Construct tool_call_update with ID, status and text content for forwarding
+adapter	src/acp/content.rs::Sink::update	Session notifications	Update enqueue	Pass session/update envelope with bound session ID to wire queue, no client confirmation
+adapter	src/acp/content.rs::parse	Editor prompt	Block admission	Flatten text and resource labels without dereferencing URIs, validate resource bodies, decode up to eight size and MIME checked images, reject empty or unsupported prompts
+adapter	src/acp/content.rs::parse::label	Resource label	Block validation	Require named nonempty string without NUL
+adapter	src/acp/content.rs::tool_output	Tool display text	Output clipping	Borrow up to 20000 characters else preserve first and last 10000 with count or omission notice
+adapter	src/acp/content.rs::without_status	Tool result text	Status stripping	Remove final bracketed exit or killed status line only
+adapter	src/auth.rs::Data::account	Active account pointer	Account lookup	Borrow record under active ID only when both selection and entry exist
+adapter	src/auth.rs::Data::has_local_tokens	Active account	Logout eligibility	Test active entry for any nonnull token field, not usability or expiry
+adapter	src/auth.rs::Data::key	API key lookup	Request credential selection	Reject invalid variable name, prefer nonempty Unicode environment value then saved nonempty string; no endpoint check here
+adapter	src/auth.rs::Data::saved_key	Stored key map	Local lookup	Return nonempty string for exact name, not environment fallback
+adapter	src/auth.rs::Data::saved_names	Stored key map	Key listing	Yield only valid names with nonempty string entries, not secret values
+adapter	src/auth.rs::Data::signed_in	Local plan state	Sign-in indicator	Require active nonempty refresh field and plan_usage true, not a live entitlement check
+adapter	src/auth.rs::Store::host_id	Host identifier file	OAuth registration	Under auth lock reuse trimmed urn:uuid: prefix or generate and save UUID URN on missing or unrecognized contents
+adapter	src/auth.rs::Store::load	Local account store	Authentication read	Read auth.json with empty default only when missing
+adapter	src/auth.rs::Store::login	Active account store	OAuth sign-in	Authorize against eligible existing identity, check subject continuity then lock and reload, update client and grant and active subject, save and return account and first-registration flag
+adapter	src/auth.rs::Store::logout	Active token fields	Sign-out	Under lock skip absent tokens, attempt revocation only with matching issuer and required fields, clear and save locally even if not revoked, return distinct remote result
+adapter	src/auth.rs::Store::save	Local account file	Credential publication	Pretty serialize complete Data and delegate auth.json replacement to Store write, no lock acquisition here
+adapter	src/auth.rs::Store::sessions	Session root	Path resolution	Return home sessions path when missing or actual directory by symlink metadata, reject other entries without creating root
+adapter	src/auth.rs::Store::set_key	Stored key map	Key mutation	Validate name and lock and reload auth, set only nonempty value or delete existing entry, save changes and return false on absent deletion
+adapter	src/auth.rs::Store::token	Rotating OAuth grant	Plan authorization	Under lock recheck subject, issuer and plan, reuse unrejected token beyond five-minute margin or refresh, clear invalid grant or save rotation before final plan check
+adapter	src/auth.rs::clear	Account object	Local credential clearing	Remove access, refresh, ID and expiry fields from object only, preserving unrelated fields without saving
+adapter	src/auth.rs::field	JSON string selection	Metadata lookup	Accept only nonempty string at named key, without trimming
+adapter	src/auth.rs::has_tokens	Account token indicator	Presence check	Test whether any access, ID or refresh field is nonnull without validating type
+adapter	src/auth.rs::now	System clock	Expiry and timestamp source	Return fractional Unix seconds, defaulting duration to zero before epoch
+adapter	src/auth.rs::same_issuer	Account binding	Issuer compatibility	Allow absent legacy issuer or exact equality with configured OAuth base
+adapter	src/auth.rs::valid_name	Key variable syntax	Credential lookup guard	Require nonempty name with no equals sign, control or whitespace character
+adapter	src/auth/codex.rs::Data::codex_link	Delegation fingerprint	Link lookup	Expose saved link only when 64 ASCII hexadecimal bytes, not proof of active grant
+adapter	src/auth/codex.rs::Grant::authorize	HTTP request builder	Codex request preparation	Set bearer, workspace and originator, add compatibility query for models or event-stream accept otherwise; no send
+adapter	src/auth/codex.rs::Grant::parse	Delegated grant	Routing and continuity	Decode unverified token payload, reject FedRAMP marker, require workspace and user fallback plus graphic workspace and bearer, derive fingerprint and optional expiry without authenticating signature
+adapter	src/auth/codex.rs::Store::set_codex_link	Delegation metadata	Link mutation	Hold auth lock, save fingerprint and private flag before configuration switch, attempt prior metadata restore on switch failure; unlink saves removal only when link existed
+adapter	src/auth/codex.rs::command	Codex command builder	Executable selection	Resolve codex via shell lookup, set user home cwd and selected CODEX_HOME and remove listed key, token and base overrides, without spawning
+adapter	src/auth/codex.rs::link_existing	Delegated home selection	Noninteractive linking	Prefer readable shared grant then existing private file grant, link fingerprint and source, propagate shared error if no successful alternative
+adapter	src/auth/codex.rs::login	Staged Codex login	Account selection	Try existing link unless new account, otherwise run login with optional device mode in staged home and require exit success before private installation
+adapter	src/auth/codex.rs::read	Codex app-server child	Delegated grant retrieval	Use active or missing file outcome unless refreshing, otherwise spawn piped app-server, bound stdout and wait for matching RPC IDs, check provider and ChatGPT method before accepting token grant
+adapter	src/auth/codex.rs::token	Delegated session	Request authorization	Select home then delegate rejected-token handling to acquire with callback reading grant there, rejecting absence
+adapter	src/auth/codex.rs::unlink	Coder link state	Disconnect Codex	Request link removal and print confirmation without deleting Codex credential files or revoking remote account
+adapter	src/auth/codex/file.rs::cached	Codex file view	Grant source selection	Read auth settings, defer managed or policy cases, check regular file metadata up to 4 MiB, method and account consistency, distinguish missing grant from absent or near expiry requiring managed lookup
+adapter	src/auth/codex/homes.rs::forget_private	Private Codex store	Local removal	Acquire Codex then auth locks, remove private auth file if present and clear saved link only when private, leaving standalone home untouched
+adapter	src/auth/codex/homes.rs::install	Private Codex file	Staged publication	Require active staged grant, lock Codex home, enforce private directory mode, copy staged auth file then link; on link failure attempt restore previous file or remove new one
+adapter	src/auth/codex/homes.rs::local	Codex home flag	Saved selection	Recognize explicit true private marker only
+adapter	src/auth/codex/homes.rs::private	Coder-owned Codex root	Home resolution	Reject symlink home or auth file and equality with resolved shared home, return private path without creating it
+adapter	src/auth/codex/homes.rs::select	Codex delegation source	Linked lookup	Use shared home unless marked private, promote matching external grant after control check and locked link recheck by removing private flag, otherwise select private path
+adapter	src/auth/codex/homes.rs::shared	Standalone Codex root	Home resolution	Use nonempty CODEX_HOME or user default, require absolute path, canonicalize existing location and reject equality with store or private home
+adapter	src/auth/codex/homes.rs::status	Codex status output	Sign-in listing	Print linked source and private-file presence independently, returning only link presence without testing grant
+adapter	src/catalog.rs::add_details	Model details	Catalog normalization	Add single-line display name and representable pricing if present
+adapter	src/catalog.rs::catalog_prices	Catalog price bands	Rate extraction	Require base rates and at most one context breakpoint with valid limit and rates
+adapter	src/catalog.rs::catalog_prices::rates	Catalog rate table	Unit conversion	Scale million-token prices to token rates, default cache read to zero and write to input while recording publication flags
+adapter	src/catalog.rs::chat_reasoning	Chat request body	Reasoning projection	Select host and model specific toggle, nested reasoning or effort fields, including forced thinking variants; no service acceptance check
+adapter	src/catalog.rs::discovered	Scoped discovery cache	Provider listing	Group public fields by nonempty control-free slug or id and delegate scoped save
+adapter	src/catalog.rs::discovered_name	Display label	Discovery projection	Prefer display_name over name and collapse to one line
+adapter	src/catalog.rs::levels	Catalog effort set	Option parsing	Order recognized effort values, infer none and possibly high for toggle, distinguish unknown from known empty
+adapter	src/catalog.rs::save_models	Models file	Cache publication	Lock config, replace scoped discovery when supplied, merge legacy fields deleting explicit conflicts, update provenance and timestamps and write models.json
+adapter	src/catalog.rs::service_host	Endpoint host	Service comparison	Strip one DNS root dot from parsed host if present
+adapter	src/catalog.rs::sync	Model catalog	Explicit sync	Honor disabled target or fetch with timeout and 64 MiB cap, parse provider object, merge capabilities and intersect duplicate efforts before cache save
+adapter	src/catalog/capabilities.rs::Capabilities::merge	Capability aggregate	Conflict resolution	Minimize reported limits, combine reasoning by conjunction and intersect reported input sets
+adapter	src/catalog/capabilities.rs::Capabilities::read	Capability record	Catalog parsing	Extract bounded context and output limits, optional reasoning boolean and input set
+adapter	src/catalog/capabilities.rs::Entry::merge	Model entry	Cross-source merge	Merge capabilities and mark conflicting detail values null for removal
+adapter	src/catalog/capabilities.rs::Entry::read	Model entry	Catalog parsing	Collect capabilities and details, suppress entirely unreported entries
+adapter	src/catalog/capabilities.rs::build	Model index	Alias construction	Merge exact IDs first, derive unshadowed bare aliases and emit null for empty input intersection
+adapter	src/catalog/capabilities.rs::limit	Token limit	Numeric validation	Accept unsigned limits from one through one hundred million
+adapter	src/catalog/capabilities.rs::modalities	Modality set	Input validation	Require nonempty array of nonempty strings then deduplicate and order
+adapter	src/catalog/capabilities.rs::window	Context window	Offline fallback	Prefer valid discovered limit then fixed setting then bundled exact and base entries
+adapter	src/catalog/discovery.rs::anthropic_models	Provider page collector	Anthropic discovery	Request up to 16 pages of at most 1000 rows each under shared deadline, set missing visibility, reject invalid pagination or repeated cursors, follow only encoded last_id
+adapter	src/catalog/discovery.rs::take_models	Mutable model page	List extraction	Take models array unless unsuitable or empty with data present, otherwise take data or fail
+adapter	src/catalog/effort.rs::<Options as Default>::default	Effort defaults	Unknown model	Supply low through max manual options explicitly marked unverified
+adapter	src/catalog/effort.rs::Options::label	Source label	Options display	Distinguish stale provider discovery from fresh, synced, bundled and unverified labels
+adapter	src/catalog/effort.rs::advertised	Provider level list	Discovery parsing	Extract strings or effort fields, validate and retain first occurrences in order
+adapter	src/catalog/effort.rs::effort_label	Effort label	Preference display	Render none as off and high as on only in exact two-level toggle pair
+adapter	src/catalog/effort.rs::efforts	Route effort list	Preference lookup	Project levels from resolved options without provenance
+adapter	src/catalog/effort.rs::fit	Route effort	Model change	Preserve offered choice else prefer non-none nearest ranked option with higher tie break, unchanged if empty
+adapter	src/catalog/effort.rs::options	Effort provenance	Model lookup	Prefer dated scoped discovery even stale, then recognized synced and bundled host and model variants, else unverified defaults
+adapter	src/catalog/effort.rs::valid	Effort syntax	Argument filter	Require ASCII alphanumeric first and at most 64 bytes of alphanumerics, hyphen, underscore or dot
+adapter	src/catalog/metadata.rs::Profile::resolve	Model profile	Capacity resolution	Rank route-appropriate dated fields separately, distinguish Codex default from maximum, select setting, benchmark or inferred window then cap usable input by percent and input limit
+adapter	src/catalog/metadata.rs::catalog_fields	Catalog profile	Metadata projection	Collect name, prices, bounded limits, modality sets, reasoning and parseable update date
+adapter	src/catalog/metadata.rs::indexed	Provider index	Reference lookup	Match service host or subdomain and exact model ID to first object profile
+adapter	src/catalog/metadata.rs::observed	Account discovery	Observation lookup	Read exact model under transport-derived scope only from discovery object
+adapter	src/catalog/metadata.rs::public_fields	Public model fields	Discovery projection	Select named limits, single-line labels, modalities, filtered effort and tier lists and capability booleans rather than retaining arbitrary payload
+adapter	src/catalog/trust.rs::Source::label	Evidence label	Source display	Map provider, official, catalog and offline sources to display text
+adapter	src/catalog/trust.rs::Source::ttl	Evidence lifetime	Staleness policy	Assign one day to provider and thirty days otherwise
+adapter	src/catalog/trust.rs::pick	Field evidence	Source selection	Reject zero or future dates, take first fresh provider, official or catalog value then first stale then undated fallback
+adapter	src/config.rs::Route::deployment	Deployment name	Request model projection	Use gateway account object before supplied accounts, format first valid prefix match with nonempty suffix and account, else preserve model
+adapter	src/config.rs::Route::discovery	Discovery route	Model listing	Borrow direct route or clone gateway route onto shared Responses base using gateway key name, selecting none when disabled or no name
+adapter	src/config.rs::Route::matches_connection	Saved endpoint identity	Preference guard	Require same gateway projection, then API-key mode for gateway or normalized identity equality for direct route
+adapter	src/config.rs::Route::new	Resolved provider route	Launch selection	Combine CLI and settings, detach prior key and selected sign-in modes on changed base, select eligible gateway by model, check provider and special Codex, Copilot and Google constraints, resolve effort without contacting endpoint
+adapter	src/config.rs::Route::own	Provider base	Default endpoint check	Compare route base exactly with provider default, not a credential or ownership proof
+adapter	src/config.rs::Route::regional_service	Cloud preset identity	Key requirement lookup	Only direct auto or API-key HTTPS without explicit parsed port on selected Azure or AWS host suffixes, match normalized service against supported regional IDs
+adapter	src/config.rs::Route::save_preference	Active and profile settings	Save model or effort	Lock and reload, no-op on active ID or identity mismatch including stored profile, otherwise update selected field in active and named profile as applicable and replace config
+adapter	src/config.rs::Route::select_model	Mutable route	Local model switch	Recompute provider, base and key name for matching gateway target, then assign model; no persistence or authorization here
+adapter	src/config.rs::Route::uses_model_settings	Model settings applicability	Override inheritance	Compare both gateway base fields when gateway involved, else require provider and normalized configured base match, independent of actual credential values
+adapter	src/config.rs::check_address	Endpoint template	Connection precheck	Reject unresolved region, resource or project placeholders, not general URL validation
+adapter	src/config.rs::check_copilot_settings	SDK compatibility	Route guard	Require absent, null or empty-object gateway and request extras and null or zero output cap
+adapter	src/config.rs::checks_saved_deployment	Deployment reuse	Named service check	Require deployment preset, matching key field and no gateway then resolve route and check connection identity and regional preset match
+adapter	src/config.rs::connection_label	Profile label	Connection display	Prefer gateway or Copilot label, otherwise match service by provider, base and key name with current-connection fallback
+adapter	src/config.rs::defaults	Provider defaults	Route construction	Return base, key variable and model tuple for Anthropic, chat or Copilot, otherwise Responses defaults
+adapter	src/config.rs::gateway_config	Gateway projection	Pin routing fields	Return null without nonempty base else project base endpoints, key variable and accounts, not credential lookup
+adapter	src/config.rs::identity	Connection comparison tuple	Profile matching	Normalize provider, slash-trimmed endpoint, key name, automatic mode and gateway object, excluding model and effort
+adapter	src/config.rs::initialize_settings	Home configuration	Voice bootstrap	Lock configuration and write trimmed bundled starter only if config file absent
+adapter	src/config.rs::names	Bundled services	Key variable enumeration	Yield nonempty API key variable names from service objects, without reading values
+adapter	src/config.rs::preset	Setup interaction	Named connection	Invoke preset resolver with terminal dialog and per-field guidance or line prompt, propagate cancellation without saving
+adapter	src/config.rs::read_line	Setup input	CLI prompt	Only on terminal stdin print and flush offer and read trimmed nonempty response, otherwise use offered value
+adapter	src/config.rs::resolve_preset	Candidate service config	Login or check	Substitute validated region, project and resource values using arguments or prompted defaults, copy preset options and require nonempty control-free deployment when applicable
+adapter	src/config.rs::same_connection	Connection equivalence	Profile reuse	Compare normalized identity tuples, not complete configuration objects or secret values
+adapter	src/config.rs::service	Service classifier	Endpoint recognition	Find first provider preset matching exact base or anchored escaped template with supported placeholder grammars
+adapter	src/config.rs::settings	Home configuration	Read settings	Read config.json defaulting missing file to empty object, reject nonobject root
+adapter	src/config.rs::settings_for_update	Editable settings	Write preparation	Read existing settings or parse bundled starter for absent file, without locking or writing itself
+adapter	src/config.rs::switch	Connection settings	Ordinary profile switch	Delegate profile switch without explicit deployment override
+adapter	src/config.rs::switch_profile	Connection profiles	Persistent selection	Under config lock extract current fields, validate profile shapes, reuse normalized matching identity or create ID, save old config and activate target with optional deployment replacement, then write config
+adapter	src/config.rs::valid_place	Placeholder input	Location validation	Trim value and require up to 63 bytes and supplied regex match
+adapter	src/conversion.rs::anthropic	Messages history	Anthropic encoding	Drop reasoning, map calls and results with normalized IDs and object arguments fallback, merge adjacent assistant arrays and preserve system text
+adapter	src/conversion.rs::call_id	Tool identifier	JSON ID projection	Normalize string ID or empty fallback for nonstrings
+adapter	src/conversion.rs::chat	Chat history	Chat encoding	Group assistant text with calls, emit tool results before extracted media and convert user, system or developer blocks to user content
+adapter	src/conversion.rs::convert	Migration history	Provider conversion	Translate through portable Responses form, order expanded result batches before media and rewrite mapped message offsets in memory
+adapter	src/conversion.rs::expand	Intermediate history	Source expansion	Split role-bearing item into Responses messages, function calls and outputs, emitting extracted result images separately
+adapter	src/conversion.rs::image	Portable image block	Destination encoding	Convert supported image wrappers to target URL or inline form or substitute omission text, skip nonimage blocks
+adapter	src/conversion.rs::is_result	Result grouping	Batch classifier	Recognize function output, tool role or user containing tool_result
+adapter	src/conversion.rs::normalized_id	Tool identifier	ID normalization	Preserve valid 1 to 64 byte IDs else sanitize first 48 characters and append digest prefix
+adapter	src/conversion.rs::parts	Content blocks	Role conversion	Encode text using destination and assistant role, allow image conversion only outside assistant blocks
+adapter	src/conversion.rs::plain	Visible text	Content flattening	Copy string or concatenate recognized text and refusal fragments
+adapter	src/conversion.rs::portable_response	Responses projection	Portable reconstruction	Rebuild known calls, outputs and nonempty allowed messages from selected fields, omit opaque records instead of cloning
+adapter	src/conversion.rs::response_images	Outgoing Responses item	Image normalization	Remove path from valid native URL or file-ID images and convert other image wrappers only in user or function output arrays
+adapter	src/conversion.rs::result_images	Result media	Image extraction	Yield destination image conversions or omission notes from result array blocks
+adapter	src/conversion.rs::text	Text fragment	Block extraction	Read nonempty recognized text fields or refusal string only
+adapter	src/conversion/continuity.rs::carries	Text continuity	Ordered inclusion	Consume each prior fragment in order from concatenated destination text, permitting added material
+adapter	src/conversion/continuity.rs::context	History projection	Continuity scan	Read native call and result slots requiring IDs with optional normalization, gather prompts, answers and result fragments separately
+adapter	src/conversion/continuity.rs::fragments	Visible fragments	Content scan	Append literal string or recognized text blocks to supplied category
+adapter	src/conversion/continuity.rs::preserved	Migration guard	Preservation check	Reject complete loss of nonempty history, require identical projected slots and ordered visible fragments per category, not byte or image equality
+adapter	src/images.rs::attach	Message and image store	Attach selected bytes	Validate size and magic per image, append provider-specific base64 blocks before batch file save, not atomic message publication
+adapter	src/images.rs::capture	Clipboard staging	Platform capture	On macOS request PNG then TIFF conversion if empty, elsewhere delegate based on Wayland display presence
+adapter	src/images.rs::capture_png	Temporary PNG	Clipboard verification	Invoke capture callback on temporary file, read with size cap and require PNG magic before returning bytes
+adapter	src/images.rs::convert_tiff	macOS converter	Clipboard fallback	Invoke sips to convert staged TIFF to PNG under ten-second command wait
+adapter	src/images.rs::drop_path	Dropped path	Single-path parsing	Strip matching outer quotes, reject at-prefix and selected controls, require image extension then resolve with unescaping only when unquoted
+adapter	src/images.rs::existing	Filesystem candidate	Path lookup	Expand home prefix, test file existence then try alternate screenshot spacing before AM or PM
+adapter	src/images.rs::format	Image signature	Format recognition	Map PNG, JPEG, GIF and WebP magic to MIME and extension without decoding pixels
+adapter	src/images.rs::image_url	Image address	Transportability check	Accept data:image/ prefix or parsed HTTP(S) host URL without dereferencing
+adapter	src/images.rs::limit	Image byte cap	Settings parsing	Accept positive integer or trimmed numeric string else default to four million bytes
+adapter	src/images.rs::linux_clipboard	Clipboard helper	PNG selection	Try eligible wl-paste then xclip offers, inspect bounded type list and run first advertising PNG into staging file
+adapter	src/images.rs::mac_clipboard	macOS clipboard	Format request	Invoke osascript to attempt requested clipboard class write under five-second command wait, success need not mean data
+adapter	src/images.rs::markers	Clipboard labels	Draft scanning	Find numeric image markers outside explicit image paths without requiring captured bytes
+adapter	src/images.rs::mentioned	Implicit image mentions	Path detection	Skip explicit references and invalid unquoted boundaries, resolve remaining candidate paths without shell evaluation
+adapter	src/images.rs::numbered_references	Attachment numbering	Draft projection	Assign increasing numbers to explicit references skipping visible reserved image labels
+adapter	src/images.rs::outside_paths	Marker spans	Overlap filter	Exclude marker matches overlapping explicit image reference spans
+adapter	src/images.rs::pasted_path	Single pasted image	Path selection	Try literal path before trimmed fallback when surrounding whitespace differs
+adapter	src/images.rs::pasted_paths	Pasted image group	Drop parsing	Prefer one resolved path else require bounded single-line input entirely composed of separated resolvable paths
+adapter	src/images.rs::quoted_path	Mention spelling	Path quoting	Choose single quotes for embedded double quotes when possible else double quote and escape inner double quotes
+adapter	src/images.rs::read	File image bytes	Attachment read	Require file and read at most saturating limit plus one, reject excess without format validation
+adapter	src/images.rs::recall	Recall text	Clipboard cleanup	Remove captured image markers outside paths and one following space, preserving unbound labels
+adapter	src/images.rs::references	Explicit references	Draft scanning	Yield spans and paths for quoted or bounded unquoted at-image mentions without checking existence
+adapter	src/images.rs::remote_url	Remote image address	URL classification	Require parseable HTTP or HTTPS with host, not safety or availability
+adapter	src/images.rs::resolve	Local image path	Path resolution	Prefer existing literal, route Windows syntax to translation, otherwise optionally decode backslash escapes and recheck file
+adapter	src/images.rs::retain_referenced	Draft capture maps	Edit retention	Keep images matching remaining paths or tags and prune command outputs by surviving references
+adapter	src/images.rs::translate	Windows path adapter	Linux translation	Delegate to wslpath command only on Linux, otherwise report no translation
+adapter	src/images.rs::windows	Path classifier	Windows syntax	Recognize absolute drive or three-component UNC spelling, not platform support
+adapter	src/images/boundary.rs::ends_name	Path suffix	Name termination	Require only permitted punctuation before next separator
+adapter	src/images/boundary.rs::separator	Path delimiter	Whitespace classification	Exclude U+00A0 and U+202F from whitespace separators
+adapter	src/images/boundary.rs::starts_drop	Drop insertion	Left boundary	Strip optional trailing at-sign then accept start or separator except escaped space
+adapter	src/images/captures.rs::Drops::compose	Draft text	Submit composition	Request single-pass substitution including captured command text
+adapter	src/images/captures.rs::Drops::extend	Draft captures	Merge	Extend both image and output maps, replacing colliding entries
+adapter	src/images/captures.rs::Drops::is_empty	Draft captures	Emptiness guard	Require both images and command outputs empty
+adapter	src/images/captures.rs::Drops::output_labels	Command labels	Lexical lookup	Yield numeric command output labels even if unbound or inside paths
+adapter	src/images/captures.rs::Drops::output_markers	Bound command labels	Draft lookup	Filter markers outside image references to those with retained command output
+adapter	src/images/captures.rs::Drops::recall	Recall draft	History projection	Remove bound command markers, trim surrounding newlines on substitution then omit captured clipboard markers
+adapter	src/images/captures.rs::Drops::replace_outputs	Command substitution	Text projection	Walk original once removing matched labels, optionally insert each capture once without rescanning, return absent when unchanged
+adapter	src/images/captures.rs::Drops::retain_outputs	Command captures	Edit retention	Keep only keys still referenced by bound markers outside paths
+adapter	src/images/storage.rs::after	Image numbering	Journal event fold	Take maximum of saturating prior plus image count and highest named picture number
+adapter	src/images/storage.rs::directory	Session images root	Directory guard	Return absent for missing or path for actual directory by symlink metadata, reject other entries
+adapter	src/images/storage.rs::number	Attachment number	Filename parsing	Parse all-digit UTF-8 stem into unsigned index
+adapter	src/images/storage.rs::reserved	Reserved index	Journal scan	Fold non-context user events in raw journal including rewound turns, skipping malformed JSON and treating missing journal as zero
+adapter	src/mcp.rs::<InvalidArguments as std :: fmt :: Display>::fmt	CLI argument diagnostic	Error display	Write stored invalid argument explanation
+adapter	src/mcp.rs::<Process as Drop>::drop	MCP child	Process teardown	Close stdin, allow configured graceful exit if nonzero then attempt kill and wait if still needed
+adapter	src/mcp.rs::<ReplyError as std :: fmt :: Display>::fmt	RPC error diagnostic	Error display	Write stored matching response error description
+adapter	src/mcp.rs::Process::alive	MCP process liveness	Reuse check	Require output not marked closed and child try_wait still pending, not protocol responsiveness
+adapter	src/mcp.rs::Rpc < \'a >::diagnostic	RPC diagnostics	Failure sanitization	Clean message, replace session ID, configured header and env values, authorization credential and selected environment secrets, then apply transport filter
+adapter	src/mcp.rs::Rpc < \'a >::request	RPC transaction	Method invocation	Delegate proxy or number and send request, await matching JSON, SSE or child response within transport constraints, report timeout or cleaned disconnect diagnostic
+adapter	src/mcp.rs::Rpc < \'a >::send	RPC outbound transport	Packet submission	Write child frame by deadline and discard process on write error, else POST with negotiated header precedence, require HTTP success and retain nonempty session ID
+adapter	src/mcp.rs::Rpc < \'a >::stream	RPC event buffer	HTTP SSE response	Handle BOM and CR or LF boundaries, combine data lines through synthetic EOF delimiter and return first matching accepted JSON message
+adapter	src/mcp.rs::command	MCP exit status	CLI dispatch	Translate successful execution, add or argument errors and named server failures into distinct exit codes, propagate other errors
+adapter	src/mcp.rs::context	Model context	MCP instructions	Format configured server names and escaped executable usage or empty string, not a tool invocation
+adapter	src/mcp.rs::describe	Server display	Registration summary	Label editor, strip URL userinfo and query and fragment or abbreviate command arguments, clean terminal label and tag persistence
+adapter	src/mcp.rs::execute	MCP actions	Command execution	Bind editor for list, tools and call, dispatch services or configuration updates, validate call object and result, display before reporting tool failure
+adapter	src/mcp.rs::expand	MCP variable substitution	Configuration expansion	Replace braced variable identifiers with environment values or empty strings
+adapter	src/mcp.rs::list	Server listing	CLI output	Print names and descriptions or no-servers message without probing workers
+adapter	src/mcp.rs::pairs	Registration pairs	Option parsing	Split at first equals, require nonempty name and collect into sorted map
+adapter	src/mcp.rs::parse_timeout	RPC timeout	Option validation	Accept fractional seconds between 0.001 and 86400 inclusive and convert to duration
+adapter	src/mcp.rs::servers	Configured server map	Registration lookup	Collect command or URL string entries by name, not availability or trust validation
+adapter	src/mcp.rs::show_result	Tool output	Human rendering	Print text and resource references, attempt media saves reporting failures, pretty-print structured content when no object parts
+adapter	src/mcp.rs::tools	Tool listing	Discovery CLI	Open RPC and gather pages, print JSON or requested schema or bounded first-line descriptions
+adapter	src/mcp/editor.rs::<Broker as Drop>::drop	Broker process group	Broker teardown	Attempt group SIGKILL and wait for broker child, ignoring failures
+adapter	src/mcp/editor.rs::serve	Editor broker	Socket accept loop	Load supplied specs from stdin, bind Unix listener, cap concurrent handlers at 32 and attempt result or generic error writes with socket timeouts
+adapter	src/mcp/editor.rs::valid_name	Editor server name	Registration syntax	Require 1 to 128 ASCII bytes starting alphanumeric with only alphanumeric, underscore, dot or hyphen
+adapter	src/mcp/editor.rs::validate	Editor server specs	ACP validation	Limit to 64 noncolliding names, validate literal headers or env and HTTP URL or stdio arguments, not trust of server code
+adapter	src/mcp/editor/binding.rs::Binding::apply	MCP configuration	Binding overlay	Remove or tombstone removed names and point current names at editor socket in memory
+adapter	src/mcp/editor/binding.rs::Binding::load	Editor binding	Marker reconciliation	Require valid info and singly linked readable marker when needed, allow reconnect repair of missing historic marker, merge removed names and validate names and socket requirement
+adapter	src/mcp/editor/binding.rs::Binding::same_names	Editor name continuity	Binding comparison	Compare active and removed sets only, ignoring socket
+adapter	src/mcp/editor/binding.rs::Binding::verify	Lease binding	Marker verification	Reload without reconnect repair and require full equality with pinned binding including socket
+adapter	src/mcp/editor/binding.rs::bind	Session server overlay	CLI session lookup	If session environment exists read info and marker, apply binding including removed-name tombstones
+adapter	src/mcp/editor/binding.rs::reserve	Session metadata	Name reservation	Union prior removed and live names with supplied names into in-memory acp_mcp_names, not marker publication
+adapter	src/mcp/outcome.rs::failed	Call outcome	Result gate	Require valid content array or absent content with structured object, accept absent or boolean isError and return failure bit
+adapter	src/mcp/outcome.rs::valid_part	Content part	Shape validation	Require nonempty type and string body for text, other types not deeply validated
+adapter	src/mcp/pagination.rs::Rpc < \'_ >::tools	Tool page aggregate	RPC discovery	Collect named tools from array pages, follow unique nonempty cursors, return only at null or empty cursor within fifty pages
+adapter	src/mcp/persistent.rs::<Bound as Drop>::drop	Daemon endpoint	Bound socket drop	Release identity-checked socket then try removing empty private fallback directory under tmp
+adapter	src/mcp/persistent.rs::Bound::bind	Daemon listener	Endpoint binding	Bind socket, capture identity, set mode 0600 and nonblocking listener
+adapter	src/mcp/persistent.rs::connect	Persistent proxy	Worker acquisition	Lock endpoint, ping and reuse healthy daemon, conditionally remove stale original, spawn isolated process group and await startup ping or stop timed-out child
+adapter	src/mcp/persistent.rs::dispatch	Persistent RPC	Daemon dispatch	Set request timeout, answer liveness or stop, list tools or forward call arguments, reject unknown operation
+adapter	src/mcp/persistent.rs::endpoint	Socket location	Endpoint selection	Build shortened name, use home-hashed tmp fallback for long paths, create or check private effective-user directory and distinguish lossy or case aliases by digest
+adapter	src/mcp/persistent.rs::identity	Socket identity	Replacement guard	Require effective-user socket by symlink metadata and return device and inode or absence
+adapter	src/mcp/persistent.rs::live	Persistent worker	Liveness probe	Delegate to process alive check or report false when absent
+adapter	src/mcp/persistent.rs::read_line	Daemon frame	Reply or request read	Require nonzero line read then parse JSON, no matching ID check here
+adapter	src/mcp/persistent.rs::request_timeout	Daemon timeout	Request options	Validate numeric seconds via common parser else use default timeout
+adapter	src/mcp/persistent.rs::serve	Persistent daemon	Service loop	Check registration and signature, bind and lazily open nonpersistent worker, handle sequential operations with best-effort writes, retire on stop, lost worker, changed config or idle timeout
+adapter	src/mcp/persistent.rs::signature	Registration signature	Worker partition	Hash sorted wire projection of command, args, cwd and expanded environment and take twelve hex characters, not peer authentication
+adapter	src/mcp/persistent/framing.rs::exchange	Proxy stream deadlines	Socket exchange	Set write timeout and read timeout with extra half second then delegate frame transfer
+adapter	src/mcp/persistent/framing.rs::transfer	Proxy byte stream	Frame transfer	Write newline-delimited JSON and read one JSON line without intervening shutdown, not proof of tool success
+adapter	src/snapshots.rs::<Locked as Drop>::drop	Shadow lock guard	Guard teardown	Invoke regular index lock cleanup before releasing held lock file
+adapter	src/snapshots.rs::Checkpoints::attempt	Checkpoint timeout counter	Operation wrapper	Count consecutive IO timeouts, reset on other results and annotate failure with temporary or session undo disablement
+adapter	src/snapshots.rs::Checkpoints::begin	Checkpoint worker	Before turn	Spawn background snapshot capture and store pending handle only below two consecutive timeouts
+adapter	src/snapshots.rs::Checkpoints::end	Checkpoint pair	After turn	Wait for pending capture, take available before ID and attempt finish for message position
+adapter	src/snapshots.rs::Checkpoints::wait	Checkpoint state	Command barrier	Consume pending handle, join through timeout accounting, retain before ID or warn and set none on failure
+adapter	src/snapshots.rs::Locked::acquire	Shadow repository lock	Exclusive acquisition	Reject symlink repo or parent, open nonfollowing regular freehand.lock, lock and clean shadow index lock
+adapter	src/snapshots.rs::Locked::clean	Shadow index lock	Interrupted write cleanup	Attempt removal only for regular index.lock by symlink metadata, not ref locks
+adapter	src/snapshots.rs::borrow_objects	Shadow object lookup	Repository initialization	Probe project and shadow object formats and write eligible distinct canonical project object path as private alternates reference, not blob copy
+adapter	src/snapshots.rs::checked	Snapshot command status	Output validation	Return stdout on successful status else fail with lossy stderr diagnostic
+adapter	src/snapshots.rs::finish	Session checkpoint index	Finalize change	Capture after, compare under shadow lock, skip unchanged, optionally write message commit before separate snapshots.json update with optional label and time
+adapter	src/snapshots.rs::fork	Forked snapshot store	Session branching	Copy existing legacy snapshots.git with HEAD after symlink guard, leave shared store in place
+adapter	src/snapshots.rs::fork::copy_files	Legacy snapshot copy	Recursive fork	Create destination directories, copy regular files recursively and reject other entry kinds, no rollback here
+adapter	src/snapshots.rs::isolated	Git command environment	Process isolation	Remove inherited GIT_ variables unless explicitly configured on command
+adapter	src/snapshots.rs::maintain	Shadow maintenance	Automatic collection	Attempt quiet nondetaching Git auto-GC with hooks disabled and sixty-second timeout, ignoring result
+adapter	src/snapshots.rs::output	Snapshot process output	Default deadline	Delegate timed command with thirty-second limit, not exit-status validation
+adapter	src/snapshots.rs::repository	Shadow repository location	Checkpoint lookup	Prefer session snapshots.git with HEAD else derive shared path from canonical cwd name and digest prefix
+adapter	src/snapshots.rs::run	Snapshot subprocess	Checked execution	Run under default deadline then require successful exit and return bytes
+adapter	src/snapshots.rs::shadow	Shadow Git command	Command construction	Bind snapshot git-dir and current worktree, disable fsmonitor, path quoting and hooks, without launching
+adapter	src/snapshots.rs::timed	Timed command	Process delegation	Invoke timed input runner with caller timeout and null stdin
+adapter	src/snapshots.rs::validate	Snapshot identifier	Revision syntax	Require 40 or 64 ASCII hex bytes without checking object existence
+adapter	src/snapshots/diff.rs::details	Patch display	Hunk formatting	Match filenames including type-change continuation, clean hunk and binary lines and cap shown lines at 400
+adapter	src/snapshots/diff.rs::diff	Checkpoint comparison	Diff command	Select first or latest before revision, capture live tree, compare status, counts and patches excluding external with optional literal path, print summary
+adapter	src/snapshots/diff.rs::scope	Diff range	Display scope	Clean and shorten checkpoint label, choose first or last wording and optional all-session hint
+adapter	src/snapshots/guard.rs::case_aliases	Prospective index names	Restore alias guard	When applicable normalize and optionally case-fold planned paths, reject collisions within plan and with distinct indexed spellings
+adapter	src/snapshots/guard.rs::check	Nested repository guard	Directory probe	Reject existing .git entry, allow not found and propagate other metadata errors
+adapter	src/snapshots/guard.rs::directory	Directory classification	Restore traversal	Test directory via symlink metadata, treat missing or non-directory path errors as false
+adapter	src/snapshots/guard.rs::exclude	Git pathspec	Exclusion encoding	Prefix raw path bytes with literal exclusion selector
+adapter	src/snapshots/guard.rs::ignores_case	Filesystem case probe	Shadow scan setup	Toggle one ASCII letter in sampled names and compare device and inode without writing, returning unknown when inconclusive
+adapter	src/snapshots/guard.rs::large_paths	Persistent exclusions	Large file lookup	Read private NUL-terminated paths as byte-preserving set, default missing to empty and reject incomplete tail
+adapter	src/snapshots/guard.rs::restore	Restore path guard	Patch preflight	Reject empty, external or invalid components including case-insensitive .git and scan real directory prefixes and replaced subtrees for nested repositories
+adapter	src/snapshots/restore.rs::Edits::add	Temporary restore index	Tree construction	Encode updates and deletions as NUL-delimited index info, run update-index on private temporary index then write and return tree ID
+adapter	src/snapshots/restore.rs::Edits::change	Restore change record	Plan assembly	Pair original capture with supplied resulting tree and empty metadata
+adapter	src/snapshots/restore.rs::Plan::check	Restore preview	Patch validation	Create binary diff, require exact affected paths and successful apply check when nonempty, print warnings and retain recovery or rewind entry without applying worktree changes
+adapter	src/snapshots/restore.rs::Plan::paths	Restore plan	Path access	Borrow planned paths without rechecking live files
+adapter	src/snapshots/restore.rs::check_overlap	Concurrent session guard	Restore admission	When selected times exist inspect sibling same-workdir owner checkpoints and refuse overlapping unselected changes, not general writer exclusion
+adapter	src/snapshots/restore.rs::merge	Shadow merge result	Reverse change merge	Require three regular non-NUL blobs, attempt merge-file, decline conflicts and store successful merged blob retaining current mode
+adapter	src/snapshots/restore.rs::prepare	Restore candidate	Reverse planning	Check overlap and paths, capture current tree, reverse selected changes with merges or first-state conflicts, stage conflict recovery and final tree in temporary index and check aliases
+adapter	src/snapshots/restore.rs::rewind	Rewind candidate	History selection	Match snapshot changes by message commits from cutoff onward, return no plan for empty selection or paths, otherwise validate preview with selected entries removed
+adapter	src/snapshots/restore.rs::temporary	Merge and patch staging	Temporary bytes	Create named temporary file, write all supplied bytes and return handle without syncing
+adapter	src/snapshots/restore.rs::tree	Snapshot versions	Tree inspection	List literal paths in batches of 128, require requested names and blob entries then map modes and object IDs
+adapter	src/snapshots/restore.rs::undo	Undo candidate	Latest checkpoint	Pop last change in memory, identify overwritten recovery, prepare and check single-change preview, not commit
+adapter	src/trace.rs::folder	Home trace location	Session lookup	Build trace path by ID rejecting symlink root and leaf, without creating them
+adapter	src/trace.rs::hash	Legacy request digest	Frame comparison	Return SHA-256 hex over compact JSON serialization
+adapter	src/trace.rs::read	Legacy trace blob	Blob retrieval	Require 64 hex name and nonsymlink, read blob, strip trailing newline and verify content digest before parsing
+adapter	src/trace.rs::rebuild	Legacy trace frame	Reconstruction	Load frame and optional item blobs, require array target and verify rebuilt request digest
+adapter	src/trace.rs::run_folder	Task trace location	Run lookup	Route sessions child to home trace otherwise use hidden sibling trace rejecting symlink leaf
+adapter	src/trace.rs::show	Trace CLI	Inspect or export	Combine legacy and shared events, list restricted outcome labels, check reconstruction or output selected body to stdout or no-clobber file, not evidence of remote receipt
+adapter	src/trace/delta.rs::common	Request prefix	Compression	Count pairwise equal leading elements until mismatch or shorter input ends
+adapter	src/trace/delta.rs::valid	Request delta	Sequence gate	Require increasing number, bounded retained prefix and checked prefix plus additions equal declared length
+adapter	src/trace/shared.rs::Prefix::apply	Trace prefix	Delta application	Validate sequence and counts, truncate to retained prefix, append string IDs and advance request number
+adapter	src/trace/shared.rs::Reader::load	Trace reader	Event indexing	Optionally load blobs, reconstruct request prefixes, associate responses by numbered position and record edit positions
+adapter	src/trace/shared.rs::Reader::rebuild	Shared frame	Request reconstruction	Resolve frame and parts, require items placeholder, restore cache points and compare reconstructed current or legacy wire digest
+adapter	src/trace/shared.rs::Trace::account	Trace counters	Turn accounting	Set next turn by saturating increment and return latest request number without writing log
+adapter	src/trace/shared.rs::Trace::edit	Trace edit history	Transcript change	Store before and after blobs then append occurrence-aware additions and removals and resulting IDs with adjusted turn
+adapter	src/trace/shared.rs::Trace::open	Trace writer	Run initialization	Create trace directory, open append logs, scan with tail repair to rebuild prefix and seed seen IDs from blob prefixes
+adapter	src/trace/shared.rs::Trace::record	Call trace boundary	Wrap send	Attempt request record before invoking send even on recording error, attempt outcome only with request number, warn on trace failure and return send result
+adapter	src/trace/shared.rs::Trace::refusal	Refusal log	Refusal observation	Append timestamped category and discarded block count against last request under writer lock
+adapter	src/trace/shared.rs::Trace::summary	Summary log	Summary observation	Append timestamped summary text against latest request under writer lock
+adapter	src/trace/shared.rs::Trace::writer	Trace mutex	Writer access	Acquire exclusive writer guard, panic on poisoned lock
+adapter	src/trace/shared.rs::Writer::finish	Trace outcome	Response recording	Collect timing and success flag, store response and output blobs with usage or cleaned failure and status then append outcome
+adapter	src/trace/shared.rs::Writer::items	Trace blob sequence	Item storage	Store each item in order and collect IDs, propagating errors without batch rollback
+adapter	src/trace/shared.rs::Writer::put	Trace blob index	Deduplicated storage	Hash compact JSON, append unseen hash and value before marking seen, return hash
+adapter	src/trace/shared.rs::Writer::request	Trace request	Frame recording	Extract input array, optionally detach cache points, store items and frame, append prefix delta with wire digest and length then advance last prefix
+adapter	src/trace/shared.rs::detach_cache_points	Message cache markers	Compression preparation	Detach exact ephemeral cache_control only as final key on last content block, recording item positions
+adapter	src/trace/shared.rs::difference	Edit multiset	Occurrence comparison	Consume one matching counterpart per occurrence and retain unmatched IDs in original order
+adapter	src/trace/shared.rs::lines	Trace lines	Read-only iteration	Open existing log or yield empty for missing file, iterate records without tail repair
+adapter	src/trace/shared.rs::log	Trace file descriptor	File access guard	Open nonfollowing nonblocking reader or create and append with 0600 creation mode, require singly linked regular file
+adapter	src/trace/shared.rs::read_blob	Trace blob bytes	Legacy read	Read entire file through guarded read-only log handle
+adapter	src/trace/wire.rs::<Wire as Formatter>::begin_array_value	JSON array delimiter	Element formatting	Write comma and space before noninitial array values
+adapter	src/trace/wire.rs::<Wire as Formatter>::begin_object_key	JSON object delimiter	Key formatting	Reuse array separator rule before object keys
+adapter	src/trace/wire.rs::<Wire as Formatter>::begin_object_value	JSON field separator	Value formatting	Write colon and space before object value
+adapter	src/trace/wire.rs::<Wire as Formatter>::write_f64	JSON numeric bytes	Float formatting	Choose legacy debug or serde rounding and normalize small decimal and signed exponent notation
+adapter	src/trace/wire.rs::<Wire as Formatter>::write_string_fragment	JSON text bytes	String formatting	Emit characters from DEL upward as lowercase UTF-16 escape units and copy intervening bytes
+adapter	src/trace/wire.rs::bytes	Current trace encoding	Wire bytes	Serialize using Python-style formatter mode into memory
+adapter	src/trace/wire.rs::encode	Trace byte buffer	Serialization	Serialize supplied JSON value into vector using selected wire formatter
+adapter	src/trace/wire.rs::legacy_bytes	Legacy trace encoding	Compatibility bytes	Serialize using legacy float formatter for prior request digest checks
+adapter	src/transport.rs::<InvalidImage as std :: fmt :: Display>::fmt	Invalid image diagnostic	Error display	Write fixed image rejection description without status or payload
+adapter	src/transport.rs::<InvalidInput as std :: fmt :: Display>::fmt	Invalid input diagnostic	Error display	Format provider input rejection with stored HTTP status
+adapter	src/transport.rs::<InvalidReasoning as std :: fmt :: Display>::fmt	Reasoning diagnostic	Error display	Write fixed prior reasoning rejection text
+adapter	src/transport.rs::<Overflow as std :: fmt :: Display>::fmt	Overflow diagnostic	Error display	Write fixed provider context exceeded message
+adapter	src/transport.rs::<PlanLimit as std :: fmt :: Display>::fmt	Plan diagnostic	Error display	Write usage limit notice and management address without checking live allocation
+adapter	src/transport.rs::<UnsupportedStreamOptions as std :: fmt :: Display>::fmt	Streaming diagnostic	Error display	Write fixed stream_options rejection message
+adapter	src/transport.rs::StreamIdle::packet	Stream progress clock	Packet arrival	Update progress instant except for ping and keepalive
+adapter	src/transport.rs::StreamIdle::remaining	Stream wait budget	Read scheduling	Cap wait at one idle interval and saturating remainder of four intervals since progress
+adapter	src/transport.rs::Submission::evidence	Summary submission	Usage observation	Replace state with Reported for first nonempty top-level or nested response usage object
+adapter	src/transport.rs::Submission::failure	Summary submission	Attempt failure	Mark enumerated rejection statuses Rejected then allow usage evidence to supersede, not inferring rejection from timeouts
+adapter	src/transport.rs::Submission::retryable	Summary replay gate	Retry eligibility	Allow only Unsent or Rejected states, excluding Uncertain and Reported
+adapter	src/transport.rs::Transport < \'a >::configure_request	Transport request settings	Apply configuration	Set streaming, caching, parallelism, deployment, reasoning, positive output cap, extras and tier from config
+adapter	src/transport.rs::Transport < \'a >::configure_session	Session transport	Session binding	Validate Copilot options where applicable, apply config and clients, parse required provider UUID then inherit trace
+adapter	src/transport.rs::Transport < \'a >::configure_steering	Transport steering flag	Live configuration	Set flag from route and WebSocket policy, not connection status
+adapter	src/transport.rs::Transport < \'a >::model_page	Discovery attempt	Fetch one page	Select credential then attempt supplied path with shared absolute deadline and no request body
+adapter	src/transport.rs::Transport < \'a >::new	Transport instance	Client construction	Create current-thread runtime and proxy-aware no-redirect client with connect timeout, initialize request defaults and random session ID
+adapter	src/transport.rs::Transport < \'a >::provider_failure	Provider failure policy	HTTP or upgrade failure	Combine parsed detail, status and advice into retry or rejection, distinguish overflow, stream options, reasoning, image and history failures
+adapter	src/transport.rs::check_credentials	Route credential check	Explicit validation	Run preflight and additionally require successful selection unless Copilot, not remote authentication
+adapter	src/transport.rs::check_reasoning	Reasoning classifier	Error inspection	Reject encrypted-content errors and specified thinking signature failures as InvalidReasoning
+adapter	src/transport.rs::credential_description	Credential display	Picker and detail	Resolve SDK readiness or selected method and key source, optionally append nondefault host and port, not key material
+adapter	src/transport.rs::credential_label	Credential display	Detailed label	Return second component of credential description
+adapter	src/transport.rs::decode	Response decoder	HTTP body consumption	Read chunks under idle limits, recognize SSE or JSON, capture selected usage evidence, classify embedded failures and finish decoder or report interruption
+adapter	src/transport.rs::discovery::network	Discovery diagnostic	Network failure	Map timeout, decode and other errors to fixed picker messages rather than raw exceptions
+adapter	src/transport.rs::failure_status	Failure metadata	Status projection	Extract optional Retry status or InvalidInput or InvalidImage HTTP code
+adapter	src/transport.rs::google_unavailable	Vertex refresh error	Google auth failure	Construct network retry error for unreachable Google sign-in refresh
+adapter	src/transport.rs::invalid_image	Image classifier	Error inspection	Recognize image-specific invalidity, decoding, format and size text patterns
+adapter	src/transport.rs::key_in_use	Active key indicator	Key source lookup	Expose configured variable name only on non-Copilot successful key selection
+adapter	src/transport.rs::model_scope	Discovery partition	Cache identity	Hash discovery route with selected plan identity, Codex link, key material or applicable Copilot status revision, returning digest not raw secret
+adapter	src/transport.rs::notice_fallback	Fallback display	WebSocket downgrade	Print HTTP fallback notice, signal ACP retry and optionally emit JSON event, not a resend
+adapter	src/transport.rs::overflow	Context classifier	Request failure	Require context overflow pattern and exclude throttling language
+adapter	src/transport.rs::preflight	Credential readiness	Route precheck	Check Google or Copilot readiness or require selection for named key, Codex, default or regional routes
+adapter	src/transport.rs::select	Credential authority	Route selection	Validate placeholders and Codex endpoint constraints, handle none and Google, choose eligible Responses plan or available key and reject missing required credentials; no token send
+adapter	src/transport.rs::throttled	Throttle classifier	Failure text	Recognize rate-limit, too-many-requests and throttling substrings
+adapter	src/transport.rs::uses_plan	Plan indicator	Billing source lookup	Recognize only successful plan or Codex selection, not authorization by service
+adapter	src/transport.rs::validate_reply	Reply shape	Model result gate	Check path-specific completion fields, route embedded failures and retain only primary chat choice with message and finish reason
+adapter	src/transport/failure.rs::Detail::describe	Provider diagnostics	Failure rendering	Select host, status, authentication or model hint plus cleaned detail for route
+adapter	src/transport/failure.rs::Detail::parse	Failure detail	Envelope parsing	Collect nested failure fields and surface plan-limit condition as distinct error
+adapter	src/transport/failure.rs::Detail::rejects_history	History rejection	Edit rollback signal	Require indexed input or messages path plus schema diagnostic in retained message
+adapter	src/transport/failure.rs::Detail::terminal	Failure disposition	Retry guard	Treat permanent, quota, key and model conditions as terminal
+adapter	src/transport/failure.rs::Detail::visit	Failure accumulator	Nested parsing	Visit through depth four including first array element and embedded errors, classify codes and collect delay and message
+adapter	src/transport/failure.rs::body	Error body buffer	HTTP failure read	Read up to 64 KiB stopping also on chunk error, return lossy UTF-8 prefix
+adapter	src/transport/failure.rs::clean	Diagnostic text	Redaction	Replace supplied token and matched private patterns, normalize control and whitespace and truncate to 320 characters, not universal secrecy
+adapter	src/transport/failure.rs::reply	Embedded error	Stream failure	Handle quota, reasoning, image, capacity and validation failures, combine delay hints and issue status-200 retry only if eligible
+adapter	src/transport/faults.rs::classify	Provider code table	Fault recognition	Classify exact codes into quota, model, rate, capacity, plan, key, permanent or other
+adapter	src/transport/faults.rs::retryable	Stream retry policy	Fault gate	Require nonterminal fault and advice for capacity failures
+adapter	src/transport/live.rs::<Chain < \'_ > as Drop>::drop	Steer reservations	Chain drop	Discard dependent stream if prior batches remain and release all unconsumed inputs to control
+adapter	src/transport/live.rs::Chain < \'_ >::acknowledge	Steer cursor	Wire acknowledgement	Advance one outstanding send in order and record index only for acceptance
+adapter	src/transport/live.rs::Chain < \'_ >::begin_continuation	Continuation history	New response	Require accepted batch, decode previous response, notify control and stage prior turn with accepted indices
+adapter	src/transport/live.rs::Chain < \'_ >::finish	Continuation output	Exchange completion	Drain staged prior turns and move their indexed inputs into continuation output, not persistent session storage
+adapter	src/transport/live.rs::Chain < \'_ >::pending	Steer readiness	Completion gate	Report outstanding acknowledgements or accepted batch awaiting continuation
+adapter	src/transport/live.rs::enabled	Socket policy	Transport selection	Require Responses and honor explicit switch, otherwise check OpenAI hostname and GPT major at least six
+adapter	src/transport/live.rs::request	Socket operation	Cancellation race	Race exchange against periodic control checks, forwarding result or cancellation
+adapter	src/transport/proxy.rs::bypass	Proxy exclusions	Route selection	Match local host, wildcard, IP network, explicit address or normalized domain suffix with optional matching port
+adapter	src/transport/proxy.rs::local	Local host policy	Proxy avoidance	Recognize localhost, canonical loopback and unspecified addresses without DNS lookup
+adapter	src/transport/proxy.rs::request	CONNECT headers	Tunnel preparation	Format host and port with IPv6 brackets and optional Basic proxy credentials, without sending
+adapter	src/transport/proxy.rs::setting	Proxy environment	Setting lookup	Prefer lowercase nonblank value and suppress uppercase HTTP_PROXY under CGI
+adapter	src/transport/retry.rs::<Retry as std :: fmt :: Display>::fmt	Retry message	Error display	Write stored reason only
+adapter	src/transport/retry.rs::Recovery::exhausted	Recovery outcome	Budget exhaustion	Return error with cumulative waited seconds only for nonzero completed waits
+adapter	src/transport/retry.rs::Recovery::fallback	Recovery state	Socket fallback	Discard stream, disable WebSocket, reset stream counter and notify without performing HTTP request
+adapter	src/transport/retry.rs::Recovery::retry	Recovery counters	Retry scheduling	Gate malformed repeats and local refusal, choose layer, enforce cumulative duration budget, notify and wait under control, distinguish immediate fallback from completed delay
+adapter	src/transport/retry.rs::Retry::network	Network diagnostic	Request error	Exclude builder and certificate errors from retry classification, inspect nested DNS and IO causes and distinguish timeout, local refusal and disconnection
+adapter	src/transport/retry.rs::Retry::new	Retry descriptor	Failure creation	Initialize cause and reason without delay or status
+adapter	src/transport/retry.rs::backoff	Retry delay	Exponential scheduling	Multiply 200 ms by power of two capped at exponent 32 with optional ten-percent jitter
+adapter	src/transport/retry.rs::interrupted	Stream failure	Incomplete response	Construct stream retry error without scheduling it
+adapter	src/transport/retry.rs::reconnect_delay	Reconnect delay	Disconnection schedule	Select 5, 10, 20, 40 then saturated 60 seconds by failure count
+adapter	src/transport/retry.rs::retry_after	Retry advice	Header parsing	Parse finite seconds or RFC2822 timestamp relative to supplied time, floor at zero
+adapter	src/transport/retry/plan.rs::next	Retry layer	Next step	Prioritize eligible request then disconnected reconnect, stop exhausted local refusal or unadvised server, otherwise stream, fallback or stop
+adapter	crates/coder-observe/src/lib.rs::Replay::decode	Replay input	Offline JSON loading	Reject over 1 MiB, malformed or unknown fields without echoing input, then validate history
+adapter	crates/coder-observe/src/lib.rs::Replay::demo	Synthetic Brief replay	Demo selection	Digest embedded Brief source and synthesize six visits with selectable validator outcome, not execution data
+adapter	crates/coder-observe/src/lib.rs::Replay::duration	Replay timeline	Playback extent	Take maximum visit end or zero for empty input
+adapter	crates/coder-observe/src/lib.rs::Replay::interrupted	Interrupted Brief fixture	Demo selection	Shorten demo, erase sibling measurements and show denial, waiting and a cancelled retry
+adapter	crates/coder-observe/src/lib.rs::Replay::validate	Replay visit index	History admission	Check v1 revision syntax, bounds, unique IDs, ordering, cache counts, successful earlier parents and same-site/lane denied, failed or cancelled retry targets
+adapter	crates/coder-observe/src/lib.rs::Replay::visible	Replay cursor	Timeline rendering	Take start-ordered prefix including visits starting exactly at cursor
+adapter	crates/coder-observe/src/lib.rs::Visit::at	Visit phase	Replay rendering	Hide recorded outcome behind Running until the end timestamp
+adapter	crates/coder-observe/src/lib.rs::identifier	Site component syntax	Replay validation	Require at most 64 ASCII identifier bytes with letter or underscore first
+adapter	crates/coder-observe/src/producer.rs::<Frame as Write>::flush	Frame buffer	JSON writer flush	Report success without publishing buffered bytes
+adapter	crates/coder-observe/src/producer.rs::<Frame as Write>::write	Frame byte budget	JSON serialization	Reject an oversized chunk with WriteZero, otherwise append it and decrement remaining bytes
+adapter	crates/coder-observe/src/producer.rs::Producer::evicted	Producer ring floor	Cursor admission	Subtract retained event count from last sequence to find oldest valid exclusive cursor
+adapter	crates/coder-observe/src/producer.rs::Producer::frame	Producer response buffer	Snapshot or read encoding	Bound JSON body to negotiated 4096–1048576 bytes and prepend big-endian size, discarding partial failures
+adapter	crates/coder-observe/src/producer.rs::Producer::new	Producer graph and ring	Stream initialization	Reject zero identity, invalid bounds, duplicate sites or unknown endpoints, sort graph and allocate empty ring
+adapter	crates/coder-observe/src/producer.rs::Producer::publish	Producer active map and ring	Activation publication	Reject overflow, invalid starts or inconsistent transitions; update active set, append one event with oldest eviction at capacity and advance cursor
+adapter	crates/coder-observe/src/producer.rs::Producer::read	Producer retained suffix	Exclusive event read	Reject invalid limits, frame gap for expired or future cursor, otherwise search longest fitting prefix without consuming it
+adapter	crates/coder-observe/src/producer.rs::Producer::snapshot	Producer projection	Snapshot request	Frame graph, active entries, sequence and ID ceilings plus eviction-derived loss flag
+adapter	crates/coder-observe/src/producer.rs::Producer::through	Producer publication cursor	Stream inspection	Return last committed sequence, initially zero
+adapter	crates/coder-observe/src/stream.rs::<Named < T > as Deserialize < \'de >>::deserialize	Named response decoder	Serde object entry	Require a map rather than allowing a positional struct array
+adapter	crates/coder-observe/src/stream.rs::<Named < T > as Deserialize < \'de >>::deserialize::<Object < T > as Visitor < \'de >>::expecting	Named object visitor	Decode diagnostic	Write the expected named-object shape to the formatter
+adapter	crates/coder-observe/src/stream.rs::<Named < T > as Deserialize < \'de >>::deserialize::<Object < T > as Visitor < \'de >>::visit_map	Named object visitor	Field decoding	Pass original map to typed deserializer without collapsing duplicate fields into a JSON value
+adapter	crates/coder-observe/src/stream.rs::Reader::body_len	Reader length negotiation	Frame prefix	Decode big-endian length and reject zero or above negotiated body maximum
+adapter	crates/coder-observe/src/stream.rs::Reader::decode	Reader frame decoder	Response admission	Require four-byte prefix and exact bounded body length, then parse typed JSON
+adapter	crates/coder-observe/src/stream.rs::Reader::disconnect	Reader connection status	Disconnect or fatal frame	Mark disconnected and clear last batch, retaining the committed view
+adapter	crates/coder-observe/src/stream.rs::Reader::gap	Reader resynchronization	Detected history gap	Mark sticky loss, require snapshot and clear remembered batch
+adapter	crates/coder-observe/src/stream.rs::Reader::history_lost	Reader loss bit	History display	Expose accumulated loss without clearing it
+adapter	crates/coder-observe/src/stream.rs::Reader::identity	Reader run binding	Handshake comparison	Return bound run and revision without reauthorizing
+adapter	crates/coder-observe/src/stream.rs::Reader::last_batch	Reader committed batch	Delta rendering	Iterate sequence and activation pairs only from the last retained event response
+adapter	crates/coder-observe/src/stream.rs::Reader::new	Reader negotiated state	Stream attachment	Validate nonzero identity and byte/event limits, initialize empty NeedSnapshot reader
+adapter	crates/coder-observe/src/stream.rs::Reader::receive	Reader status and view	Inbound frame	Disconnect on bad frames or identity, replace checked snapshots, suppress last-batch duplicates and commit staged transitions or require resnapshot on gaps
+adapter	crates/coder-observe/src/stream.rs::Reader::reconnect	Reader connection status	Same-identity reauthorization	Move only Disconnected to NeedSnapshot without discarding prior projection
+adapter	crates/coder-observe/src/stream.rs::Reader::status	Reader synchronization	Display status query	Expose disconnected, snapshot-needed or current state
+adapter	crates/coder-observe/src/stream.rs::Reader::view	Reader committed projection	Display lookup	Borrow last view if present, even when disconnected or stale
+adapter	crates/coder-observe/src/stream.rs::Response::identity	Decoded response identity	Frame screening	Extract version, run and revision uniformly from snapshot, events or gap
+adapter	crates/coder-observe/src/stream.rs::View::stage	View candidate activation map	Event staging	Clone projection, check contiguous sequence, site, lane and legal phase or new ID, and require exact next cursor before returning candidate
+adapter	crates/coder-observe/src/stream.rs::phase	Stream phase codec	Event or snapshot parsing	Deserialize a string then resolve it as a lowercase state variant
+adapter	crates/sigil-lang/src/lib.rs::<Diagnostic as fmt :: Display>::fmt	Diagnostic formatter	Sigil error display	Write code, line, column and message with optional numeric witness
+adapter	crates/sigil-lang/src/lib.rs::Guard::matches	Compiled guard	Outcome routing	Match Always or half-open range with optional upper bound, leaving Otherwise for fallback
+adapter	crates/sigil-lang/src/lib.rs::Program::agents	Program agent registry	Program inspection	Borrow ordered name-to-agent map without exposing mutable access
+adapter	crates/sigil-lang/src/lib.rs::Span::error	Source span	Diagnostic construction	Attach code and message to location with no initial witness
+adapter	crates/sigil-lang/src/lib.rs::load	Sigil source program	Program loading	Parse then validate and return program only after both succeed
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::agent	Parser agent declaration	Agent body	Parse interfaces, optional effects, sites and edges, rejecting duplicate capabilities or nodes and invalid graph sizes
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::bindings	Parser argument map	Node or success binding list	Parse comma-separated key expressions including agent key and reject duplicates
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::eat	Parser cursor	Optional token	Consume one token only on exact text match
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::edge	Parser control edge	Route declaration	Parse port and site, fail or success target; normalize guarded comparisons to half-open u128 ranges
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::expr	Parser expression	Binding value	Distinguish each, literals, port lookahead and symbols, rejecting invalid JSON strings
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::name	Parser cursor	Identifier position	Reject reserved words or invalid initial character before consuming name
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::nat	Parser cursor	Numeric literal	Reject leading zeroes or failed u64 parse, advancing only on success
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::need	Parser cursor	Required syntax	Consume expected token or emit SG001 at current span
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::peek	Parser token buffer	Lookahead	Borrow current token text without advancing
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::port	Parser port reference	Selector or binding source	Accept host, input or named site and require dot followed by name
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::ports	Agent interface map	Input or output declarations	Collect named types with optional single type argument and reject duplicate ports
+adapter	crates/sigil-lang/src/parse.rs::Parser < \'a >::span	Parser source coordinates	Error or node location	Copy current token span without advancing
+adapter	crates/sigil-lang/src/parse.rs::program	Sigil program registry	Top-level parse	Require sigil 0 and one to 64 uniquely named agent definitions
+adapter	crates/sigil-lang/src/parse.rs::scan	Lexer token buffer	Source scan	Bound source and identifiers, track byte spans and character columns, skip line comments, tokenize strings and operators and append EOF
+adapter	crates/sigil-lang/src/validate.rs::Graph < \'_ >::check_types	Graph signatures	Type checking	Resolve identity types to fixed point or reject cycles, then check node arguments, Nat guards and success outputs
+adapter	crates/sigil-lang/src/validate.rs::Graph < \'_ >::port	Graph incoming paths	Port type lookup	Resolve inputs, known host fields or site output and reject unavailable incoming paths
+adapter	crates/sigil-lang/src/validate.rs::Graph < \'_ >::ty	Graph expression typing	Binding check	Infer primitive or port type and reject unsupported symbol and each expressions
+adapter	crates/sigil-lang/src/validate.rs::Program::binding_types	Validated binding projection	Agent introspection	Recheck named agent and collect site input schemas or return None
+adapter	crates/sigil-lang/src/validate.rs::acyclic	Agent dependency sets	Nested agent validation	Traverse child definitions with visiting and done sets and reject recursion
+adapter	crates/sigil-lang/src/validate.rs::check	Program validation	After parsing	Enforce allowed schemas, port counts, capability vocabulary, no primitive shadowing, acyclic definitions and per-agent checks
+adapter	crates/sigil-lang/src/validate.rs::check_agent	Graph signatures and adjacency	Agent validation	Check start, contracts, bindings, endpoints, guard coverage and reachability to exits plus a success and type safety
+adapter	crates/sigil-lang/src/validate.rs::contract	Node effect contract	Signature resolution	Require declared child or primitive effects, reject unsupported kinds and Ask schema, specialize optional tools input
+adapter	crates/sigil-lang/src/validate.rs::fields	Primitive schema registry	Contract field parsing	Split trusted whitespace-separated name:type fields into ordered map, expecting separators
+adapter	crates/sigil-lang/src/validate.rs::guard_group	Outgoing guard partition	Outcome validation	Reject missing or inconsistent routes and test range boundaries for overlap or gaps with witness
+adapter	crates/sigil-lang/src/validate.rs::native	Primitive contracts	Native node lookup	Map supported node name to input and named outcome schemas or return None
+adapter	crates/sigil-runtime/src/full.rs::supports	Full runtime primitive set	Profile preflight	Recognize supported edit, transport, recovery, tool, finish and delivery operations
+adapter	crates/sigil-runtime/src/lib.rs::<Inputs as Deserialize < \'de >>::deserialize	Runtime input decoder	Script deserialization	Require map-shaped scalar inputs using Fields visitor
+adapter	crates/sigil-runtime/src/lib.rs::<Inputs as Deserialize < \'de >>::deserialize::<Fields as Visitor < \'de >>::expecting	Input map visitor	Serde diagnostic	Describe requirement for distinct named scalar inputs
+adapter	crates/sigil-runtime/src/lib.rs::<Inputs as Deserialize < \'de >>::deserialize::<Fields as Visitor < \'de >>::visit_map	Input scalar table	Map decode	Collect entries into BTreeMap and reject repeated names
+adapter	crates/sigil-runtime/src/lib.rs::<Script as Default>::default	Default runtime script	Host initialization	Choose Core, no grants or replies, zero turns, 100 activations and no summary probe
+adapter	crates/sigil-runtime/src/lib.rs::Frame < \'a >::bind	Invocation frame	Argument binding	Clone port values or wrap literal scalars, rejecting unsupported expressions
+adapter	crates/sigil-runtime/src/lib.rs::Frame < \'a >::read	Invocation frame	Port read	Lookup site then field or fail SG103
+adapter	crates/sigil-runtime/src/lib.rs::Frame < \'a >::route	Frame control flow	Outcome dispatch	Filter site and outcome, evaluate numeric guards, return matching route or fallback, otherwise SG202
+adapter	crates/sigil-runtime/src/lib.rs::Host < \'_ >::ask	Script host call cursor	Ask primitive	Check grant and current active turn/view, consume one available scripted reply or fail without advancing calls
+adapter	crates/sigil-runtime/src/lib.rs::Report < \'_ >::exit	Execution report	Exit inspection	Borrow recorded exit label
+adapter	crates/sigil-runtime/src/lib.rs::Report < \'_ >::succeeded	Execution report	Success inspection	Test output presence rather than interpreting exit text
+adapter	crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::start	Runtime entry frame	Run start	Resolve entry, check profile, outputs, activation bound, inputs and grants, invoke and reject already delivered answers
+adapter	crates/sigil-runtime/src/lib.rs::Value::nat	Runtime typed value	Guard selector evaluation	Extract unsigned Nat scalar or signal SG102
+adapter	crates/sigil-runtime/src/lib.rs::execute	Standalone script host	Program execution	Run selected entry through fresh host without live adapter or observer
+adapter	crates/sigil-runtime/src/lib.rs::execute_observed	Observed script host	Program execution with visitor	Attach borrowed activation observer to fresh scripted host and start entry
+adapter	crates/sigil-runtime/src/lib.rs::inputs	Agent input frame	Entry validation	Map prompt to sole field or consume named scalars and enforce exact cardinality, names and types
+adapter	crates/sigil-runtime/src/lib.rs::preflight	Runtime capability scan	Before entry invocation	Walk reachable agents once and reject primitives unavailable to script profile or probe
+adapter	crates/sigil-runtime/src/lib.rs::with_host	Run and host counters	Shared execution wrapper	Install default full-profile summary probe, initialize host and collect exit, calls, visits, optional summary counts and outputs
+adapter	crates/sigil-runtime/src/summary.rs::Probe::observe	Script summary probe	Summary operation simulation	Check scripted gates and indexed part state for Ready or Blocked, error on missing required part
+adapter	crates/sigil-runtime/src/summary.rs::super :: Run < \'a , \'_ >::manual	Manual compaction run	CompactContext entry	Validate signature, model requirement and permitted summary nodes, initialize generation, invoke without shell and require finished report
+adapter	crates/sigil-runtime/src/summary.rs::supports	Summary primitive registry	Runtime preflight	Recognize automatic, overflow, summary, replacement and recovery primitives
+adapter	crates/sigil-runtime/src/text.rs::ToolGrant::has_goal	ToolGrant value	Goal capability query	Test Goal or WorkspaceGoal variant
+adapter	crates/sigil-runtime/src/text.rs::ToolGrant::with_goal	ToolGrant value	Goal augmentation	Add goal permission while preserving any existing workspace permission
+adapter	crates/sigil-runtime/src/text.rs::compact	Borrowed summary adapter	Manual compaction	Build Full model-granted script with maximum activation budget and run manual entry
+adapter	crates/sigil-runtime/src/text.rs::execute	Borrowed text adapter	Live prompt invocation	Start named program using turn-bounded script and mutable host adapter
+adapter	crates/sigil-runtime/src/text.rs::trait Adapter::perform	Adapter implementer	Host action callback	Declare mutable action-to-observation or static-error contract, leaving effects to implementation
+adapter	crates/sigil-runtime/src/text.rs::trait Adapter::tool_grant	Adapter tool authority	Default grant lookup	Return Denied unless adapter overrides the method
+adapter	crates/sigil-runtime/src/text.rs::turn_script	Full runtime script	Turn budget conversion	Grant model and derive capped activation limit by saturating multiplication of turn allowance
+adapter	src/anthropic.rs::cache	Anthropic request cache	History breakpoints	Count existing block controls, skip at four, otherwise mark eligible preceding blocks within remaining allowance and add body control
+adapter	src/anthropic.rs::foreign_image	Anthropic image block	Foreign image conversion	Resolve chat URL and translate data URI or external URL into image source
+adapter	src/anthropic.rs::inline_source	Anthropic inline source	Data URI conversion	Split MIME and base64 payload, returning only a supported source shape
+adapter	src/anthropic.rs::legacy	Anthropic model policy	Legacy capability selection	Match listed older Claude family prefixes
+adapter	src/anthropic.rs::local_image	Anthropic user image	Local path conversion	Reject NUL or nonfile, resolve home or cwd path, bounded-read supported image and encode base64
+adapter	src/anthropic.rs::messages	Anthropic outbound history	Request projection	Clean cloned blocks, merge adjacent tool-only user messages and rewrite unsupported or misplaced system roles
+adapter	src/anthropic.rs::model_name	Anthropic model identifier	Capability lookup	Lowercase ASCII, replace dots with hyphens and drop prefix before first claude- if present
+adapter	src/anthropic.rs::prepare_blocks	Anthropic content vector	Recursive message cleanup	Drop malformed thinking or text, normalize images or replace failures with notes, recurse into tool results
+adapter	src/anthropic.rs::results_only	Anthropic message shape	Result coalescing	Require user role and nonempty exclusively tool_result content array
+adapter	src/anthropic.rs::takes_system	Anthropic system-role policy	Role projection	Allow enumerated prefixes or recognized family with parsed major at least six
+adapter	src/anthropic.rs::valid_source	Anthropic source shape	Image admission	Check supported URL or listed MIME and data field, without decoding bytes
+adapter	src/antigravity.rs::Agent::open	Antigravity Agent	Session open	Initialize controlled agent then require requested model selection
+adapter	src/antigravity.rs::Agent::options	Antigravity Agent model listing	Session option update	Parse current or legacy format, flatten groups and deduplicate valid IDs, retaining prior state if neither exists
+adapter	src/antigravity.rs::Agent::prepare	Antigravity Agent pending updates	Before prompt	Handle pending notifications outside turn, check current advertised model on empty queue and fail after 128 consecutive messages
+adapter	src/antigravity.rs::Agent::select	Antigravity Agent current model	Model selection	Reject unlisted ID, skip current, use legacy setter or refresh config response and require matching selection
+adapter	src/antigravity.rs::Agent::supports	Antigravity Agent command list	Command availability	Check exact advertised command name
+adapter	src/antigravity.rs::Agent::update	Antigravity Agent event projection	Session update	Render turn text or tool notice only during turn, refresh model options or replace command names
+adapter	src/antigravity.rs::command	Antigravity child template	ACP launch preparation	Find agy file on absolute PATH entries and build acp command with cleared then allowlisted environment
+adapter	src/antigravity.rs::linked	Antigravity listing file	Link status	Test listing file presence only
+adapter	src/antigravity.rs::models	Stored Antigravity models	Catalog load	Read listing with empty fallback and filter invalid IDs
+adapter	src/antigravity.rs::remove_listing	Antigravity listing file	Link removal	Remove listing treating NotFound as success
+adapter	src/antigravity.rs::unlink	Antigravity store lock	Unlink request	Acquire antigravity.lock before removing local listing
+adapter	src/antigravity.rs::valid	Antigravity model ID	Listing validation	Require nonempty trimmed ID of at most 256 bytes without control characters
+adapter	src/antigravity/wire.rs::<Wire as Drop>::drop	Wire child process	Drop	Close sender, wait 300 ms then best-effort kill group and child and reap if not exited
+adapter	src/antigravity/wire.rs::Wire::next	Wire receive queue	Controlled response wait	Poll in 50 ms waits with cancellation and deadline checks, reporting channel closure
+adapter	src/antigravity/wire.rs::Wire::open	Wire child and channels	ACP startup	Spawn piped process group and bounded writer and reader threads checking newline frame size, JSON and RPC version
+adapter	src/antigravity/wire.rs::Wire::pending	Wire receive queue	Nonblocking drain	Distinguish queued value, empty queue and disconnected error
+adapter	src/chat.rs::MistralIds::replace	Mistral call ID map	Call or tool result encoding	Reuse mapped string or allocate nine ASCII alphanumerics with digest padding and collision retries; ignore nonstrings
+adapter	src/chat.rs::cap_key	Chat output limit	Request key choice	Select max_completion_tokens for listed o and GPT prefixes, otherwise max_tokens
+adapter	src/chat.rs::fill_call_ids	Chat call identifiers	Assistant history repair	Assign missing object IDs with incrementing call_N avoiding history and current IDs, leaving existing duplicates intact
+adapter	src/chat.rs::image_part	Chat image content	Part construction	Wrap URL with optional detail in image_url block
+adapter	src/chat.rs::image_url	Chat image source	Cross-format extraction	Resolve Anthropic or nested chat image fields, validate source shape and retain supported detail
+adapter	src/chat.rs::mark_cache	Chat message cache	Ephemeral boundary	Wrap string content and mark last object block unless already controlled
+adapter	src/chat.rs::messages	Chat outbound history	Request construction	Apply route-specific reasoning replay, tool IDs, image relocation and OpenRouter Claude cache markers to cloned messages
+adapter	src/chat.rs::normalize	Chat content block	Message normalization	Convert text and image formats or substitute invalid-image notice while retaining cache control
+adapter	src/chat.rs::slug	Chat model slug	Route matching	Lowercase last path segment before optional at-sign suffix
+adapter	src/chat/choice.rs::primary	Chat primary choice	Packet decoding	Return slot of unique index zero, accept implicit zero only for singleton, reject invalid or ambiguous indexes
+adapter	src/coderscope.rs::browse	Scope saved-session viewer	/coderscope without live graph	Reject arguments, explain offline browsing and open viewer with store root
+adapter	src/coderscope.rs::executable	Scope desktop launch	Viewer executable resolution	Resolve effective account and workspace exclusion, find trusted installation and require DISPLAY or WAYLAND_DISPLAY under cfg(target_os = "linux")
+adapter	src/coderscope.rs::installed	Scope installation search	Viewer lookup	Check fixed bin prefixes and aliases, allowing canonical Homebrew Cellar links only under listed prefixes and checking both paths
+adapter	src/coderscope.rs::trusted	Scope path metadata	Installation screening	Require absolute outside workspace, user or root ownership and permission/type checks on nonsymlinks including executable leaf
+adapter	src/coderscope.rs::viewer	Scope child template	Viewer setup	Build detached-group command rooted at slash with null streams, limited environment and optional sessions store
+adapter	src/coderscope/terminal.rs::<Tap as Drop>::drop	Scope Tap link	Drop	Send End packet then close link
+adapter	src/coderscope/terminal.rs::Tap::permits	Scope Tap eligibility	Session recheck	Refuse closed link and close on changed session, mismatched grants or hook settings
+adapter	src/coderscope/terminal.rs::grant_matches	Scope launch policy	Grant comparison	Allow unbound nonbash Denied or bound bash Denied or Workspace, excluding goal grants
+adapter	src/coderscope/terminal.rs::no_hooks	Scope hook policy	Settings check	Require successful settings read and null hooks
+adapter	src/coderscope/terminal.rs::prepare	Control.scope	Local attachment preparation	Check program and grants, interactive locality and hook eligibility, reuse or replace session tap and return weak link request
+adapter	src/coderscope/terminal/link.rs::Link::closed	Scope link closure flag	Tap inspection	Acquire-load shared closed flag
+adapter	src/coderscope/terminal/link.rs::Link::request	Scope link request	Pairing preparation	Capture weak link, working directory and bash flag without starting relay
+adapter	src/coderscope/terminal/link.rs::Link::start	Scope relay output	Observation startup	Install output once with bounded channel, take active prefix and spawn forwarding thread marking closure on return
+adapter	src/coderscope/terminal/link.rs::Numbers::map	Scope numeric alias stack	Visit forwarding	Pass nonvisits through, allocate checked running IDs or pop exit before matching; remap frame through stack base, with no rollback on mismatch
+adapter	src/git.rs::add	Git worktree store	Add branch	Validate branch and base commit, create checked store directories and invoke worktree add with suffixed path
+adapter	src/git.rs::check_incoming	Main checkout ignored paths	Merge preflight	Compare incoming added paths against ignored files using configured or sampled case folding and reject overlap
+adapter	src/git.rs::check_sessions	Session directories	Removal preflight	Read session metadata and reject cwd or project under checkout lexically or after successful canonicalization
+adapter	src/git.rs::clean	Git checkout state	Merge or removal preflight	Reject detected merge, status changes, hidden edits or detached branch
+adapter	src/git.rs::git	Git subprocess	Repository command	Delegate arguments and cwd to git_index without alternate index override
+adapter	src/git.rs::hidden_edits	Git scratch index	Cleanliness check	For sparse or lowercase flags compare against fresh HEAD index, discounting absent sparse paths
+adapter	src/git.rs::isolate	Git child environment	Command preparation	Remove enumerated inherited repository, index, object and history overrides
+adapter	src/git.rs::isolate_linked	Linked checkout child environment	Command preparation	Apply Git environment isolation only if nearest .git marker is a file
+adapter	src/git.rs::push	Git upstream configuration	Push action	Use ordinary push for configured or ambiguous cases, otherwise set upstream on single remote and URL with full branch ref
+adapter	src/git.rs::root	Repository path	Worktree command discovery	Canonicalize current Git top-level directory
+adapter	src/git.rs::verify_link	Linked checkout registration	Reopen or worktree validation	Check canonical checkout and regular .git link, registration, top level, common directory and administrative backlink
+adapter	src/git.rs::verify_session	Session worktree record	Session reopen	Verify project and checkout linkage only for object-valued worktree metadata
+adapter	src/git.rs::worktree	Git checkout and branch state	Worktree CLI	List or add, gate removal on clean unreferenced linked checkout, or preflight and merge distinct branches with conditional abort on failure
+adapter	src/git/overlap.rs::collide	Ignored path overlap set	Incoming tree comparison	Check exact and ancestor collisions after optional case folding and non-ASCII NFC when folding or cfg!(target_os = "macos")
+adapter	src/git/registration.rs::listed	Git registration records	Porcelain worktree lookup	Require double-NUL termination and matching nonempty worktree path record without bare or prunable flags
+adapter	src/hints.rs::<Job as Drop>::drop	Hint job cancellation flag	Job drop	Set relaxed cancellation bit without joining worker
+adapter	src/hints.rs::Hints::complete	Hint title and recent context	Turn completion	Read settings, filter user and assistant context, enqueue first-title or bounded recent-history suggestion jobs when enabled
+adapter	src/hints.rs::Hints::dismiss	Hints and terminal suggestion	Input dismissal	Discard suggestion and clear display, cancel title on rename or reset all hints on rewind
+adapter	src/hints.rs::Hints::poll	Hint completion queues	Foreground poll	Nonblocking receive, conditionally save visible title if fallback unchanged, display valid suggestion and clear completed jobs
+adapter	src/hints.rs::clean_title	Title display text	Hint cleanup	Strip first-line markup, labels and punctuation, terminal-clean and take 80 characters
+adapter	src/hints.rs::public_message	Hint user context	Terminal input projection	Recursively omit shell output and context origins, recall and filter draft or queued text
+adapter	src/hints.rs::public_text	Hint text redaction	Context preparation	Replace regex-matched credential-like fragments with redaction marker, not a general secrecy guarantee
+adapter	src/hints.rs::request	Hint worker and reply channel	Preview dispatch	Clone route with low effort, spawn catalog-fit preview with cancellation and 15-second deadline and send successful answer
+adapter	src/hints.rs::suggestion	Terminal suggestion text	Preview acceptance	Trim quotes, reject invisible, long, control-bearing or command-like text and return accepted suggestion
+adapter	src/hooks.rs::environment	Hook child environment	Shell policy application	Leave null policy untouched; otherwise rebuild inherited environment by patterns, skipping BASH_ENV and filtering KEY/TOKEN/SECRET substrings when ignore_default_excludes is false, then apply explicit sets
+adapter	src/hooks.rs::finish	Session hook event	Turn completion	Invoke post_turn with status and elapsed tenths, discarding hook result
+adapter	src/hooks.rs::parse	Hook specification	Event plan parsing	Validate command string or object fields, reject empty or NUL, default timeout to 15 or clamp finite seconds to 1–120
+adapter	src/hooks.rs::reason	Hook output file	Failure reason extraction	Rewind and read up to 65536 bytes, trim lossy UTF-8 and take 1000 characters
+adapter	src/hooks.rs::run	Hook dispatch plan	Named session or shell event	Resolve settings, validate blocking pre_bash configuration, enrich event and execute configured specs with task cwd preparation where applicable
+adapter	src/hooks.rs::start	Session hook event	Session startup	Invoke on_session_start with empty payload and ignore result
+adapter	src/hooks/plan.rs::execute	Hook execution ordering	Event dispatch	Blocking collects all parsed hooks before fail-fast invocation; nonblocking skips parse failures and ignores invocation errors
+adapter	src/html.rs::escaped	HTML text escaping	Export field interpolation	Replace ampersand, angle brackets and double quote with entities
+adapter	src/html.rs::export	HTML export writer	Session export	Write CSP and escaped archive header, optional usage, journal events or fallback transcript, then session footer
+adapter	src/html.rs::image	HTML offline image	Transcript image embedding	Decode source or data URL base64, sniff supported image and re-encode with detected MIME or omit
+adapter	src/html.rs::markdown	HTML Markdown renderer	Assistant text export	Enable tables and strikeout, render raw HTML as text, drop image tags and retain only HTTP(S) link tags
+adapter	src/html.rs::render_events	HTML timeline writer	Journal-backed export	Render user pictures, Markdown answers, calls and bounded result previews with command carryover and selected status notes
+adapter	src/html.rs::render_transcript	HTML legacy writer	Transcript-only export	Read items or array, skip reasoning, label roles and render escaped text, tool fields and available inline pictures
+adapter	src/invocation.rs::decide	CLI invocation decision	Parsed option screening	Detect subcommand conflicts with print or session switches and derive JSON task mode including run-session
+adapter	src/main.rs::app_env	Application environment lookup	Configuration override	Return first nonempty CODER_ then FREEHAND_ suffixed variable as OS string
+adapter	src/main.rs::credentials	Credential display inventory	Route credential listing	Load account data and label available plan, links, SDKs and key sources with applicable in-use markers
+adapter	src/main.rs::dispatch	CLI dispatch state	Parsed invocation	Validate program modes and grants, special-case early commands, configure clients and route remaining actions to service or console handlers
+adapter	src/main.rs::identity	Account display label	Sign-in status	Use email then subject then generic label and reduce to single line
+adapter	src/main.rs::json_argument_failure	CLI parse-error policy	Failed argument parsing	Retry tolerant parse and inspect task flags before separator to decide whether to emit JSON error
+adapter	src/main.rs::key_sources	API key provenance list	Status or credential display	Deduplicate valid configured and saved names, prefer nonempty environment over saved source and omit missing names
+adapter	src/main.rs::login	Service sign-in state	Login command	Select Codex, API key, SDK or browser plan flow, save through provider helpers and conditionally switch defaults
+adapter	src/main.rs::logout	Service sign-out state	Logout command	Remove named key, unlink selected provider or delegate plan logout, reporting unconfirmed revocation separately
+adapter	src/main.rs::main	Process exit and output	Binary entry	Install TLS provider, parse CLI and reject conflicting invocations, map JSON task errors to exit two and check output on success
+adapter	src/main.rs::report_startup_error	Startup diagnostics	Task failure reporting	Print diagnostic and additionally emit structured error result in JSON task mode
+adapter	src/main.rs::startup_error	CLI startup status	Settings failure	Report failure using JSON only for JSON prompt and return exit code two
+adapter	src/main.rs::status	Account and provider display	Status command	Print plan expiry, links, available key sources, SDK readiness and default provider, returning whether any source was found
+adapter	src/maintenance.rs::check	Provider diagnostic session	Check command	Resolve route and credentials, discover models, run temporary tool task and require calls, tool, answer and applicable streaming and plan checks
+adapter	src/maintenance.rs::check_service	Service selector	Check argument validation	Accept configured object-valued service name or return unknown-service error
+adapter	src/maintenance.rs::children	Maintenance directory traversal	Cleanup or size scan	Skip symlinks and nondirectories, otherwise return sorted child paths
+adapter	src/maintenance.rs::doctor	Installation diagnostics	Doctor command	Report executable, editor, proxy, credential, permission and disk checks, failing required shell, credential or privacy conditions
+adapter	src/maintenance.rs::expired	Retention marker age	Expiry decision	Require old regular marker or fall back to entry age only when marker is missing
+adapter	src/maintenance.rs::gc	Store retention sweep	GC command	Validate age and roots, preview or remove eligible trash, outputs, orphan traces, stale snapshots and rotated logs; use selective locks and maintain retained repositories outside dry run
+adapter	src/maintenance.rs::old	Retention time predicate	Cleanup candidate selection	Require nonsymlink and successful modification age strictly exceeding days threshold
+adapter	src/maintenance.rs::size	Disk usage traversal	Doctor or GC sizing	Sum regular file lengths recursively, counting symlinks as zero
+adapter	src/maintenance.rs::update	Cargo installation metadata	Update command	For recognized installed path source invoke locked Cargo reinstall and check status, otherwise print source-build guidance
+adapter	src/maintenance/retention.rs::guard	Retention lock descriptor	GC candidate guard	Open no-follow nonblocking regular file with optional creation, try exclusive lock, allow missing noncreating path as None
+adapter	src/maintenance/retention.rs::missing_workdir	Snapshot workdir marker	Stale snapshot test	Require absolute confirmed absent path, checking both trimmed and literal path for trailing newline
+adapter	src/oauth.rs::OpenAi < \'a >::authorize	OpenAI authorization session	Browser login	Bind loopback callback, prepare state, nonce and PKCE, check callback client ID, exchange code and return checked claims, ID and tokens
+adapter	src/oauth.rs::OpenAi < \'a >::new	OpenAI OAuth client	Client construction	Borrow HTTP client and normalize override or default auth base by trimming trailing slashes
+adapter	src/oauth.rs::OpenAi < \'a >::refresh	OpenAI token exchange	Refresh request	Delegate refresh grant with client ID, refresh token and resource, preserving optional result
+adapter	src/oauth.rs::OpenAi < \'a >::revoke	OpenAI revocation request	Logout	Discover endpoint and post revocation with up to three attempts on errors or server failures, returning success status
+adapter	src/oauth.rs::apply	OAuth account JSON	Apply token grant	Require access and refresh fields and positive finite lifetime, update scope flags on login or supplied scope, timestamps and received tokens
+adapter	src/oauth.rs::claims	OAuth ID token payload	Authorization response validation	Decode payload and check issuer, audience, expiry with tolerance, nonce and subject, not signature verification here
+adapter	src/oauth.rs::random	OAuth random parameter	Authorization setup	Fill 32 bytes from OS randomness and encode with B64 or return sign-in error
+adapter	src/progress.rs::visible	Progress visibility	Assistant text classification	Clean text containing ESC, then require at least one nonwhitespace positive-width character
+adapter	src/progress/reminder.rs::Reminder::due	Reminder counters and clock	Before another request	After silence require five replies or 60 seconds, cap at three reminders and reset silence and clock on issue
+adapter	src/progress/reminder.rs::Reminder::new	Reminder state	Turn initialization	Capture start instant and zero silence and issued counts
+adapter	src/progress/reminder.rs::Reminder::observe	Reminder state	Response observation	Reset all counters on visible text, otherwise saturating-increment silent count
+adapter	src/project.rs::Project::at	Project directories	Explicit workspace lookup	Canonicalize cwd and choose nearest .git ancestor or cwd itself
+adapter	src/project.rs::Project::current	Project directories	Current workspace lookup	Resolve process current directory through Project::at
+adapter	src/project.rs::Project::decision	Project trust lookup	Root-specific decision	Pass UTF-8 canonical root to trust table or return undecided
+adapter	src/project.rs::Project::instructions	Project instruction candidates	Context discovery	Choose AGENTS.md before CLAUDE.md per directory through root, reversing to root-first order
+adapter	src/project.rs::Project::permitted	Project context permission	Optional project loading	Skip when disabled, otherwise return current project only with trusted settings
+adapter	src/project.rs::Project::trusted	Project trust flag	Context policy	Require explicit affirmative decision, not merely a recorded decision
+adapter	src/project.rs::append	Task context buffer	Instruction file inclusion	Bound read, normalize Markdown, append tagged and trimmed first 40000 characters with truncation notice if needed
+adapter	src/project.rs::markdown	Markdown input text	Instruction decoding	Strip UTF-8 BOM, decode lossily and normalize CRLF and CR to LF
+adapter	src/project.rs::set_trust	Store project trust table	Trust or untrust command	Lock configuration, read for update, record current UTF-8 root decision and write settings
+adapter	src/project.rs::task	Task prompt projection	Context assembly	Add environment and home instructions, gate project instructions and skills on enablement and reread trust, then append skills, MCP context and prompt
+adapter	src/project/trust.rs::decision	Trust settings table	Root key lookup	Map trusted and untrusted strings to explicit choices, all other entries undecided
+adapter	src/project/trust.rs::record	Trust settings table	Decision update	Replace nonobject projects field with object, set root level and return stored label
+adapter	src/reasoning.rs::Print::render	Reasoning print policy	Step rendering	Suppress hidden steps or format finished titles with optional body
+adapter	src/reasoning.rs::format_step	Reasoning display buffer	Step formatting	Terminal-clean text, split title and body, convert finished heading and append nonblank lines in full mode
+adapter	src/reasoning.rs::irregular	Heading inflection table	Verb conversion	Look up listed irregular present participles and return no match otherwise
+adapter	src/reasoning.rs::note	Reasoning note style	Terminal step rendering	Format step with diamond prefix and indented continuation separators
+adapter	src/reasoning.rs::parts	Reasoning title parser	Step segmentation	Prefer closed nonempty bold title, otherwise wait for completion and use first line capped at 100 characters unless full
+adapter	src/reasoning.rs::past	Heading verb transform	Past-tense conversion	Filter ASCII ing candidates and exceptions, apply irregular prefixes or spelling rules and preserve initial uppercase
+adapter	src/reasoning.rs::past_tense	Heading word sequence	Completed step rendering	If initial word converts, rewrite it and eligible verbs after the conjunctions “and” or “or”; otherwise retain title
+adapter	src/reasoning.rs::split	Reasoning title parser	Incremental title extraction	Delegate segmentation with caller completion flag and short-title mode
+adapter	src/reasoning.rs::summary	Reasoning summary style	Plain summary display	Format full step with no prefix and newline separators
+adapter	src/sdk.rs::invoke	Copilot status cache	SDK request wrapper	Invoke bridge then persist authenticated flag and login from successful non-call response
+adapter	src/sdk.rs::login	Copilot sign-in flow	Login command	Require consent for file storage, invoke device login, check authenticated result and optionally switch default
+adapter	src/sdk.rs::logout	Copilot sign-out flow	Logout command	Invoke managed logout and report if another credential source remains
+adapter	src/sdk.rs::ready	Copilot readiness probe	Provider discovery	Combine cached or environment configuration with Python override or successful isolated bridge import probe
+adapter	src/sdk/bridge.rs::<Failure as std :: fmt :: Display>::fmt	Copilot failure display	Error formatting	Write stored static message rather than raw service response
+adapter	src/sdk/bridge.rs::Adapter::request	Copilot adapter request and submission	SDK operation	Enqueue JSON line then mark summary uncertain before write confirmation, poll with cancellation and deadlines, classify failures, validate result or device login and stream nonsummary call deltas
+adapter	src/sdk/bridge.rs::Adapter::start	Copilot child and channels	Bridge startup	Filter provider overrides, snapshot status metadata, spawn isolated Python bridge with piped request writer and JSON event reader
+adapter	src/sdk/bridge.rs::Bridge::idle_timer	Copilot shared adapter slot	Idle eviction	Spawn resettable weak-reference timer, recheck channel under lock and drop idle adapter on confirmed timeout
+adapter	src/sdk/bridge.rs::Failure::new	Copilot failure mapping	SDK error response	Retain numeric status and map selected statuses and server range to static messages with fallback
+adapter	src/sdk/bridge.rs::identity	Copilot status file stamp	Adapter cache comparison	Sample inode and modification seconds and nanoseconds or return None
+adapter	src/sdk/google.rs::Refresh::start	Google Refresh runtime	Refresh::start under #[cfg(feature = "vertex")] on impl Refresh	Build enabled current-thread Tokio runtime, construct access-token credentials on it and keep both alive
+adapter	src/sdk/google.rs::adc_path	Google ADC path	Credential discovery	Prefer named file then application_default_credentials.json under Cloud SDK override or user gcloud config
+adapter	src/sdk/google.rs::cloud_config	Google Cloud config path	ADC directory lookup	Return nonempty CLOUDSDK_CONFIG as path
+adapter	src/sdk/google.rs::credentials	Google ADC builder	ADC setup under #[cfg(feature = "vertex")]	Use default ADC or read special-path JSON and dispatch supported account type to SDK builder with applicable scopes
+adapter	src/sdk/google.rs::google_ready	Google readiness probe	Provider availability	Require cfg!(feature = "vertex") and named or fallback ADC file presence, not a successful token refresh
+adapter	src/sdk/google.rs::named_file	Google named ADC path	Credential override lookup	Read nonempty GOOGLE_APPLICATION_CREDENTIALS and expand leading tilde component when home is available
+adapter	src/sdk/google.rs::vertex	Vertex connection profile	Google login	Require cfg!(feature = "vertex"), extract project from preset, switch profile and only warn on subsequent readiness failure
+adapter	src/setup.rs::SignIn::notice	SignIn outcome	Setup notice	Store message without proposed destination
+adapter	src/setup.rs::choose	Connection selection dialog	Interactive login	Choose initial or sign-in menu, expanding other services to filtered registry and gateway option
+adapter	src/setup.rs::destination	Conversation route proposal	Connection switch	Check credentials, short-circuit refresh-compatible nonmodel choice, fit catalog and require nonempty-history confirmation before returning next settings
+adapter	src/setup.rs::options	Setup choice list	Dialog construction	Own supplied identifier and label pairs in original order
+adapter	src/setup.rs::provider	Conversation connection selection	Provider menu	Offer default and alternate profiles, derive route for selected settings and delegate switch confirmation without changing default here
+adapter	src/setup.rs::sign_in	Interactive login state	Sign-in request	Handle cancellation, links, SDK or key sign-in, optionally persist profile and validate intended default or propose conversation-only route
+adapter	src/setup.rs::sign_out	Interactive logout state	Sign-out request	Choose or resolve saved entry, delete key or delegate logout and advise if current route no longer passes preflight
+adapter	src/setup.rs::trust	Project trust onboarding	Initial setup	Accept either existing decision, otherwise prompt and persist yes or no, returning false on cancellation rather than denial
+adapter	src/setup/models.rs::Choice::current	Model picker choice	Current-source indication	Native requires absent agent and current target, Antigravity checks agent presence rather than model equality
+adapter	src/setup/models.rs::Choice::model	Model picker choice	Model name extraction	Borrow model string from either native or Antigravity choice
+adapter	src/setup/models.rs::Choice::same	Model choice identity	Selection comparison	Require same model plus pointer-equal native target or equal Antigravity revision, never mixed variants
+adapter	src/setup/models.rs::Target::connection	Model target settings	Connection identity query	Borrow alternate active_connection or null for absent settings
+adapter	src/setup/models.rs::Target::current	Model target provenance	Current-route query	Identify current target by absence of alternate settings
+adapter	src/setup/models.rs::Target::switch	Alternate model target	Model picker switch	Derive route from target settings and model, require compatible connection, confirm destination then revalidate accepted proposal
+adapter	src/setup/models.rs::Target::validate	Model target snapshot	Selection admission	Require unchanged file stamp and model scope, current route compatibility if applicable, then check credentials
+adapter	src/setup/models.rs::effective	Model route projection	Connection comparison	Clone route and resolve non-Copilot auto mode to plan or API key
+adapter	src/setup/models.rs::revision	Model picker revision	Menu freshness sampling	Sample optional inode and modified time for config, auth, Copilot status and Antigravity listing
+adapter	src/setup/models.rs::targets	Model picker target list	Menu construction	Add current route and eligible defaults, profiles and credential presets, deduplicate compatible profiles and capture labels, scope and revision
+adapter	src/shell.rs::Outcome::skipped	Shell outcome	Skipped tool	Return supplied text with remaining outcome fields defaulted
+adapter	src/shell.rs::call	Shell dispatch	Ordinary tool call	Dispatch ordinary nonfixture tool request with session, control and optional log; unavailable session, wrong tool or invalid arguments yield skipped outcome
+adapter	src/shell.rs::description	Shell policy display	Environment context	Select interpreter based on policy presence and describe name and arguments or lack of shell
+adapter	src/shell.rs::fixture	Shell dispatch	Fixture tool call	Dispatch in fixture mode; downstream execution limits command strings and uses /bin/sh in session directory with cleared environment
+adapter	src/shell.rs::live_preview	Shell output preview	Live terminal update	Read requested range positionally up to 128 KiB, otherwise join 64 KiB ends with byte omission note and decode lossily
+adapter	src/shell.rs::manual	Manual shell input	Bang command	Require permission and session, run nonempty command including private double bang, return context only for shareable completed result
+adapter	src/shell.rs::shown_output	Shell output projection	Completed tool display	Read at most four million source bytes with head and tail omission, then apply optional character limit and return pre-character-truncation count
+adapter	src/shell.rs::spec	Bash tool definition	Model tool schema	Advertise selected Bash or POSIX sh description with required command and description and optional integer timeout
+adapter	src/shell.rs::timeout	Shell time allowance	Argument validation	Use default on null or cast numeric or finite numeric string to seconds and require integer result in 1–86400
+adapter	src/shell/policy.rs::may_run	Shell invocation gate	Manual command admission	Require grant and availability together
+adapter	src/shell/policy.rs::may_share	Shell sharing gate	Manual output submission	Require nonprivate, not killed and not cancelled
+adapter	src/skills.rs::block_scalar	Skill front matter	Scalar header recognition	Accept first token starting with literal or folded indicator followed only by 1–9 or sign modifiers
+adapter	src/skills.rs::commands	Slash command registry	Prompt command discovery	Seed init and review, overlay valid discovered skill names then sorted Markdown command files by root
+adapter	src/skills.rs::context	Skill context projection	Task prompt assembly	List nonmanual names, descriptions and paths under skills tag, omitting wrapper if empty
+adapter	src/skills.rs::count	Skill registry size	Skill inventory	Count discovered map entries including manual-only skills after name collisions
+adapter	src/skills.rs::description	Markdown command description	Menu metadata	Read up to 80000 bytes and flatten metadata description or first nonempty body line without heading hashes
+adapter	src/skills.rs::discover	Skill registry	Directory discovery	Scan ordered roots and sorted children, read SKILL.md, derive name, bounded description and manual flag, replacing same lowercase key
+adapter	src/skills.rs::expand	Slash command expansion	Submitted prompt	Resolve valid slash name, return skill-reading instruction or substitute or append arguments to builtin or Markdown body
+adapter	src/skills.rs::has_project_skills	Project skill presence	Trust warning decision	Look for child SKILL.md files outside first store root, skipping failed directory entries
+adapter	src/skills.rs::list	Skill listing display	Skills CLI	Show discovered skills and print exclusion notice if no project supplied
+adapter	src/skills.rs::manual	Skill invocation flag	Metadata interpretation	Recognize trimmed case-insensitive true, yes or 1 as manual-only
+adapter	src/skills.rs::menu	Terminal command menu	Dynamic completion	Skip builtins and unreadable descriptions, clean and truncate skill or Markdown labels to 200 characters
+adapter	src/skills.rs::metadata	Skill metadata fields	Front matter parsing	Prefer YAML deserialization, otherwise recover recognized fields and indented scalar values without overriding a true manual flag
+adapter	src/skills.rs::name	Slash command key	Command name admission	Require 1–40 ASCII bytes with alphanumeric first and only alphanumeric, dash or underscore, lowercase and exclude reserved names
+adapter	src/skills.rs::roots	Skill and command search roots	Discovery setup	Start with canonical store, add supplied project root and cwd variants including .agents for skills and skip home aliases for .freehand and .coder
+adapter	src/skills.rs::show	Skill inventory display	Interactive listing	Print single-line names, descriptions and paths with manual marker or suggest search directories when empty
+adapter	src/skills.rs::split	Markdown front matter	Document splitting	Recognize opening delimiter and closing delimiter outside indented scalar, retaining original body if no valid close
+adapter	src/stats.rs::Report < \'_ >::add	Stats row and price cache	Usage accumulation	Count first row occurrence per seen set, saturating-add calls and tokens, propagate gaps and add known or estimated price or count unpriced
+adapter	src/stats.rs::Report < \'_ >::claude	Claude log usage map	Imported assistant events	Count anonymous usage directly and coalesce message and request ID pairs with completeness-aware replacement before aggregation
+adapter	src/stats.rs::Report < \'_ >::coder	Coder stats ledger	Session archive scan	Filter matching session IDs and cutoff, clear prior calls at fork, combine journal and metadata receipts, deduplicate present billing IDs across sessions and conditionally fall back to metadata
+adapter	src/stats.rs::Report < \'_ >::codex	Codex cumulative usage	Rollout log import	Track model, skip repeated complete totals and compute deltas, using last totals as partial unpriced aggregate if any delta fails
+adapter	src/stats.rs::Report < \'_ >::logs	External log traversal	Stats collection	Filter JSONL files by modification time, recurse for Codex rollouts or scan Claude project subdirectories one level deep
+adapter	src/stats.rs::Usage::counters	Stats counter snapshot	Duplicate comparison	Expose input, cached, written and output counters only when not partial
+adapter	src/stats.rs::Usage::delta	Stats usage delta	Cumulative token import	Require two complete observations, checked subtraction and consistent cache components, returning one-call difference
+adapter	src/stats.rs::Usage::imported	External usage normalization	Codex or Claude token import	Choose source-specific cache keys, include Claude reads and writes in total and mark incomplete, malformed or inconsistent counts partial
+adapter	src/stats.rs::Usage::read	Coder usage normalization	Journal or metadata ingestion	Read counters with call default one and track reported cost, plan status, pricing evidence, completeness and missing reads separately
+adapter	src/stats.rs::events	Stats event iterator	Open log decoding	Split on newlines until read error and skip invalid JSON records
+adapter	src/stats.rs::lines	External log file	Stats import	Open nonblocking no-follow, accept regular files only and yield no events on open or metadata failure
+adapter	src/stats.rs::n	Stats numeric field	Counter extraction	Return unsigned JSON number or zero fallback without establishing completeness
+adapter	src/stats.rs::report	Stats report	Stats CLI	Validate day range, aggregate Coder and optional home imports, sort by input and display partial, estimate, unpriced and cache indicators
+adapter	src/stats/duplicates.rs::repeated	Codex duplicate policy	Adjacent total comparison	Suppress equal present counter tuples only, not two absent readings
+adapter	src/stats/duplicates.rs::replace	Claude duplicate policy	Same identifier replacement	Replace incomplete previous record or accept complete current record, preserving complete over later partial
+adapter	src/stream.rs::Decoder::end_summary	Decoder current summary	Reasoning part boundary	Notify terminal when nonempty and move current summary into ordered completed parts
+adapter	src/stream.rs::Decoder::finish	Chat stream decoder	Chat EOF or done marker	Require finish reason or done with text, calls or refusal, finish summaries and assemble assistant message with details, calls and usage
+adapter	src/stream.rs::Decoder::finish_summaries	Decoder summary buffer	Attempt finalization	End current part, finish terminal thought if parts exist and publish batch to optional control
+adapter	src/stream.rs::Decoder::merge_details	Decoder reasoning detail slots	Chat delta merge	Keep encounter order keyed by index and type, append selected string fragments, replace other nonnull fields and retain unindexed objects separately
+adapter	src/stream.rs::Decoder::publish_summaries	Control summary queue	Summary publication	When control exists move accumulated parts into queue as one batch even if empty
+adapter	src/stream.rs::Decoder::push	Provider stream decoder	Incoming response event	Accumulate provider-specific text, reasoning, usage, tool fragments and refusal state; forward live deltas, finalize Responses or Messages on terminal events and defer chat completion to finish
+adapter	src/stream.rs::Decoder::summary_delta	Decoder live summary	Reasoning chunk	Only with control append delta and forward to configured JSON and ACP outputs and terminal thought display
+adapter	src/stream.rs::append	JSON string accumulator	Fragment assembly	Append to string value or replace nonstring with new fragment
+adapter	src/stream.rs::refused	Responses refusal classifier	Output item inspection	Require nonuser message item with at least one refusal content part

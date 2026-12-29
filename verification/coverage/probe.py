@@ -28,11 +28,21 @@ def verify(text):
         if row['scope'] in ('workspace', 'operations'):
             check(all(row[key] not in ('unknown', '-') for key in ('entry', 'state-owner', 'effect')),
                   'missing source context: ' + row['subject'])
-    check(all(r['state-owner'].startswith('module: ') for r in rows
+    check(all(r['evidence'] == 'source-note' and not r['state-owner'].startswith('module: ') for r in rows
               if r['kind'] == 'cfg' and r['scope'] == 'workspace'), 'unattributed guard')
     check(any(r['subject'] == RUN and r['kind'] == 'function' and
               r['state-owner'] == 'Session / Control' for r in rows), 'module masked a reviewed owner')
     functions = [r for r in rows if r['kind'] == 'function']
+    check(not any(r['state-owner'].startswith('module: ') or r['effect'].startswith('module scope: ')
+                  for r in functions if r['scope'] == 'workspace'), 'module masked an individual review')
+    notes = {name: (owner, entry, effect) for _, name, owner, entry, effect in
+             (line.split('\t') for line in (HERE/'owners.tsv').read_text().splitlines() if not line.startswith('#'))}
+    check({r['subject'] for r in functions if r['scope'] == 'workspace'} == notes.keys(), 'individual owner coverage')
+    for row in functions:
+        if row['scope'] == 'workspace':
+            owner, entry, effect = notes[row['subject']]
+            check(row['state-owner'] == owner and (row['evidence'] == 'replay-link' or
+                  (row['entry'], row['effect']) == (entry, effect)), 'masked owner note: ' + row['subject'])
     keys = {(r['subject'], r['guard'], r['sha256']) for r in functions}
     sites = [r for r in rows if r['kind'] == 'syntax']
     check(Counter((r['subject'], r['guard'], r['sha256']) for r in sites) ==
@@ -87,8 +97,10 @@ def exercise(directory, indexes):
         shutil.copyfile(indexes/name, directory/name)
     shutil.copyfile(HERE/'owners.tsv', directory/'owners.tsv')
     shutil.copyfile(HERE/'modules.tsv', directory/'modules.tsv')
+    shutil.copyfile(HERE/'supplement.tsv', directory/'supplement.tsv')
     command = [sys.executable, '-B', HERE/'matrix.py', '--indexes', directory,
-               '--verification', directory, '--owners', directory/'owners.tsv', '--modules', directory/'modules.tsv']
+               '--verification', directory, '--owners', directory/'owners.tsv', '--modules', directory/'modules.tsv',
+               '--supplement', directory/'supplement.tsv']
 
     def run(*options, error=None):
         result = subprocess.run([*command, *options], text=True, capture_output=True, timeout=20)
@@ -153,7 +165,7 @@ def exercise(directory, indexes):
            'declaration multiplicity mismatch: src/agent.rs')
     mutate('duplicate symbol', 'system-symbols.tsv', lambda s: s.startswith(RUN+'\t'), lambda s: s+s,
            'duplicate declaration: ' + RUN)
-    mutate('missing unreviewed row', index, lambda s: '\tsrc/main.rs::main\t' in s, drop,
+    mutate('missing unlinked row', index, lambda s: '\tsrc/main.rs::main\t' in s, drop,
            'index coverage mismatch: src/main.rs::main')
     mutate('lost usage window receipt', index, lambda s: ACCOUNT in s and 'goalWindowUnknown' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
@@ -191,16 +203,30 @@ def exercise(directory, indexes):
            lambda s: '\tsrc/coderscope/terminal/link.rs::send\t' in s,
            lambda s: s.replace('Relay socket', 'Link stack and output channel'), 'summary drift', *locked)
     mutate('missing adapter masked as unknown', 'owners.tsv', lambda s: '\tsrc/acp.rs::serve\t' in s,
-           drop, 'summary drift', *locked)
+           drop, 'missing individual source review: src/acp.rs::serve')
+    mutate('module effect substituted for an individual review', 'owners.tsv',
+           lambda s: '\tsrc/acp.rs::serve\t' in s,
+           lambda s: s.rsplit('\t', 1)[0] + '\tmodule scope: ACP routing\n',
+           'missing individual source review: src/acp.rs::serve')
+    vertex = lambda s: s.startswith('vertex\t')
+    mutate('missing ACP feature consumer', 'supplement.tsv', vertex,
+           lambda s: s.replace(';src/acp.rs:313-318', ''), 'guard attribution: src/acp.rs:314:34')
+    mutate('two owners of one feature path', 'supplement.tsv', vertex,
+           lambda s: s.replace('313-318', '313-318,314'), 'guard attribution: src/acp.rs:314:34')
+    mutate('production path classified as test', 'supplement.tsv', vertex,
+           lambda s: s.replace('optional', 'test'), 'non-product guard: src/acp.rs:314:34')
+    mutate('drawing cells mistaken for writing the frame', 'owners.tsv',
+           lambda s: 'src/terminal/output.rs::' in s and '::draw\t' in s,
+           lambda s: s.replace('no physical frame write here', 'write physical frame'), 'summary drift', *locked)
     mutate('removed operational script', 'matrix.tsv', lambda s: '\tscripts/mbx-cargo\t' in s,
            drop, 'matrix drift', *compare)
     mutate('removed test exclusion', 'matrix.tsv', lambda s: '\tmodule\ttest\tsrc/receipts.rs\t' in s,
            drop, 'matrix drift', *compare)
     mutate('removed feature', 'matrix.tsv', lambda s: '\tfeature\tworkspace\tcoder:vertex\t' in s,
            drop, 'matrix drift', *compare)
-    # Remove the same unreviewed declaration from all four mutually checked
+    # Remove the same unlinked declaration from all five mutually checked
     # inputs. Internal joins are now consistent; the independent pins must fail.
-    names = ['system-functions.txt', 'system-symbols.tsv', 'system-sites.tsv', index]
+    names = ['system-functions.txt', 'system-symbols.tsv', 'system-sites.tsv', 'owners.tsv', index]
     originals = {directory/name: (directory/name).read_text() for name in names}
     try:
         for path, original in originals.items():
@@ -212,7 +238,7 @@ def exercise(directory, indexes):
             check(edited != original, 'coordinated deletion fixture')
             path.write_text(edited)
         run(*locked, error='summary drift')
-        print('Rejected: coordinated deletion of an unreviewed function')
+        print('Rejected: coordinated deletion of an unlinked function')
     finally:
         for path, original in originals.items():
             path.write_text(original)
