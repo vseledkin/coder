@@ -12,16 +12,16 @@ python3 -B "$d/check_supplement.py" --probe
 python3 -B "$d/check_supplement.py" --expand
 ```
 
-Default: read Git's cached and nonignored local names; run the **inventory generator only** (`python3 -B verification/coverage/matrix.py`, stdout in memory). No Cargo, Lean, producer or file generation. `--matrix FILE` instead takes a previously generated matrix, `--matrix -` reads stdin. Prefer the implementation run's own `--matrix "$dir/coverage.tsv"` after integration. The integrated snapshot has 7,041 rows, including 1,945 local syntax rows.
+Default: read Git's cached and nonignored local names; run the **inventory generator only** (`python3 -B verification/coverage/matrix.py`, stdout in memory). No Cargo, Lean, producer or file generation. `--matrix FILE` instead takes a previously generated matrix, `--matrix -` reads stdin. Prefer the implementation run's own `--matrix "$dir/coverage.tsv"` after integration. The integrated snapshot has 7,043 rows, including 1,945 local syntax rows.
 
-**Accounting:** 899 names = 456 distinct base paths (218 modules, 148 external sources, 70 scripts, 13 graphs and seven manifest entries) + **443** names not directly identified. Count a module with a bin and function rows only once. The 46 supplement groups comprise 23 path sets and 23 additional site reviews, not 46 new files. `--expand` gives every exact `(id, path)` pair. `paths` consists of semicolon-separated case-sensitive `fnmatchcase` selectors over the **difference only** (`*` can cross `/`). Every selector must match and every delta path must have exactly one assignment. A dash indicates no new path; `sites` points to inclusive line intervals in existing source or supporting material. These intervals can overlap between concerns, but a production guard requires one owner.
+**Accounting:** 901 names = 456 distinct base paths (218 modules, 148 external sources, 70 scripts, 13 graphs and seven manifest entries) + **445** names not directly identified. Count a module with a bin and function rows only once. The 46 supplement groups comprise 23 path sets and 23 additional site reviews, not 46 new files. `--expand` gives every exact `(id, path)` pair. `paths` consists of semicolon-separated case-sensitive `fnmatchcase` selectors over the **difference only** (`*` can cross `/`). Every selector must match and every delta path must have exactly one assignment. A dash indicates no new path; `sites` points to inclusive line intervals in existing source or supporting material. These intervals can overlap between concerns, but a production guard requires one owner.
 
 | Delta scope | Paths | Interpretation |
 |---|---:|---|
 | shipped | 8 | Six JSON inputs and two agent instruction fragments compiled into the CLI |
 | optional | 8 | Winc plugin resources and license, three embedded Scope images, and this checkout's potential trusted project instructions |
 | build | 10 | Toolchain, lock, native project hook configuration, policy and notices |
-| verification | 249 | Lake inputs, 231 model files, and 15 review registries/baselines |
+| verification | 251 | Lake inputs, 233 model files, and 15 review registries/baselines |
 | test | 31 | Guides and feature map, generated journey baselines and Harbor task inputs |
 | experiment | 47 | Scripts' inputs, lab records, prompts and task locks, not production behavior |
 | excluded | 90 | Remaining artwork, docs, research, reports and ignore rules |
@@ -45,7 +45,7 @@ Read the effects as boundaries, not implications:
 * `Screen::apply_updates` in `src/terminal.rs` takes queued input and displays it before a best-effort channel send. If the receiver has gone away, a displayed line is not proof of delivery. The live-editor handoff proof does not cover this shutdown case.
 * `Trace::record` in `src/trace/shared.rs` invokes the send callback even when recording fails. A missing trace is not proof of no dispatch. Observe the provider boundary independently.
 
-**Evidence gap.** The 121 replay links cover 66 production keys; **1,879** have no link. The syntax visitor does not determine callees, aliasing, mutation order, generated functions or transitive effects. Review these per declaration and profile, starting with admission, physical submission, recovery and delivery. The inventory covers the local adapter entry points and explicitly classified checkout material, not arbitrary runtime servers, interpreters, provider implementations, user scripts, ignored downloads or compiler expansions. A source note cannot discharge profile support, execution, safety or implementation refinement.
+**Evidence gap.** The 130 replay links cover 73 production keys; **1,872** have no link. The syntax visitor does not determine callees, aliasing, mutation order, generated functions or transitive effects. Review these per declaration and profile, starting with admission, physical submission, recovery and delivery. The inventory covers the local adapter entry points and explicitly classified checkout material, not arbitrary runtime servers, interpreters, provider implementations, user scripts, ignored downloads or compiler expansions. A source note cannot discharge profile support, execution, safety or implementation refinement.
 
 ## Independent inventory challenge
 

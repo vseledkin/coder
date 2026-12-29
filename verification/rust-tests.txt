@@ -739,3 +739,4 @@ core delivery::full_activation_limit fullActivationLimit
 core delivery::delivery_failure_sites deliveryFailureSites
 core pairs::pending_billing_basis pendingBillingBasis
 core design::recorder_fidelity recorderFidelity
+core snapshots::snapshot_rewind_joint snapshotRewindJoint

@@ -139,6 +139,15 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/usage/pricing.rs::Input::bill", "-", "System.Basis.exact_charge", "pendingBillingBasis"),
   ("src/usage.rs::Meter::record", "-", "System.Basis.priced_pair", "pendingBillingBasis"),
   ("src/session.rs::Session::account", "-", "System.Basis.handoff", "pendingBillingBasis"),
+  ("src/snapshots.rs::Checkpoints::end", "-", "System.RewindReplay.held_prefix", "snapshotRewindJoint"),
+  ("src/snapshots.rs::finish", "-", "System.RewindLedger.produce", "snapshotRewindJoint"),
+  ("src/session/rewind.rs::Session::rewind_target", "-", "System.RewindLedger.linked", "snapshotRewindJoint"),
+  ("src/snapshots/restore.rs::rewind", "-", "System.RewindLedger.checked", "snapshotRewindJoint"),
+  ("src/snapshots/restore.rs::Plan::commit", "-", "System.RewindLedger.roundtrip", "snapshotRewindJoint"),
+  ("src/console/rewind.rs::Console < \\'_ >::rewind", "-", "System.RewindReplay.branches", "snapshotRewindJoint"),
+  ("src/session/rewind.rs::Session::rewind", "-", "System.RewindReplay.survive", "snapshotRewindJoint"),
+  ("src/usage.rs::Meter::resume", "-", "System.RewindReplay.same_gate", "snapshotRewindJoint"),
+  ("src/usage.rs::Meter::record", "-", "System.RewindReplay.follow", "snapshotRewindJoint"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

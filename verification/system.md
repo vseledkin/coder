@@ -639,3 +639,22 @@ proves the structural coverage policy for an arbitrary advertised list. The
 [Rust test](../src/terminal/tests/guides.rs) extracts and checks the actual
 command set. `documentationChecks` compares a real goal section and four
 broken inputs with the policy. This does not verify prose or image pixels.
+
+### Rewind after a paid edit
+
+A shorter conversation is not a refund. [RewindLedger](Coder/System/RewindLedger.lean) distinguishes the current transcript, newest-first message records, changed contents and the chronological raw charge log. `Aligned` connects the latest visible prompt to its transcript position. `Valid` also requires that replaying the raw charges from the opening balance gives the current ledger. `produce` supplies the file planner with a fresh checkpoint linked to that prompt. A failed capture supplies no such plan, even though the tool and final reply can both be paid.
+
+`history` and `prefixes` preserve alignment, session and workspace identity, unrelated contents, and the prefix of charges through any finite sequence of imported paid turns, modeled file rewinds and follow-up attempts. An unknown lifetime price stays unknown. `joint` composes an edit, its successful restoration and a permitted follow-up from an arbitrary initial ledger. `next_payment` derives the next payload from the retained prefix, but adds the new charge to the **uncut** ledger. [RewindReplay](Coder/System/RewindReplay.lean) adds the explicit chat-only choice. `same_gate`, `denied` and `follow` connect both choices to the shared spending check. Capped refusal here is a theorem, not an extra CLI observation.
+
+[The native process test](../tests/cli/snapshots.rs) `snapshots::snapshot_rewind_joint` starts with a tool-free exchange, then edits a binary and adds a file. While the third POST waits, the tool charge has posted but the completed checkpoint has not. After the final reply, a separate unrelated file is added. Each history runs one control, lists the messages on reopen, sends a tool-free follow-up and lists again:
+
+| Plain control | Next input | Workspace |
+| --- | --- | --- |
+| `/rewind 2 chat` | first exchange and new prompt | keep both edits |
+| `/rewind 2 files --yes` | first exchange and new prompt | restore binary and remove addition |
+| Same command after a conflicting binary edit | full history and new prompt | keep conflict and addition |
+| `/rewind 9 files --yes` | full history and new prompt | keep both edits |
+
+`snapshotRewindJoint` has eight samples per history. Fields 1–6 track case, stage, POST count, wire order, result and displayed prompts. Fields 7–24 cover file classes, transcript and message order, checkpoint links, unchanged copies, backup and rewind events. Fields 25–40 cover opens, dispatch and tool events, usage and billing identities, counters, input, cached reads, writes, output and micro-USD. IDs are local ordinals. All four histories keep the unrelated file and three prior charges. After the fourth posting the configured tariff gives $0.0955 on 10,000 input tokens (1,000 reads and 100 ordinary writes) and 110 output tokens via the shared cache-aware `Basis.receipt`. This is synthetic telemetry, not a provider invoice.
+
+Scope: one stable writer, latest aligned prompt and a single content class for the affected paths. Context wrappers are normalized. Locks, path checks and observed equality are inputs; neither Git nor the filesystem is verified. File commit precedes conversation backup. A backup failure can leave restored files and the old chat: the model stops there, without claiming the UI stops. The index-failure branch assumes reversal succeeds. Neither failure was injected in Rust. No guarantee for arbitrary imports, partial reversal, races, process loss, interactive overwrite, `/undo` or reversal of external effects.
