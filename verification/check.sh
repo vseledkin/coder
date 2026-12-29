@@ -2834,6 +2834,16 @@ reject_changed_observation switchPrices 'losing an output at zero price' 's/\[10
 reject_changed_observation switchPrices 'inventing measured reads before migration' 's/\[1000,1,0,/[1000,1,1,/'
 reject_changed_observation switchPrices 'inventing measured reads after migration' 's/\[1000,1,0,0,0\],\[1000,1,0,/[1000,1,0,0,0],[1000,1,1,/'
 reject_changed_observation switchPrices 'creating a write at migration' 's/\[1000,1,0,0,0\],\[1000,1,0,0,0\]/[1000,1,0,0,0],[1000,1,0,0,1]/'
+reject_changed_observation writeDefaults 'using the short price on one long write' 's/\[0,0,1,1,1,1840000000\]/[0,0,1,1,1,1640000000]/'
+reject_changed_observation writeDefaults 'charging all writes at the long price' 's/\[0,0,1,1,1,1840000000\]/[0,0,1,1,1,2240000000]/'
+reject_changed_observation writeDefaults 'counting long writes twice' 's/\[0,0,3,1,1,2240000000\]/[0,0,3,1,1,2840000000]/'
+reject_changed_observation writeDefaults 'overriding the price of short writes too' 's/\[0,1,0,1,1,1640000000\]/[0,1,0,1,1,1091000000]/'
+reject_changed_observation writeDefaults 'ignoring a cheaper explicit price' 's/\[0,1,1,1,1,1457000000\]/[0,1,1,1,1,1840000000]/'
+reject_changed_observation writeDefaults 'accepting four long writes out of three' 's/\[0,1,4,0,0,0\]/[0,1,4,1,0,0]/'
+reject_changed_observation writeDefaults 'using the short price in the rewind catalog' 's/\[1,0,1,1,1,156000000\]/[1,0,1,1,1,144000000]/'
+reject_changed_observation writeDefaults 'treating all writes as short in the rewind catalog' 's/\[1,0,3,1,1,180000000\]/[1,0,3,1,1,144000000]/'
+reject_changed_observation writeDefaults 'ignoring the explicit price on the array tier' 's/\[1,1,1,1,1,149000000\]/[1,1,1,1,1,156000000]/'
+reject_changed_observation writeDefaults 'billing a malformed array-tier sample' 's/\[1,1,4,0,0,0\]/[1,1,4,0,1,0]/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

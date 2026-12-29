@@ -120,9 +120,15 @@ theorem turn_stop (s : Ledger) (cap : Nat) (limit : cap ≤ s.calls) :
     [s.input, s.cached, s.output].map (fun n => encode (publish s.complete n)) ++
     [encode (publish s.priced micros)]
 
+-- Supplied rates here are nanodollars/token, not Pricing.call's microdollars.
+@[coder_level 1] def metered (q : ProviderCache.Request) : Call :=
+  let counts : Pricing.Counts := ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩
+  let counted := (Pricing.split counts).isSome
+  {input := q.input, cached := if counted then counts.cached else 0, output := q.output,
+    counted, charge := ProviderCache.meter q}
+
 def pricedCall (input cached output : Nat) : Call :=
-  {input, cached, output, counted := true,
-   charge := ProviderCache.quote input cached 0 0 output [10000,1000,10000,10000,50000]}
+  metered ⟨input,some cached,0,0,output,[10000,1000,10000,10000,50000]⟩
 
 @[coder_level 2] def trials : List (List Nat) :=
   let full := pricedCall 100 10 20
@@ -245,14 +251,6 @@ def views (m : Evidence) : List Nat :=
 @[coder_level 0] def reject (f : Field) (m : Evidence) : Evidence :=
   fun k => if k = f then some false else m k
 
-
--- Supplied rates here are nanodollars/token, not Pricing.call's microdollars.
-@[coder_level 1] def metered (q : ProviderCache.Request) : Call :=
-  let counts : Pricing.Counts := ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩
-  let counted := (Pricing.split counts).isSome
-  {input := q.input, cached := if counted then counts.cached else 0, output := q.output,
-    counted, charge := ProviderCache.meter q}
-
 -- A bad partition cannot contribute phantom reads, whereas a missing
 -- tariff does not erase valid measured usage. Neither supplies a charge.
 @[coder_level 2] theorem invalid_meter (s : Ledger) (q : ProviderCache.Request)
@@ -262,6 +260,13 @@ def views (m : Evidence) : List Nat :=
     t.complete = false ∧ t.priced = false ∧ t.cost = s.cost := by
   simp [metered,record,ProviderCache.meter,ProviderCache.quote,Pricing.bad_counts _ _ _ bad,
     Pricing.invalid _ bad]
+
+@[coder_level 2] theorem impossible_hit (s : Ledger) (n h out : Nat) (bad : n < h) :
+    let t := record s (pricedCall n h out)
+    t.input = s.input + n ∧ t.output = s.output + out ∧ t.cached = s.cached ∧
+    t.complete = false ∧ t.priced = false ∧ t.cost = s.cost := by
+  exact invalid_meter s ⟨n,some h,0,0,out,[10000,1000,10000,10000,50000]⟩
+    (by simp [Pricing.Valid, Nat.not_le.mpr bad])
 
 @[coder_level 2] theorem missing_rates (s : Ledger) (q : ProviderCache.Request)
     (valid : Pricing.Valid ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩) (absent : q.rates = []) :

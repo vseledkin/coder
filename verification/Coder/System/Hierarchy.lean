@@ -29,7 +29,7 @@ namespace Coder.System.Hierarchy
     "program crates/sigil-lang crates/sigil-runtime"⟩,
   ⟨.execution, "sigilHosts", "Sigil.Authority Sigil.Editor Sigil.EditorGuard Sigil.EditorRenewal Sigil.Session Sigil.Standalone Sigil.StandaloneGuard Sigil.TerminalAgent Sigil.TerminalGuard Sigil.Workspace Sigil.WorkspaceGuard", ""⟩,
   ⟨.resources, "durability", "Sigil.Checkpoint Sigil.Disconnect Sigil.History Sigil.Lease Sigil.Persistence Sigil.PublishCut Sigil.Recovery Sigil.Repair Sigil.Storage Sigil.ToolCut", ""⟩,
-  ⟨.resources, "accounting", "Accounting System.VisitBook Billing CachePricing CacheReplay CheckpointRisk TierCrossing Pricing ProviderCache SessionEconomics Spending Sigil.Overhead Sigil.Spending",
+  ⟨.resources, "accounting", "Accounting System.VisitBook Billing CachePricing CacheReplay CheckpointRisk TierCrossing WriteDefaults Pricing ProviderCache SessionEconomics Spending Sigil.Overhead Sigil.Spending",
     "usage stats"⟩,
   ⟨.resources, "context", "Adaptive Compaction ContextPolicies ContextState CoreContext MarkedContext MemoryTrial SemanticMemory Summary TraceDelta Sigil.Compaction Sigil.Projection",
     "compaction trace reasoning"⟩,
@@ -59,7 +59,7 @@ namespace Coder.System.Hierarchy
     "Sigil Sigil.Activation Sigil.Frames Sigil.Intent Sigil.Queue Sigil.Wire ScopeActivity " ++
     "ScopeCatalog ScopeNavigation ScopeTelemetry System.Documentation"),
   (.subsystem,
-    "Adaptive Agent AgentPicker System.PermissionChoice System.PermissionWire BashGrants Billing CacheReplay CheckpointRisk TierCrossing Compaction " ++
+    "Adaptive Agent AgentPicker System.PermissionChoice System.PermissionWire BashGrants Billing CacheReplay CheckpointRisk TierCrossing WriteDefaults Compaction " ++
     "Connection ContextPolicies ContextState ContextUI Continuation CoreContext Discovery " ++
     "Followup Goal Imports Journal Login MarkedContext MemoryTrial Playback ProviderCache Release " ++
     "SchedulerRepair Scope ScopeAttach ScopeDispatch ScopeHub ScopeInspector ScopeProducer " ++

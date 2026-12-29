@@ -661,6 +661,7 @@ core context_policy::edited_history_invalidates_saved_projection
 core context_policy::core_replays_file_evidence coreReplay
 core context_policy::core_protects_warm_prefix cacheWire
 core usage::checkpoint_tests::downside_is_paired_before_averaging riskReplay
+core usage::checkpoint_tests::default_write_rates writeDefaults
 core usage::checkpoint_tests::tier_crossing tierCrossing
 core context_policy::checkpoint_policies_on_wire nativePolicies
 core context_policy::adaptive_resume_recall_and_frozen_reference

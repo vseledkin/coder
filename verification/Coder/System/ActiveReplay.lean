@@ -9,9 +9,11 @@ open MultiWindow SummarySequence
 open AccountedGoal (Joint)
 open Session (Receipt)
 
+@[coder_level 0] def tariff : List Int := [100,10,200,400,300]
+
 @[coder_level 0] def reading (input reads writes out quote : Nat) : Receipt :=
   let counts := some (Pricing.Counts.mk input reads writes 0)
-  let price := Pricing.call counts out [100,10,200,200,300] (some quote)
+  let price := Pricing.call counts out tariff (some quote)
   ⟨counts,some out,price.charge,.progress,some price.quote,true⟩
 
 @[coder_level 0] def first := reading 1000 980 5 7 20000

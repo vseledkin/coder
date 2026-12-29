@@ -567,6 +567,30 @@ those fields. `VerifyUsage` separately checks every supplied numeric row via
 `ProviderCache.checked`; two wrong prices that cancel must still fail. The
 adapter does not independently choose the catalog rates.
 
+### What if the catalog omits the 12-hour write price?
+
+A 12-hour write **replaces** one short write. It does not add a second
+write. [Pricing](../src/usage/pricing.rs) defaults the extended rate to
+twice the short rate. An explicit rate wins, even when cheaper. This was
+invisible in the goal summary and rewind runs because neither had a long
+write. [WriteDefaults](Coder/WriteDefaults.lean) reuses those same tariffs:
+
+| Catalog | Short → default extended (µUSD) | All short | One extended | One at explicit 17 |
+|---|---:|---:|---:|---:|
+| Goal summary, per token | 200 → 400 | 1,640 | 1,840 | 1,457 |
+| Snapshot rewind, per million | 12 → 24 | 144 | 156 | 149 |
+
+Totals are microdollars for 11 input (four plain, four measured reads,
+three writes) and two output. `difference` proves that changing only the
+extended rate changes the bill by the rate difference times the extended
+count, for every valid split. `usage::checkpoint_tests::default_write_rates`
+records `writeDefaults.json` (16 rows, amounts in picodollars). Four extended
+writes out of three must fail **before** pricing. `Accounting.impossible_hit`
+likewise prevents a fixed test tariff from crediting more reads than input.
+The ten settled footer widths and permission combinations now read both the
+cache ratio and cost from `SessionEconomics.footerState`. The approximate
+label in the separate width-only test is supplied text, not a price claim.
+
 ## Summary retries and recovery
 
 [SummaryAttempts](Coder/System/SummaryAttempts.lean) starts **after** [the session](../src/session/billing.rs) saves one automatic compaction intent. Physical transport invocations have consecutive ordinals under the same billing ID, timestamp and prompt fingerprint. A retry needs both transport advice and a safe billing classification (`unsent` or `rejected`) plus room in the supplied retry budget. [The transport](../src/transport.rs) applies this extra ambiguity check to summaries, **not** to every ordinary request.

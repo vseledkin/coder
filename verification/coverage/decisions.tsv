@@ -17,6 +17,7 @@ Coder.Accounting.encoding_exact	L0	theorem	uniform	Proves injectivity of the opt
 Coder.Accounting.harborRow	L0	definition	uniform	Encodes given stop, ledger and optional report fields in fixture units without replaying calls.
 Coder.Accounting.history_counts	L2	theorem	uniform	Relates saved-field validation after a recording history to every prior token-count decision.
 Coder.Accounting.history_price	L2	theorem	uniform	Relates saved-field validation after a recording history to availability of all prior charges.
+Coder.Accounting.impossible_hit	L2	theorem	integration	Show a fixed tariff cannot publish invalid hits or silently preserve a complete ledger on a malformed call.
 Coder.Accounting.independent	L1	theorem	uniform	One quoted but uncounted update hides token input without hiding known cost.
 Coder.Accounting.invalid_meter	L2	theorem	integration	Reject malformed splits before recording reads while retaining input and output subtotals.
 Coder.Accounting.legacy	L0	definition	uniform	Fixed evidence lookup with absent old-format flags and extra field.
@@ -24,7 +25,7 @@ Coder.Accounting.metered	L1	definition	integration	Apply validated counts and na
 Coder.Accounting.missing_rates	L2	theorem	integration	Preserve previously counted and measured reads even when no price can be determined.
 Coder.Accounting.optional	L1	definition	uniform	Classifies which fields may be absent under the compatibility rule.
 Coder.Accounting.priceFields	L0	definition	uniform	Enumerates the known-price flag and cost and extra keys needed for price evidence.
-Coder.Accounting.pricedCall	L1	definition	uniform	Forms one counted call by applying a fixed provider tariff to supplied token counts.
+Coder.Accounting.pricedCall	L1	definition	uniform	Validate the partition before counting a call at the fixed provider tariff.
 Coder.Accounting.priced_iff	L1	theorem	uniform	Characterizes the priced bit across calls by prior knowledge and presence of every charge.
 Coder.Accounting.publish	L0	definition	uniform	Converts a known flag and subtotal to an optional value.
 Coder.Accounting.quote_floor	L1	theorem	uniform	Bounds the protected subtotal after one record despite rounded cost and natural subtraction.
@@ -1600,7 +1601,7 @@ Coder.SessionEconomics.estimatedSummary	L2	definition	confirmed	Starts a batch, 
 Coder.SessionEconomics.evidence	L0	definition	confirmed	Projects attempt, summary, removal, pricing and estimate fields to numeric observations.
 Coder.SessionEconomics.finish	L1	definition	confirmed	Records one installation and adds only the nonnegative decrease in context size.
 Coder.SessionEconomics.fits_footer	L0	theorem	lifecycle	A width inequality on natural numbers without a rendering or session transition.
-Coder.SessionEconomics.footerSamples	L0	definition	confirmed	Pads predefined label combinations at selected widths and serializes them with a fixed cost.
+Coder.SessionEconomics.footerSamples	L2	definition	integration	Render width and permission variants using the settled ledger for both cache counts and spending.
 Coder.SessionEconomics.footerState	L2	definition	integration	Construct the ledger state for the settled footer after two ordinary calls and a completed summary.
 Coder.SessionEconomics.footer_amount	L2	theorem	integration	Verify displayed cents, paid subtotal and measured read counts on the same session prefix.
 Coder.SessionEconomics.history_resume	L2	theorem	confirmed	Inserting save and reload at any split of a history preserves the final durable projection.
@@ -2711,6 +2712,7 @@ Coder.System.ActiveReplay.reading	L0	definition	mixed	Evaluates one fixed rate t
 Coder.System.ActiveReplay.row	L4	definition	mixed	Replays the named Full automatic compaction path through transport guard and final goal outcome.
 Coder.System.ActiveReplay.snapshot	L0	definition	mixed	Encodes selected state counters and summed write counts as one numeric row.
 Coder.System.ActiveReplay.summary	L0	definition	mixed	Instantiates the receipt calculation with summary counts and quote.
+Coder.System.ActiveReplay.tariff	L0	definition	integration	Normalized price vector shared by the goal summary and extended-write controls.
 Coder.System.Adapter.Allow	L2	predicate	integration	Phase-specific preconditions and preservation for every accepted host step.
 Coder.System.Adapter.Event	L1	type	integration	Protocol stages and the responses to the pending setup, task and poll operations.
 Coder.System.Adapter.Phase	L1	type	integration	Protocol stages and the responses to the pending setup, task and poll operations.
@@ -9578,6 +9580,11 @@ Coder.Worktree.stale	L1	theorem	uniform	A prunable field defeats a matching sing
 Coder.Worktree.symmetric	L0	theorem	uniform	Boolean commutativity gives symmetry of the two prefix comparisons.
 Coder.Worktree.truncated	L1	theorem	uniform	Incomplete record input always fails the local liveness gate.
 Coder.Worktree.unavailable	L0	definition	uniform	Fixed names of disqualifying Git record fields.
+Coder.WriteDefaults.cost	L1	definition	integration	Charge a fixed measured split through the shared estimator at varying durations.
+Coder.WriteDefaults.default_rates	L2	theorem	integration	Challenge both fixture defaults with an actual extended write and the same explicit override.
+Coder.WriteDefaults.difference	L1	theorem	integration	Derive the effect of changing one write price at arbitrary valid counts.
+Coder.WriteDefaults.rates	L1	definition	integration	Apply an optional override to the extended price of each replay tariff.
+Coder.WriteDefaults.row	L2	definition	integration	Observe validity and estimated picodollars independently on the selected tariff.
 Coder.acpPriority	L4	definition	integration	Collects both renderer variants of the named finite schedule without asserting independent controller executions.
 Coder.activityDelay	L1	definition	uniform	Computes transient visibility and first appearance by polling around the delay threshold.
 Coder.activityRows	L0	definition	uniform	Calculates the history and status row pair for each terminal height and detail count.
@@ -9945,6 +9952,7 @@ Coder.windowFocus	L3	definition	integration	Trace commands through the validated
 Coder.windowRuler	L3	definition	uniform	Projects window and reserve policy into UI ruler geometry over supplied context configurations.
 Coder.withdrawal	L1	definition	uniform	Applies a single queue pop to masked rows and projects the remaining queue and draft.
 Coder.workPlanner	L3	definition	uniform	Exports the integrated planner and provider-cost scenarios without running a real team.
+Coder.writeDefaults	L3	definition	integration	Join both scenario tariffs to measured splits under their implicit and explicit long-write policies.
 Coder.writerDispatch	L4	definition	integration	Collect four fixed controller and response selections for replay.
 Coder.writerPair	L4	definition	integration	Collect both independently predicted writer histories for comparison with Rust.
 Coder.writerRetry	L4	definition	integration	Exports the paired writer observations for both controllers.

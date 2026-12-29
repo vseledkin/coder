@@ -92,6 +92,7 @@ import Coder.Adaptive
 import Coder.Continuation
 import Coder.CheckpointRisk
 import Coder.TierCrossing
+import Coder.WriteDefaults
 import Coder.SessionEconomics
 import Coder.Billing
 import Coder.Terminal

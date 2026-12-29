@@ -597,6 +597,67 @@ mod checkpoint_tests {
     }
 
     #[test]
+    fn default_write_rates() {
+        let active = json!({
+            "input": 0.0001, "cached_input": 0.00001,
+            "cache_write": 0.0002, "output": 0.0003
+        });
+        let rewind = json!({"per_million": [10, 2, 12, 30]});
+        let mut rows = Vec::new();
+        for (shape, tariff) in [(0u64, active), (1, rewind)] {
+            for explicit in [false, true] {
+                let mut prices = tariff.clone();
+                if explicit {
+                    prices["cache_write_12h"] = json!(0.000017);
+                }
+                for extended in [0, 1, 3, 4] {
+                    let usage = json!({
+                        "input_tokens": 11, "output_tokens": 2,
+                        "input_tokens_details": {
+                            "cached_tokens": 4, "cache_write_tokens": 3,
+                            "cache_write_tokens_details": {"ttl_12h_tokens": extended}
+                        }
+                    });
+                    let split = Input::read(&usage, 11);
+                    assert_eq!(split.is_some(), extended <= 3);
+                    if let Some(input) = &split {
+                        assert!(input.measured);
+                        assert_eq!(input.parts, [4, 4, 3 - extended, extended]);
+                    }
+                    let charge = split
+                        .as_ref()
+                        .and_then(|input| input.estimate(&prices, 2))
+                        .map(|usd| {
+                            let pico = (usd * 1e12).round();
+                            assert!((0.0..(1u64 << 53) as f64).contains(&pico));
+                            pico as u64
+                        });
+                    assert_eq!(charge.is_some(), split.is_some());
+                    rows.push([
+                        shape,
+                        u64::from(explicit),
+                        extended,
+                        u64::from(split.is_some()),
+                        u64::from(charge.is_some()),
+                        charge.unwrap_or_default(),
+                    ]);
+                }
+            }
+        }
+        assert_eq!(rows.len(), 16);
+        // Both default extended rates exceed the override. Short writes are unchanged.
+        for group in rows.as_chunks::<8>().0 {
+            let (implicit, explicit) = group.split_at(4);
+            assert_eq!(implicit[0][5], explicit[0][5]);
+            assert!(implicit[0][5] < implicit[1][5] && implicit[1][5] < implicit[2][5]);
+            for i in [1, 2] {
+                assert!(implicit[i][5] > explicit[i][5]);
+            }
+        }
+        crate::receipts::observe("writeDefaults.json", &rows);
+    }
+
+    #[test]
     fn tier_crossing() {
         use super::{cache_quotes, cache_sample, checkpoint_cost};
 

@@ -278,11 +278,11 @@ def display : List (List Nat) :=
 
 -- Whole settled rows, not just label presence. Model and effort stay
 -- together when there is room, then the ratio appears and the hint returns.
-@[coder_level 0] def footerSamples : List (List Nat) :=
+@[coder_level 2] def footerSamples : List (List Nat) :=
   let left := "model · high"
   let hint := left ++ "   ? for shortcuts"
-  let ratio := percent ⟨150000,80000,0⟩
-  let cost := "$0.95"
+  let ratio := percent footerState.counts
+  let cost := wholeCents footerState.spent
   let full := "cache: " ++ ratio ++ " · " ++ cost
   let voice := "voice off   "
   let bash := "bash on   "

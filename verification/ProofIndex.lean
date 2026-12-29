@@ -418,6 +418,9 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/goal.rs::Goal::accept_stop", "-", "System.Goal.accepted", "delayedGoal"),
   ("src/console.rs::run", "-", "System.Goal.crossing", "delayedGoal"),
   ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.DelayedReplay.same_final", "delayedGoal"),
+  ("src/usage/pricing.rs::rates", "-", "WriteDefaults.default_rates", "writeDefaults"),
+  ("src/usage/pricing.rs::Input::estimate", "-", "WriteDefaults.difference", "writeDefaults"),
+  ("src/usage/pricing.rs::Input::read", "-", "WriteDefaults.default_rates", "writeDefaults"),
   ("src/usage/pricing.rs::Input::read", "-", "TierCrossing.distinct", "tierCrossing"),
   ("src/usage/pricing.rs::Input::estimate", "-", "TierCrossing.split_price", "tierCrossing"),
   ("src/usage/pricing.rs::cache_quotes", "-", "TierCrossing.reversal", "tierCrossing"),
@@ -425,11 +428,6 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/usage/checkpoint.rs::Score::compare", "-", "TierCrossing.reversal", "tierCrossing"),
   ("src/usage/checkpoint.rs::Score::wins", "-", "TierCrossing.reversal", "tierCrossing"),
   ("src/usage/pricing.rs::cache_sample", "-", "TierCrossing.distinct", "tierCrossing"),
-  ("src/usage/pricing.rs::Input::estimate", "-", "TierCrossing.split_price", "tierCrossing"),
-  ("src/usage/pricing.rs::cache_quotes", "-", "TierCrossing.reversal", "tierCrossing"),
-  ("src/usage/pricing.rs::checkpoint_cost", "-", "TierCrossing.reversal", "tierCrossing"),
-  ("src/usage/checkpoint.rs::Score::compare", "-", "TierCrossing.reversal", "tierCrossing"),
-  ("src/usage/checkpoint.rs::Score::wins", "-", "TierCrossing.reversal", "tierCrossing"),
   ("src/usage/pricing.rs::rates", "-", "SessionEconomics.migration_agrees", "switchPrices"),
   ("src/usage/pricing.rs::Input::bill", "-", "SessionEconomics.migration_agrees", "switchPrices"),
   ("src/usage.rs::Meter::record", "-", "SessionEconomics.migration_agrees", "switchPrices"),
@@ -469,7 +467,11 @@ private def contractIndex (env : Environment) (dest : System.FilePath)
   if contracts.isEmpty then throwError "Empty Rust contract map"
   -- Obligations are not inferred from the evidence being checked. Otherwise
   -- deleting a reviewed row would silently demote it to inventory-only.
+  let mut obligations : Std.HashSet (String × String × String) := {}
   for (symbol,guard,proof,receipt) in requiredBindings do
+    let key := (symbol,guard,receipt)
+    if obligations.contains key then throwError "Duplicate required contract: {symbol} {receipt}"
+    obligations := obligations.insert key
     let some links := bindings[symbol ++ "\t" ++ guard]?
       | throwError "Required Rust contract missing: {symbol}"
     unless links.contains (proof,receipt) do throwError "Required Rust contract redirected: {symbol}"

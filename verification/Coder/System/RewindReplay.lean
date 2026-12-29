@@ -8,7 +8,7 @@ unchanged; the next wire request is built from the *current* transcript. -/
 namespace Coder.System.RewindReplay
 open RewindLedger
 
-@[coder_level 0] def tariff : Basis.Tariff := ⟨"local","openai-responses",[10,2,12,12,30],false,none,none,none⟩
+@[coder_level 0] def tariff : Basis.Tariff := ⟨"local","openai-responses",[10,2,12,24,30],false,none,none,none⟩
 @[coder_level 0] def usage (i : Nat) : Basis.Usage := ⟨1000*i,some (100*i),10*i,0,11*i,none⟩
 @[coder_level 1] def charge (i : Nat) := (Basis.receipt tariff (usage i)).call
 
