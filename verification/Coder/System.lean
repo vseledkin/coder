@@ -1,3 +1,11 @@
+import Coder.System.PairCuts
+import Coder.System.PairChallenge
+import Coder.System.PairPort
+import Coder.System.PairJoin
+import Coder.System.PairAudit
+import Coder.System.PairProof
+import Coder.System.PairPaths
+import Coder.System.PairMatch
 import Coder.System.Port
 import Coder.System.Coupled
 import Coder.System.SavePort

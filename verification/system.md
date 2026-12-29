@@ -1336,3 +1336,54 @@ noncommit. The mailbox, stale deliveries and definite-failure retry stress
 the contract only. No Rust network acknowledgment, fairness, generic failure
 recovery, independently verified storage durability or two-reply publication
 follows from this instance.
+
+### Authority at paired publication
+
+A session has paid for the first answer. Can the same writer dispatch a
+continuation, reserve its reply and publish both charges? A matching final
+ledger is not enough to tell. The order of permission samples matters.
+
+* [PairPort](Coder/System/PairPort.lean) joins `SecondWriter` and the save
+  channel. The destination, writer, save attempt, snapshot and journal travel
+  together. Only the completed pair can be issued. A confirmed consumption
+  changes the desk and retires the writer. A definite noncommit permits
+  the same image at the next attempt. Uncertainty freezes the instance,
+  even if its last confirmed desk still records ownership.
+* [PairJoin](Coder/System/PairJoin.lean) starts at a reachable paid writer.
+  It synchronizes `PairAuthority` and `PairPort`, checking the sampled
+  inbox on dispatch. The transition does not assume the two target nodes
+  agree: ticket determinism and the common source imply agreement. After
+  publication the authority side records provenance, not a live lease.
+  The joined invariant also compares the writer ordinal with channel
+  retirements. Relabeling just the published attempt passes the component
+  checks and linkage but violates this clock relation.
+* [PairAudit](Coder/System/PairAudit.lean) projects **one** execution into
+  the authority and port traces. [PairProof](Coder/System/PairProof.lean)
+  recovers the private handle path, native ticket and exact posted totals.
+  With a latched cancellation or nonempty sampled queue the writer stays at
+  the paid node. [PairCuts](Coder/System/PairCuts.lean) locates the actual
+  reservation edge, checks its pre-state and consumed freshness, and traces
+  each consumed result back through issue, launch, production and enqueue.
+  Channel projections erase authority samples, not rejected proposals.
+* [PairPaths](Coder/System/PairPaths.lean) contrasts a withdrawable screen
+  draft with a plain enqueue. After a fresh reservation, loss of authority
+  does not cancel the debt. One branch rejects a substituted result, then
+  a stale confirmation on retry, and publishes 55 units. The uncertain
+  alternative cannot retry. [PairChallenge](Coder/System/PairChallenge.lean)
+  moves a bad sample across reservation while retaining both the sequence of
+  samples and the port projection. Loss **before** reservation prevents the
+  joined writer from booking, even after a new matching sample. The port
+  alone cannot enforce that restriction.
+
+[PairMatch](Coder/System/PairMatch.lean) uses the **different** `writerPair`
+Sigil stimulus from [the two-terminal test](../tests/cli/goal.rs). The
+remaining allowance (73), published goal units (38), and reopened calls
+and units (2 and 38) are fields 10, 24, 29 and 30, zero-based. This reuses
+one existing observation, not an additional Rust run per theorem. The
+synthetic authority draws, private state, save channel and retries are not
+observed in that test. The projection represents a logical final publication,
+not a claim that Rust batches the two physical writes. The contract assumes
+trusted enrollment, a stable input sample through the decision, no address
+reuse or second initialization, and truthful outcomes. It does not establish
+physical revocation timing, uninterrupted OS custody, recovery from ambiguous
+writes or eventual delivery.

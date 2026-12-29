@@ -4148,6 +4148,13 @@ Coder.System.Observe.shown_bound	L2	theorem	mixed	Derives source and reader curs
 Coder.System.Observe.stop	L1	definition	mixed	One local shutdown update seals the link and closes the reader.
 Coder.System.Observe.sync	L3	definition	mixed	Carries producer retention loss into the stream snapshot reader.
 Coder.System.Observe.sync_safe	L2	theorem	mixed	Only needs snapshot acceptance or prior prefix for accuracy, independent of the loss bit.
+Coder.System.PairAudit.Record	L3	invariant	integration	Track exact writer labels and the guards already passed at each point of a joined prefix.
+Coder.System.PairAudit.Reserved	L3	predicate	integration	Keep separate reachable evidence for dispatch and for the fresh scope sample used at reservation.
+Coder.System.PairAudit.Sent	L3	predicate	integration	Keep separate reachable evidence for dispatch and for the fresh scope sample used at reservation.
+Coder.System.PairAudit.Trace	L3	predicate	integration	Project every joint execution to both traces and recover its writer record in order.
+Coder.System.PairAudit.entry	L1	definition	integration	Extract the writer label, preserving callbacks, from a joint event.
+Coder.System.PairAudit.history	L3	theorem	integration	Project every joint execution to both traces and recover its writer record in order.
+Coder.System.PairAudit.record	L3	theorem	integration	Track exact writer labels and the guards already passed at each point of a joined prefix.
 Coder.System.PairAuthority.Access	L3	relation	integration	Summarizes the checked writer prefix, current host identity and exact goal-only offer at an effect.
 Coder.System.PairAuthority.Controls.changes	L0	definition	integration	Enumerates missing evidence and single-coordinate substitutions.
 Coder.System.PairAuthority.Controls.distinct	L1	theorem	integration	Checks every substitution against the structural equality screen.
@@ -4201,6 +4208,113 @@ Coder.System.PairAuthority.retained	L2	theorem	integration	Lifts desk immutabili
 Coder.System.PairAuthority.rotated	L3	theorem	integration	Shows that same-route reload compatibility does not preserve the provider conversation binding.
 Coder.System.PairAuthority.safe	L3	theorem	integration	Proves initial alignment and per-transition preservation and authorization across the joined machine.
 Coder.System.PairAuthority.system	L3	definition	integration	Instantiates the combined writer and authorization machine.
+Coder.System.PairChallenge.act	L0	definition	integration	Encodes a synchronized writer label in the joined event alphabet.
+Coder.System.PairChallenge.destination	L3	theorem	integration	Separates the terminal submission link from the port destination guard at fixed writer and disk.
+Coder.System.PairChallenge.draw	L0	definition	integration	Extracts a scope sample while distinguishing evidence loss from an absent sample event.
+Coder.System.PairChallenge.prior	L3	theorem	integration	Recovers compatible scope observations before a selected reservation in the actual authority trace.
+Coder.System.PairChallenge.relabel	L3	theorem	integration	Tests necessity of the joined retirement clock against a changed terminal attempt and unchanged child evidence.
+Coder.System.PairChallenge.reorder	L3	theorem	integration	Separates equal ordered component views from causal admission of reservation and paired publication.
+Coder.System.PairChallenge.trapped	L3	theorem	integration	Excludes every writer or port advance over joined suffixes from a contaminated sent cut.
+Coder.System.PairChallenge.witness	L4	theorem	integration	Exercises the paired Full profile with actual reachable grant drift, restored sampling and a published ordinal mutation.
+Coder.System.PairCuts.channel	L1	definition	integration	Filter to channel operations, retaining rejected proposals.
+Coder.System.PairCuts.locate	L3	theorem	integration	Recover the actual pre-reserve sample and its consumption, not a separately reachable permission.
+Coder.System.PairCuts.occurrence	L2	theorem	integration	Factor a full execution at a projected writer event, keeping the original prefix and suffix.
+Coder.System.PairCuts.result_cut	L3	theorem	integration	Each real consumption has exact issue, launch, production and enqueue in this history, with only refusals in channel gaps.
+Coder.System.PairJoin.Allowed	L3	predicate	integration	Require both component guarantees, cross-cut agreement and permission for the paid dispatch.
+Coder.System.PairJoin.Event	L1	type	integration	Represent a joint authority and publication cut and retain the labels visible on each side.
+Coder.System.PairJoin.Init	L3	predicate	integration	Join the paid input decision, independent authority samples and the common writer edge.
+Coder.System.PairJoin.Linked	L3	invariant	integration	Relate the active or frozen writer to authority, or retain its successful submission after publication.
+Coder.System.PairJoin.Screen	L3	predicate	integration	Join the paid input decision, independent authority samples and the common writer edge.
+Coder.System.PairJoin.State	L1	type	integration	Represent a joint authority and publication cut and retain the labels visible on each side.
+Coder.System.PairJoin.Step	L3	predicate	integration	Join the paid input decision, independent authority samples and the common writer edge.
+Coder.System.PairJoin.Valid	L3	invariant	integration	Require both component guarantees, original writer linkage and agreement on the retired save attempt count.
+Coder.System.PairJoin.auth	L3	definition	integration	Simulate each side and prove preservation of writer identity including the actual published desk.
+Coder.System.PairJoin.authEvent	L1	definition	integration	Represent a joint authority and publication cut and retain the labels visible on each side.
+Coder.System.PairJoin.deterministic	L3	theorem	integration	Two independently allowed writer transitions from the same source agree on the next node.
+Coder.System.PairJoin.parallel	L3	theorem	integration	Preserve writer identity across port operations, recording the original submit when the desk changes.
+Coder.System.PairJoin.port	L3	definition	integration	Simulate each side and prove preservation of writer identity including the actual published desk.
+Coder.System.PairJoin.portEvent	L1	definition	integration	Represent a joint authority and publication cut and retain the labels visible on each side.
+Coder.System.PairJoin.safe	L3	theorem	integration	Simulate each side and prove preservation of writer identity including the actual published desk.
+Coder.System.PairJoin.segment	L3	definition	integration	Rebase authority at an actually reachable segment, retaining all subsequent permissions.
+Coder.System.PairJoin.segment_safe	L3	theorem	integration	Rebase authority at an actually reachable segment, retaining all subsequent permissions.
+Coder.System.PairJoin.system	L3	definition	integration	Require both component guarantees, cross-cut agreement and permission for the paid dispatch.
+Coder.System.PairMatch.enter	L4	theorem	integration	Specialize to the Sigil writerPair stimulus, relating public counters but not inferring ghost cuts from Rust.
+Coder.System.PairMatch.plain	L1	definition	integration	Fix the enrolled view and plain input sample for a named row.
+Coder.System.PairMatch.published	L4	theorem	integration	Specialize to the Sigil writerPair stimulus, relating public counters but not inferring ghost cuts from Rust.
+Coder.System.PairMatch.scope	L1	definition	integration	Fix the enrolled view and plain input sample for a named row.
+Coder.System.PairPaths.append	L2	theorem	integration	Concatenate executions at an identical intermediate state.
+Coder.System.PairPaths.branches	L3	theorem	integration	Execute the common prefix through loss after reservation, then separate retry and uncertainty.
+Coder.System.PairPaths.lift	L3	theorem	integration	Lift channel-only traces without changing authority or hiding the observable operations.
+Coder.System.PairPaths.node	L1	definition	integration	Build matching writer and channel cuts and a dispatch through settlement script.
+Coder.System.PairPaths.prefixPath	L1	definition	integration	Build matching writer and channel cuts and a dispatch through settlement script.
+Coder.System.PairPaths.prefixRun	L3	theorem	integration	Execute the common prefix through loss after reservation, then separate retry and uncertainty.
+Coder.System.PairPaths.witness	L4	theorem	integration	Distinguish withdrawn screen input from plain refusal and branch on actual outcomes in the joined example.
+Coder.System.PairPort.Action	L1	type	integration	Defines local writer advances and the two host-visible port operations.
+Coder.System.PairPort.Authority	L3	predicate	integration	Specifies pre-effect requirements on the channel, queued evidence and retained writer.
+Coder.System.PairPort.Authorized	L3	predicate	integration	Joins address agreement to the independent publication authority predicate.
+Coder.System.PairPort.Clock	L3	invariant	integration	Maintains equality of the host attempt ordinal and the channel retirement count.
+Coder.System.PairPort.Event	L1	definition	integration	Specializes the host-or-operation event carrier.
+Coder.System.PairPort.Host	L1	type	integration	Represents the active writer, open save, uncertain or published desk in a single phase.
+Coder.System.PairPort.Joined	L3	invariant	integration	Maintains agreement between the host write and the exact port slot and answered result.
+Coder.System.PairPort.Key	L1	type	integration	Bundles the address, writer lease, save attempt and complete paired image for one operation.
+Coder.System.PairPort.Move	L3	relation	integration	Combines writer transitions with issue, retry, uncertainty and paired publication.
+Coder.System.PairPort.Pending	L3	predicate	integration	Extracts the active writing node and its independent publication authorization.
+Coder.System.PairPort.Permitted	L3	predicate	integration	Checks pre-state writer permission, publication ownership and exact consume identity.
+Coder.System.PairPort.Result	L1	type	integration	Names the three local producer outcomes including a payload-bearing confirmation.
+Coder.System.PairPort.Shape	L2	predicate	integration	Relates the publication attempt to the writer plan and exact done image without ownership assumptions.
+Coder.System.PairPort.Start	L3	predicate	integration	Requires an actual reachable writer cut at the beginning of the paired segment.
+Coder.System.PairPort.State	L1	definition	integration	Specializes the generic state carrier to this host and channel.
+Coder.System.PairPort.Trace	L3	predicate	integration	Names a full parent execution without erasing either participant's events.
+Coder.System.PairPort.Valid	L3	invariant	integration	Maintains the reachable writer or its submission certificate across host phases.
+Coder.System.PairPort.append	L2	theorem	integration	Concatenates histories of one machine at the same boundary state.
+Coder.System.PairPort.authorize	L3	theorem	integration	Derives ownership and admissible submission from writer reachability and structural matching.
+Coder.System.PairPort.check	L1	predicate	integration	Screens local bypasses and checks the producer result shape.
+Coder.System.PairPort.clock	L3	theorem	integration	Proves attempt and retirement synchronization for reachable coupled states.
+Coder.System.PairPort.clock_step	L3	theorem	integration	Preserve the host attempt ordinal against channel retirements on every synchronized operation.
+Coder.System.PairPort.closed	L1	definition	integration	Builds the published desk cut with a retired empty slot.
+Coder.System.PairPort.confirmed	L3	theorem	integration	Relates actual queued evidence and source desk to the published target and its guarantees.
+Coder.System.PairPort.delay	L3	theorem	integration	Constructs the synchronized execution from structural issue to queued result.
+Coder.System.PairPort.desk	L0	definition	integration	Projects the desk from a host phase without adding another mutable desk.
+Coder.System.PairPort.final_suffix	L3	theorem	integration	Excludes further work on this host after confirmed or uncertain consumption.
+Coder.System.PairPort.fits	L1	predicate	integration	Checks a saved result against the complete keyed payload.
+Coder.System.PairPort.frozen	L3	theorem	integration	Restricts a disabled host and empty channel to observable rejection stutters.
+Coder.System.PairPort.host	L3	definition	integration	Assembles the writer and publication semantics into the host machine.
+Coder.System.PairPort.host_safe	L3	theorem	integration	Establishes permission and certificate preservation for all host transitions.
+Coder.System.PairPort.idle	L1	definition	integration	Builds an idle writer cut with matching empty-channel counters.
+Coder.System.PairPort.issue_iff	L3	theorem	integration	Characterizes synchronized issue existence by the structural image guard and attempt number.
+Coder.System.PairPort.issued	L3	theorem	integration	Recovers reachability, ownership, paired posting and exact channel ordinal at issue.
+Coder.System.PairPort.key	L0	definition	integration	Forms a canonical operation tag from the selected image and ordinal.
+Coder.System.PairPort.lift	L3	theorem	integration	Embeds an actual writer execution in the idle host with unchanged channel.
+Coder.System.PairPort.localEvent	L0	definition	integration	Encodes a writer event as a parent-local advance.
+Coder.System.PairPort.number	L0	definition	integration	Encodes the retired-attempt ordinal represented by each host phase.
+Coder.System.PairPort.occupied	L3	theorem	integration	Derives producer authority and payload matching from an occupied channel and valid host.
+Coder.System.PairPort.predecessor	L3	theorem	integration	Recovers the actual reachable reserved writer before the exact completed ledger.
+Coder.System.PairPort.preserve	L3	theorem	integration	Establishes cross-component permission and preserves the host-channel agreement.
+Coder.System.PairPort.profile	L3	definition	integration	Couples the phased writer and port under one routing and authority policy.
+Coder.System.PairPort.project	L3	theorem	integration	Produces both complete component executions from the same parent history.
+Coder.System.PairPort.publication	L3	theorem	integration	Derives disk, lineage, retirement and single-commit exclusion from the terminal certificate.
+Coder.System.PairPort.publish_retry	L3	theorem	integration	Constructs paired publication after a failed attempt with wrong-result and stale-key challenges.
+Coder.System.PairPort.queued	L1	definition	integration	Builds a writing cut with matching producer and queue evidence.
+Coder.System.PairPort.refuse	L3	theorem	integration	Proves a mismatched proposal can be rejected but cannot consume the live envelope.
+Coder.System.PairPort.retry	L3	theorem	integration	Preserves the completed writer and admits only the next keyed retry on definite noncommit.
+Coder.System.PairPort.retryPath	L0	definition	integration	Encodes the failed and successful save sequence with two refusal challenges.
+Coder.System.PairPort.route	L1	definition	integration	Selects the host label of a port action and makes other actions host stutters.
+Coder.System.PairPort.safe	L3	theorem	integration	Combines host safety and channel safety under this synchronization policy.
+Coder.System.PairPort.segment	L3	theorem	integration	Lifts the actual post-send writer path through the reachable done node and empty channel.
+Coder.System.PairPort.sessionPath	L0	definition	integration	Maps the actual two-reply labels through settlement into parent events.
+Coder.System.PairPort.stage	L0	definition	integration	Encodes the four port milestones through enqueue.
+Coder.System.PairPort.system	L3	definition	integration	Instantiates the shared coupled machine with the paired writer profile.
+Coder.System.PairPort.tick	L1	theorem	integration	Prepends one local step to the standard singleton-observation execution.
+Coder.System.PairPort.uncertainty	L3	theorem	integration	Identifies the retained old writer and freezes it across arbitrary subsequent port traffic.
+Coder.System.PairPort.unknown_path	L3	theorem	integration	Constructs the uncertainty branch and separates retained ownership from retry permission.
+Coder.System.PairPort.visible	L3	theorem	integration	Forces every desk change to a visible consumption and paired submission.
+Coder.System.PairPort.waiting	L3	theorem	integration	Proves the whole writer remains fixed until the outstanding result is consumed.
+Coder.System.PairPort.witness	L4	theorem	integration	Exercises the named two-reply profile end to end with real dispatch, retry, retirement and refusal.
+Coder.System.PairProof.PrivatePath	L3	predicate	integration	Relate dispatch to the actual private handle path, sampled inbox, and independent native ticket.
+Coder.System.PairProof.approved	L3	theorem	integration	Relate dispatch to the actual private handle path, sampled inbox, and independent native ticket.
+Coder.System.PairProof.confirmed	L3	theorem	integration	Recover the ordered guarded writer history from the confirmed desk, with exact usage and journal uniqueness.
+Coder.System.PairProof.denied	L3	theorem	integration	Refuse all writer progress and publication after a latched signal or a nonempty input sample.
+Coder.System.PairProof.inputs	L1	definition	integration	Fold the specified input events to the sampled controller inputs.
 Coder.System.PairRecovery.Agreement	L3	invariant	integration	Across later image loads the released and recovered projections retain equal accounting and an exact cut-dependent status relationship.
 Coder.System.PairRecovery.Floor	L3	invariant	integration	Later leases on either branch retain the original prefix of models and lower bounds on used goal units and protected spending.
 Coder.System.PairRecovery.adjust	L1	definition	integration	Applies the goal-status correction to a logical saved projection without changing its other fields.
