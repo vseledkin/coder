@@ -331,6 +331,8 @@ def other(rows, tracked, sources):
         'verification/coverage/matrix.py': ('coverage inventory', 'join checkout, owners and proof indexes and emit or compare matrix'),
         'verification/coverage/probe.py': ('isolated inventory copies', 'mutate ownership and coverage inputs and require targeted failures'),
         'verification/evidence.py': ('producer workspace', 'dispatch capture workers and publish checked output sets'),
+        'verification/harbor_local.py': ('local adapter fixture', 'exercise one-use Harbor setup with host doubles and native CLI'),
+        'verification/installed_local.py': ('temporary Cargo prefix', 'install CLI offline and observe installed path selection and update requests'),
         'verification/install_probe.py': ('installation dry run', 'observe Make selection without installing packages'),
         'verification/release_evidence.py': ('disposable release fixtures', 'exercise archive and approval checks with isolated keys and simulated services'),
         'Makefile': ('build, install and CLI launch environment', 'dispatch builds, checks, packaging, local installs and optional live CLI actions including sign-in, trust changes, prompts and unsandboxed Bash agent modes'),

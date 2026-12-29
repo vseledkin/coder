@@ -915,3 +915,32 @@ zero; neither prices nor savings are predicted here. This does not establish
 live orchestration, container isolation, arbitrary I/O failure, malicious
 concurrency or recovery of missing attempts. The numeric projection omits
 paths, contents, identifiers and timestamps.
+
+### Local adapter and installed CLI
+
+[Adapter](Coder/System/Adapter.lean) models one non-null environment by object
+identity, with each asynchronous return matched to the unique pending call.
+`safe`, `history` and `consumed` distinguish a refused run on a foreign object
+from a spent entry whose upload fails. No later retry can spend it again.
+`final_only` discards transient usage when final evidence is absent. `custody`
+requires an admitted start for child calls, and `stop_keeps_edit` separates
+keeping the edit from permission to dispatch again. Prices are reported
+inputs, not reconstructed tariffs. These claims do not undo remote effects.
+
+[The local harness](harbor_local.py) runs the real Python adapter and native
+CLI with substitute Harbor classes. `harborLocal` and `harborLocalLoopback`
+record 49 and 48 checkpoints (16 fields each), not 97 independent trials.
+The latter includes completion, a turn stop, a spending stop and a failed
+HTTP request with one POST but no local charge. The gate challenges 24
+fields. Neither real Harbor compatibility nor container isolation is tested.
+
+[Installed](Coder/System/Installed.lean) composes command dispatch with one
+well-formed local Cargo record. `early` excludes state opening on conflicting
+selectors. `exact_effect` and `history` count rebuild requests, not successes.
+[The offline installation](installed_local.py) uses a temporary prefix and
+records 14 observations in `installedLocal` with 14 controls. `update` calls
+a refusing recorder when launched from `bin`, stops requesting a rebuild
+after moving the executable, then requests it again after restoration.
+Path selection and byte comparisons are harness checks, **not** authentication
+performed by `update`. No helper installation, successful upgrade, package
+provenance, concurrent replacement or cross-platform result follows.

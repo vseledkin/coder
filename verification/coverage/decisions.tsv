@@ -2600,6 +2600,32 @@ Coder.System.ActiveReplay.reading	L0	definition	mixed	Evaluates one fixed rate t
 Coder.System.ActiveReplay.row	L4	definition	mixed	Replays the named Full automatic compaction path through transport guard and final goal outcome.
 Coder.System.ActiveReplay.snapshot	L0	definition	mixed	Encodes selected state counters and summed write counts as one numeric row.
 Coder.System.ActiveReplay.summary	L0	definition	mixed	Instantiates the receipt calculation with summary counts and quote.
+Coder.System.Adapter.Allow	L2	predicate	integration	Phase-specific preconditions and preservation for every accepted host step.
+Coder.System.Adapter.Event	L1	type	integration	Protocol stages and the responses to the pending setup, task and poll operations.
+Coder.System.Adapter.Phase	L1	type	integration	Protocol stages and the responses to the pending setup, task and poll operations.
+Coder.System.Adapter.Sample	L1	type	integration	A completed in-range triple is atomic. The normalized provider total remains independent.
+Coder.System.Adapter.State	L2	type	integration	Single-instance transition with a visible run and launch log, including rejected stutters.
+Coder.System.Adapter.Valid	L2	invariant	integration	Preserved relation between phase, environment ownership, consumed run, launch log and cleared context.
+Coder.System.Adapter.attempt	L2	definition	integration	Single-instance transition with a visible run and launch log, including rejected stutters.
+Coder.System.Adapter.child	L3	definition	integration	Child call and tool bounds rely on successful adapter launch and agent authorization.
+Coder.System.Adapter.consumed	L2	theorem	integration	Accepted entries survive any suffix. There can be no second successful run.
+Coder.System.Adapter.cumulative	L2	theorem	integration	Accepted entries survive any suffix. There can be no second successful run.
+Coder.System.Adapter.custody	L3	theorem	integration	Child call and tool bounds rely on successful adapter launch and agent authorization.
+Coder.System.Adapter.final_only	L2	theorem	integration	A return clears every earlier live sample, even without a usable final refresh.
+Coder.System.Adapter.history	L2	theorem	integration	Accepted entries survive any suffix. There can be no second successful run.
+Coder.System.Adapter.measurements	L1	theorem	integration	A completed in-range triple is atomic. The normalized provider total remains independent.
+Coder.System.Adapter.next	L2	definition	integration	Single-instance transition with a visible run and launch log, including rejected stutters.
+Coder.System.Adapter.observed	L1	definition	integration	A completed in-range triple is atomic. The normalized provider total remains independent.
+Coder.System.Adapter.published	L1	definition	integration	Project staged root visibility and map host refusals to outcome codes.
+Coder.System.Adapter.rejectCode	L1	definition	integration	Project staged root visibility and map host refusals to outcome codes.
+Coder.System.Adapter.replay	L4	definition	integration	Local host-double comparison across setup failure, identity, entry, launch, wire and task outcomes.
+Coder.System.Adapter.row	L4	definition	integration	Local host-double comparison across setup failure, identity, entry, launch, wire and task outcomes.
+Coder.System.Adapter.safe	L2	theorem	integration	Phase-specific preconditions and preservation for every accepted host step.
+Coder.System.Adapter.script	L3	definition	integration	Connect spending admission on a supplied total to the tool edit and subsequent answer opportunity.
+Coder.System.Adapter.stop_keeps_edit	L3	theorem	integration	Connect spending admission on a supplied total to the tool edit and subsequent answer opportunity.
+Coder.System.Adapter.system	L2	definition	integration	Single-instance transition with a visible run and launch log, including rejected stutters.
+Coder.System.Adapter.task	L4	definition	integration	Local host-double comparison across setup failure, identity, entry, launch, wire and task outcomes.
+Coder.System.Adapter.witnesses	L4	theorem	integration	Reachable examples of rejection, lost upload, missing final evidence and successful task.
 Coder.System.Admission.Synced	L3	invariant	integration	Relate settled tickets and the latest billed physical marker at a reachable boundary.
 Coder.System.Admission.agreement	L3	theorem	integration	Compare native and graph admission, retry and continuation order through successful scripts.
 Coder.System.Admission.common_grant	L2	theorem	integration	Select native or graph tickets and align them under reachable ledger consistency.
@@ -3386,6 +3412,25 @@ Coder.System.Image.rows	L3	definition	confirmed	Combines captured pending usage,
 Coder.System.Image.stale	L2	theorem	confirmed	A generation mismatch restricts the loader to receipt repair, clearing pending and parking the session.
 Coder.System.Image.sufficient	L2	theorem	confirmed	At every modeled interruption the retained record and disk determine the canonical settled recovery result.
 Coder.System.Image.unique	L2	theorem	confirmed	Equal configuration, interrupted disk and captured record determine equal settlement without requiring equal jobs or cuts.
+Coder.System.Installed.Action	L0	type	integration	Enumerate mutually exclusive response labels.
+Coder.System.Installed.Record	L1	type	integration	One well-formed Cargo path record, optional binary list and local checkout guard.
+Coder.System.Installed.Request	L1	type	integration	Map a command and selectors to the shared invocation input.
+Coder.System.Installed.State	L2	type	integration	Accumulate a sequence of home and rebuild effects independently of diagnostic status.
+Coder.System.Installed.allowed	L3	definition	integration	Resolve invocation conflicts before the installed CLI can open state or request a rebuild.
+Coder.System.Installed.check	L4	definition	integration	Generate the isolated installed CLI histories including a moved and restored executable.
+Coder.System.Installed.choose	L1	definition	integration	One well-formed Cargo path record, optional binary list and local checkout guard.
+Coder.System.Installed.early	L3	theorem	integration	Resolve invocation conflicts before the installed CLI can open state or request a rebuild.
+Coder.System.Installed.eligible	L1	definition	integration	One well-formed Cargo path record, optional binary list and local checkout guard.
+Coder.System.Installed.exact_effect	L3	theorem	integration	Resolve invocation conflicts before the installed CLI can open state or request a rebuild.
+Coder.System.Installed.history	L3	theorem	integration	Accumulate only authorized local requests over varying paths, command flags and records.
+Coder.System.Installed.launch	L1	definition	integration	Map a command and selectors to the shared invocation input.
+Coder.System.Installed.launches	L4	definition	integration	Generate the isolated installed CLI histories including a moved and restored executable.
+Coder.System.Installed.probes	L4	definition	integration	Generate the isolated installed CLI histories including a moved and restored executable.
+Coder.System.Installed.relocated	L3	theorem	integration	Accumulate only authorized local requests over varying paths, command flags and records.
+Coder.System.Installed.selected	L1	theorem	integration	Harness gate requires a selected path with the intended identity and bytes.
+Coder.System.Installed.selection	L1	definition	integration	Harness gate requires a selected path with the intended identity and bytes.
+Coder.System.Installed.update	L3	definition	integration	Resolve invocation conflicts before the installed CLI can open state or request a rebuild.
+Coder.System.Installed.witnesses	L4	theorem	integration	Generate the isolated installed CLI histories including a moved and restored executable.
 Coder.System.IntentReplay.cap_matters	L4	theorem	mixed	Compares capped and uncapped launches after the concrete lost summary with unresolved evidence retained.
 Coder.System.IntentReplay.capped_resume	L3	theorem	mixed	Links post-crash intent history and sticky cost uncertainty to command preflight for arbitrary valid starting states.
 Coder.System.IntentReplay.held	L3	definition	mixed	Submits summary intent on top of the accounted goal turn without recovering it.
@@ -5663,6 +5708,8 @@ Coder.goalSummaryInterrupted	L4	definition	mixed	Enumerates budgeted and unbudge
 Coder.goalWindowUnknown	L4	definition	mixed	Enumerates complete Full replay rows over controller labels, budgets, missing readings and progress choices.
 Coder.goalWorkspace	L3	definition	confirmed	Exports both controller grant and goal settlement comparisons without modeling workspace effects.
 Coder.handoff	L2	definition	uniform	Compares completed and interrupted journal slots alongside saved counters, with API and order labels only.
+Coder.harborLocal	L4	definition	integration	Local host-double comparison across setup failure, identity, entry, launch, wire and task outcomes.
+Coder.harborLocalLoopback	L4	definition	integration	Local host-double comparison across setup failure, identity, entry, launch, wire and task outcomes.
 Coder.heartbeatDeadlines	L1	definition	uniform	Computes the last qualifying packet time and remaining heartbeat deadlines, not a retry history.
 Coder.heartbeatRecovery	L1	definition	uniform	Selects the next retry layer from a supplied failure cause and availability flags.
 Coder.historyGuard	L1	definition	uniform	Tests candidate histories for slot equality and retained subsequences, repeating the same check for each label.
@@ -5671,6 +5718,7 @@ Coder.ignoredPaths	L1	definition	uniform	Applies path collision and removal guar
 Coder.imageMentions	L1	definition	uniform	Counts pre-resolved file endings accepted by the path boundary rule, not file discovery.
 Coder.imageOwners	L2	definition	uniform	Tracks visible attachment numbers across appends, rewind and explicit file handoff.
 Coder.installPlan	L1	definition	uniform	Evaluates four flag combinations without constructing or installing a product.
+Coder.installedLocal	L4	definition	integration	Generate the isolated installed CLI histories including a moved and restored executable.
 Coder.journalFiles	L2	definition	uniform	Folds playback across output and interrupt events then filters a supplied subset, without filesystem validation.
 Coder.launch	L1	definition	uniform	Compares latest-session and picker filtering over a fixed candidate inventory by launch mode.
 Coder.launchConflicts	L1	definition	uniform	Maps each proposed invocation through the conflict guard to status, unchanged home and JSON indication.

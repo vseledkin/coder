@@ -1,6 +1,6 @@
 # 01.3 — non-core producer bindings (external-v1)
 
-**Checked producer map, not an execution report.** Twelve named observations touch five of the nine resources without Lean entries at review. Seven `joint` rows cover narrow interactions on `offline`, `fixture`, `candidate` and `trial`; four `policy` rows for `trial` and one `plan` row for `installed` are **not** end-to-end witnesses. Do not promote all five to joint coverage, or infer profile support. The other four resources have no proposed binding here.
+**Checked producer map, not an execution report.** Fifteen observations cover six resources without core pairings. Ten `joint` rows cover narrow interactions on `offline`, `fixture`, `candidate`, `trial`, `harbor` and `installed`. Four `policy` rows for `trial` and one `plan` row for `installed` are **not** joint witnesses.
 
 ## Static review
 
@@ -17,7 +17,7 @@ The default index is `target/verification/proof-index.tsv`. `--indexes DIR` sele
 
 ## Exact dispatch and ownership
 
-Read `verification/check.sh:48-52,100-130,143-156,365-379` and `verification/evidence.py:23-56,62-109`. `$dir` is the run directory, `$stage=$dir/producers`, `$debug=$CARGO_TARGET_DIR/debug`, `$mbx_cargo=./scripts/mbx-cargo`. Commands below describe the existing implementation phase; **the validator does not run them**.
+Read `verification/check.sh:48-52,100-130,143-177,215,424-437` and `verification/evidence.py:23-56,62-109`. `$dir` is the run directory, `$stage=$dir/producers`, `$debug=$CARGO_TARGET_DIR/debug`, `$mbx_cargo=./scripts/mbx-cargo`. Commands below describe the existing implementation phase; **the validator does not run them**.
 
 * `sigilReplay` owns the stdout of `$debug/examples/sigil_replay $debug/coder $stage/sigilReplay/sigilGraph.json $stage/sigilReplay/sigilFrames.json`. The two companion files are distinct observations, **not** the scripted replay. `CheckSigil.lean` independently checks the five granted retry cases, not the parser or grant enforcement. `sigilReplay.json` contains 9 executions (including SG301) then 6 rejected graphs. The ordinal rejection vectors in `SigilReplay.witnesses` are fixed expectations; only the overlap/gap entries compute guard witnesses.
 * `sigilFull` is **one** process: `$debug/examples/sigil_full --coder $debug/coder --program benchmarks/sigil/coder.sgl [--parallel-comparisons] $outputs`. Brackets mean present unless `CODER_EVIDENCE_SERIAL=1`. `$outputs` concatenates `--KEY-observations $stage/sigilFull/VALUE.json` for **every** ordered key/value of `plan`'s literal `sigil` mapping, not just the selected four. Ordered expansion:
@@ -47,13 +47,15 @@ Read `verification/check.sh:48-52,100-130,143-156,365-379` and `verification/evi
 * `coordinator::matched_drill` is a separate, normally ignored test. `--include-ignored` is mandatory. Its [local rehearsal](../system.md#local-benchmark-trial-custody) runs two batches of four ACP attempts against a synthetic loopback. `trialCustody` contains eight 28-field attempts in policy order and one 15-field cross-batch control row, not nine trials. `Trial.removed` proves a requirement on cleanup retries, not a measurement of arbitrary faults.
 * `python:release_evidence` runs from root, stdout to `$dir/releaseGate.json`. `verification/release_evidence.py:24-94,182-275` builds artificial packages for four targets and signs the baseline manifest in a temporary directory. Hosted API/platform behavior is mocked. `ok` and `team-reviewed` are positive rows. `notes` and `replace` reach approval with a changed manifest, `absent` lacks the approval; skipped attestation is challenged outside the 21-element vector. This binds candidate facts to draft/approval checks, **not** real platform verification or publication. `python:install_probe` runs from `verification`, stdout to `$dir/installPlan.json`; it counts `make -n` package paths. Full and combined goals predict `[1,1,1]`. There is no rejected installation case here.
 
+* `python:harbor_local:offline` and `python:harbor_local:loopback` use isolated Python, separate output directories and an empty environment except for a minimal PATH. Their [adapter observations](../system.md#local-adapter-and-installed-cli) link one-use entry to a local child or denial. Host classes are doubles, not an installed Harbor environment.
+* `python:installed_local` captures stdout from the [native temporary installation](../system.md#local-adapter-and-installed-cli). The recorder refuses each rebuild; this is distinct from predicting Make recipes or installing a release candidate.
+
 ## Integration and exclusions
 
 Keep `resources.tsv` Rust `tests` and `receipts` positional. `joint.tsv` accepts registered core owners and the two separately pinned Sigil library pairs (`mixedRuntime`, `privateHandles`). Join this table by resource and distinct receipt, not by combining unordered theorem and test lists. Keep `boundaries.py`'s core registry untouched. The implementation gate runs the validator with `--indexes "$dir" --probe`; shape validation must come **after** all observations have been registered. Only the implementation replay creates `<stem>Agrees : Coder.<stem> = …` and audits it; that generated equality is not a pre-existing proof-index theorem. Existing `reject_changed_observation` controls perturb captured values; the scratch mutations instead challenge source and binding integrity.
 
 * `snapshot`: see the [independent core rewind witness](../system.md#rewind-after-a-paid-edit), not a trajectory receipt.
-* `harbor`: no Harbor setup ownership receipt identified in this path. The separate Python adapter tests and accounting rows do not establish one-use setup through native execution.
 * `evidence`: `evidencePool` checks slots and file counts for the separate example pool, not the `src/receipts.rs` registered-test owner, exclusivity and fidelity boundary. Its own counts cannot authenticate the underlying executions.
 * `desktop`: viewer state, IPC and resume observations do not link trusted installed path selection to process launch. Do not substitute standalone Scope rendering tests.
 
-Remaining gaps also include arbitrary offline input/isolation, loopback directory and endpoint races, live admission versus actual service use, container isolation, real signer trust and installation of a reviewed artifact. No core owner, profile status, matrix pin or shared file is modified by this proposal.
+Remaining gaps also include arbitrary offline input/isolation, loopback directory and endpoint races, live admission versus actual service use, container isolation, real signer trust and installation of a reviewed artifact.

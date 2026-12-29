@@ -15,6 +15,9 @@ HEADER = 'resource edge strength producer command capture receipt prediction lea
 # Separate from the proposed table: resource, exact writer, number of scenarios,
 # prediction/theorem module. A test owner is relative to the trajectory example.
 OWNERS = {
+    'harborLocal': ('harbor', 'python:harbor_local:offline', 49, 'System/Adapter'),
+    'harborLocalLoopback': ('harbor', 'python:harbor_local:loopback', 48, 'System/Adapter'),
+    'installedLocal': ('installed', 'python:installed_local', 14, 'System/Installed'),
     'trialCustody': ('trial', 'trajectory:coordinator::matched_drill', 9, 'System/Trial'),
     'sigilReplay': ('offline', 'sigilReplay', 15, 'Sigil/Replay'),
     'sigilLoopback': ('fixture', 'sigilFull', 12, 'Sigil/Loopback'),
@@ -38,7 +41,9 @@ REPLAY = 'benchmarks/sigil_replay.rs'
 TOOLS = SIGIL + 'tools.rs'
 TRAJECTORY = 'benchmarks/trajectory.rs'
 # Only these explicit files are read; input tables never supply file paths.
-COMMON = [POOL, 'Cargo.toml', 'verification/CheckSigil.lean', 'benchmarks/fixture_pool.rs',
+COMMON = ['verification/harbor_local.py', 'verification/installed_local.py', 'coder_harbor.py',
+          'tests/harbor_adapter.py', 'src/prompt.md', 'src/maintenance.rs', 'src/main.rs',
+          'src/auth.rs', 'src/session/task.rs', 'src/invocation.rs', POOL, 'Cargo.toml', 'verification/CheckSigil.lean', 'benchmarks/fixture_pool.rs',
           'verification/Coder/Sigil/Full.lean', 'scripts/dist.py', 'scripts/release_gate.py',
           'scripts/verify_release.py', 'deny.toml', 'Makefile', 'verification/install_probe.py',
           RELEASE, TRAJECTORY, FULL, REPLAY, FIXTURE, TOOLS,
@@ -80,21 +85,32 @@ PINS = {
     "benchmarks/trajectory/experiment.rs": "7be6b4c2b4ae033bf974bcd0356eb2896eaf5c6a06bfcdae7b1e8ebfd22029d4",
     "benchmarks/trajectory/login.rs": "0b7c8ebfe9db7eb570c28c3906ad8124d5f362e14f03da31527c7a4f8b379c2c",
     "benchmarks/trajectory/observe.rs": "9e43d425b7dddd0e507cbe2fb88cf1e677cf70cd872a9532a4a0a49133645f0c",
+    "coder_harbor.py": "4d3fef9ec860f40a9425310137d21c296f2c3282ae99c612d172e3db5c93509f",
     "coordinatorDecisions": "be7a46844af7e1b29c26dd22838419749b8b65699f2820c585584d6369fa8243",
     "deny.toml": "783efa60bd8fb6cf90e37898eddde3367851e5aeb282eed3c0d62e2f7ba72fe0",
+    "harborLocal": "0a88d30e59ca800d1b631686bb1a8939464d8ee0b794d55136e6b1ea1e5732f6",
+    "harborLocalLoopback": "27160e46326851c5f6fff9b33de4c1839588fec0cbdb374203c51d02bda67a59",
     "installPlan": "8d16b9533c3bd62db08196e691267cfd5f2bb119972aaec4c5959463a6d8d7ab",
+    "installedLocal": "bcf1fe136828ef996fe1d6c447ddbf41a3d5258ca076475bfc8bd50c660972f9",
     "liveRoutes": "a8c66d770c56ad4c330ec964c34e940090ddd41945ecced021fa537f42840dd5",
     "releaseGate": "93ec6d61cfe9b8385b264ede9fdeb3c679c4aa8863bbf7be9fc521aea56e03fd",
     "scripts/dist.py": "db317343e198e859357c583a701b5729c4bc9698f807f3b93f88449d73a8ee8a",
     "scripts/release_gate.py": "0ff945c09fd5a875b3e52c66c8d49f32dc96e6318dec0c542774437b4113f96d",
     "scripts/verify_release.py": "9e0f691000183cfc9b2de4770a45da860ceb4c573c018ec2d9e3efc4b0ee627e",
-    "shell-links": "58ae417970c26b9c4ad24384f97a7b1d20a0408f3f18f7729bbd33fc47df88ea",
+    "shell-links": "8f09b24696bae49feed4aabe5bc810a4ed8632da11874e774964cc7866d04994",
     "sigilLease": "f52935f00a2585cbf5e54d0dee958a5e96156173ea160cd97b034ec8511d2642",
     "sigilLoopback": "ecc624501560f40b40921d42926e060f334556c819795e26f1032bf80d9cbc2a",
     "sigilManual": "61d516b667d5b13bc366e0c83b880dfc04d679b9f21d4296558fb6400f54cd53",
     "sigilReplay": "fc6c73b55138c2e4682894bf0ea821382afd7a83db56804964d5bf3416550ec1",
     "sigilTools": "85c71e6603b31d82dc1572c69d75cef4e67c471cdf7ac1797b74f194a7d79a89",
+    "src/auth.rs": "0c453573d01e491bfbe59ca506b807c76f2e811a73cf8b449e977696661b2233",
+    "src/invocation.rs": "20fddc15cb6abfc9a622ecde722d3ba42d6f2eab46fd2dfd7d5a610cd2f3bc73",
+    "src/main.rs": "8f416cd10cc7313dd5c67347a9b2e9dda98f3de03bebf6223c00027846da2dc2",
+    "src/maintenance.rs": "1ee7ec67bdb9b1ae97bdea543ad510d668066ed6039180557f18b28b74d67654",
+    "src/prompt.md": "aea7a9a804c2c1fa32fc42b90b36dd4cc49cc320afddf1f8ea624766e010802c",
+    "src/session/task.rs": "998a8225ac228e2ad3b85cd99adbf76f3910250b186600745ceee0bf6826335f",
     "taskAdmission": "8b057ee600eb6766f38bcb26cae14c3cb8e7eb1d6cd6df41eca48cac027ac945",
+    "tests/harbor_adapter.py": "39471fd8445858605e3532590e15753228b24640684361be8b40fa71451461c0",
     "trajectoryEvidence": "c2d2cef2c6192512be37edaf7e6fcf8db3d7a1e9bfe58e3332c5322f1c6335c9",
     "trialCustody": "367d4ae3f313d59942bad5f0db63892dbb414655ea63c552a894e79aa35e1dde",
     "verification/CheckSigil.lean": "d92e4c9987506ab3a60db0d461658866915f898738cee7c3fa300600c95fd869",
@@ -106,12 +122,16 @@ PINS = {
     "verification/Coder/Sigil/Manual.lean": "64535d97e6af99de300f3f840266b1b1c4a26587234cfe13ea787cdcfdf83ecf",
     "verification/Coder/Sigil/Replay.lean": "f7a33d25a490d3916e9ab29e0251b7ad428d914d2475d96c2986b40cbbbbf133",
     "verification/Coder/Sigil/Tools.lean": "82be9a19c4e4f60273561a90e1fb751d05c5168cd8ae187c5474df406bd97056",
+    "verification/Coder/System/Adapter.lean": "fef62d04bc673d0d6b6f3ecd9961f349e1691a860e107e8d0526609f71327f25",
+    "verification/Coder/System/Installed.lean": "047b710ccb9185a62568947b07cce976641a7ffff1ff3fc93585e4c96aa13eb4",
     "verification/Coder/System/Trial.lean": "9934efdbdc34f49eed56f13c2789f5750d5d3afaa0b53214658107dbf5cbe25f",
     "verification/Coder/TaskRegistry.lean": "7b6013803640c5b37200ac993729e68c077efa285fd0039d81d76c9b463371a3",
     "verification/Coder/Trajectory.lean": "ab07f3c11bf942f807344a94d8e55b3224f5ce0c3f6863249ec4c138fb6c3bb5",
-    "verification/check.sh": "d17d45e5c743cc242e69df3921316c7e1abde4b601b10a07cb1c47d55c66278d",
+    "verification/check.sh": "cfb6a565874ba6fde4a516f218484574c587ba3a94a014d869d23c5b48837ab1",
     "verification/evidence.py": "1499c2a3672b48e0791568ac7a82eaeb31ed466daa14f4814a408927393ca4f2",
+    "verification/harbor_local.py": "81e2bc7884e912bd53a86c6e4abb8d4e299fd2533bc9b022df01708efa9d9bc5",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",
+    "verification/installed_local.py": "d2e5e0b2ee0f9abc0293d86faf207200b2339d99e5f31ce471ff227288cbd9a9",
     "verification/release_evidence.py": "13453b22d8c8c880958bb6716a90bea5884bbca9d8c6eed6adcd1dc265099659"
 }
 
@@ -243,6 +263,19 @@ def writer(row, sources, outputs):
         flag = channel.split('-observations ')[0][2:]
         token = 'args.'+flag+'_observations'
         need(token in sources[FULL] and f'{flag}_observations: Option<PathBuf>' in sources[FULL], 'missing writer '+label)
+    elif owner.startswith('python:harbor_local:'):
+        mode = owner.split(':')[-1]
+        output = f'"$dir/adapter-{mode}/{label}.json"'
+        need(channel == output and sh.count('(cd .. && '+command+')') == 1 and
+             f'harbor_local.py --{mode} ' in command and
+             sh.count(f'ln {output} "$dir/{label}.json"') == 1, 'adapter command '+label)
+        need(sources['verification/harbor_local.py'].count("'"+label+".json'") == 1,
+             'adapter output '+label)
+    elif owner == 'python:installed_local':
+        need(channel == 'stdout' and sh.count('(cd .. && '+command+') > "$dir/installedLocal.json"') == 1,
+             'installed command')
+        need("['cargo', 'install', '--locked', '--offline', '--path', '.', '--debug'," in
+             sources['verification/installed_local.py'], 'installed offline writer')
     elif owner.startswith('trajectory:'):
         test = owner.partition(':')[2].split('::')
         path = row['sources'].split(':')[0]
@@ -319,7 +352,8 @@ def receipt_shape(label, raw):
     if label=='releaseGate':
         need(all(type(v) is int and v in (0,1) for v in data), 'gate flags')
         return
-    widths = dict(sigilLease=7, sigilManual=5, taskAdmission=5, liveRoutes=6,
+    widths = dict(harborLocal=16, harborLocalLoopback=16, installedLocal=5,
+                  sigilLease=7, sigilManual=5, taskAdmission=5, liveRoutes=6,
                   trajectoryEvidence=4, coordinatorDecisions=6, installPlan=3)
     for row in data:
         need(isinstance(row,list) and row and all(type(v) is int and v>=0 for v in row)
@@ -327,6 +361,13 @@ def receipt_shape(label, raw):
     if label == 'trialCustody':
         need(list(map(len, data)) == [28]*8 + [15], 'trial receipt widths')
         need([r[0] for r in data] == [0,1,2,3]*2 + [4], 'trial policy order')
+    if label.startswith('harborLocal'):
+        points = {2:[1,2,3,4,5,6,11,12],4:[1,2,6,11,12]}
+        cases = range(5) if label == 'harborLocal' else range(5,9)
+        need([r[:2] for r in data] == [[k,i] for k in cases for i in points.get(k,range(1,13))],
+             'adapter snapshot order')
+    if label == 'installedLocal':
+        need([r[0] for r in data] == list(range(14)), 'installed scenario order')
     if label in ('taskAdmission','liveRoutes'):
         need(len({tuple(row[:-1]) for row in data})==32, 'missing flag combination '+label)
 
@@ -341,6 +382,10 @@ def probes(base):
         else:
             cells=rows[i].split('\t');cells[HEADER.index(column)]=value;rows[i]='\t'.join(cells)
         trials.append((reason, ('\n'.join(rows), *base[1:])))
+    edit('harborLocal','producer','python:harbor_local:loopback','owner harborLocal')
+    edit('harborLocalLoopback','cases','49','case count')
+    edit('installedLocal','producer','python:install_probe','owner installedLocal')
+    edit('installPlan','strength','joint','review drift: installPlan')
     edit('trialCustody','producer','trajectory:coordinator::decisions','owner trialCustody')
     edit('trialCustody','strength','policy','review drift: trialCustody')
     edit('trialCustody','lean','Trajectory.paired','index source Coder.Trajectory.paired')
@@ -363,6 +408,11 @@ def probes(base):
         trials.append((reason,(text,{**src,path:src[path].replace(before,after,1)},*base[2:])))
     mutate(SHELL,'echo releaseGate >>','echo wrong >>','registration releaseGate')
     mutate(SHELL,'Coder.%s = %s := by decide','True := by trivial','missing replay equality')
+    mutate(SHELL,'ln "$dir/adapter-loopback/', 'ln "$dir/adapter-offline/', 'adapter command harborLocalLoopback')
+    mutate('verification/harbor_local.py', 'harborLocal.json', 'other.json', 'adapter output harborLocal')
+    mutate('verification/installed_local.py', "'--offline', ", '', 'installed offline writer')
+    mutate('coder_harbor.py', 'if self._environment is not environment:',
+           'if self._environment != environment:', 'review drift: coder_harbor.py')
     mutate(RELEASE,'        "notes",\n','','release fault inventory')
     mutate('benchmarks/trajectory/coordinator.rs','trialCustody.json','wrong.json','example output trialCustody')
     mutate('benchmarks/trajectory/coordinator.rs','fn matched_drill()', 'fn unmatched_drill()', 'example test trialCustody')

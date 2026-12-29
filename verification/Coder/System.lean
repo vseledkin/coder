@@ -1,3 +1,5 @@
+import Coder.System.Adapter
+import Coder.System.Installed
 import Coder.System.Trial
 import Coder.System.ForkReplay
 import Coder.System.MixedJoin

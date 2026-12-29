@@ -165,6 +165,16 @@ lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/ca
 (cd .. && "$mbx_cargo" build --locked --example context_once --example cache_replay --example trajectory \
     --example work_planner --example sigil_replay --example sigil_full --example usage_repair)
 (cd .. && python3 -B verification/evidence.py "$dir")
+# Host doubles, loopback CLI and native Cargo install. Do not use a real
+# Harbor environment, inherited credentials or an installed user prefix.
+(cd .. && env -i PATH=/usr/bin:/bin "$(command -v python3)" -I -B -S verification/harbor_local.py --offline "$CARGO_TARGET_DIR/debug/coder" "$dir/adapter-offline")
+ln "$dir/adapter-offline/harborLocal.json" "$dir/harborLocal.json"
+echo harborLocal >> "$dir/observations"
+(cd .. && env -i PATH=/usr/bin:/bin "$(command -v python3)" -I -B -S verification/harbor_local.py --loopback "$CARGO_TARGET_DIR/debug/coder" "$dir/adapter-loopback")
+ln "$dir/adapter-loopback/harborLocalLoopback.json" "$dir/harborLocalLoopback.json"
+echo harborLocalLoopback >> "$dir/observations"
+(cd .. && python3 -I -B -S verification/installed_local.py "$dir") > "$dir/installedLocal.json"
+echo installedLocal >> "$dir/observations"
 # This inventory remains independent of the concurrent producer plan.
 printf '%s\n' scopeReplay scopeStream scopeProducer scopeDispatch scopeEdges >> "$dir/observations"
 cp "$dir/viewer/scopeCatalog.json" "$dir/scopeCatalog.json"
@@ -898,6 +908,44 @@ reject_changed_observation sigilGraph "a Sigil edge bypassing Ask" 's/3,1,4,0/3,
 reject_changed_observation sigilReplay "a fourth scripted call after three blanks" 's/1,3,1,2,3,4/1,4,1,2,3,4/'
 reject_changed_observation sigilReplay "Sigil reporting success after three blanks" 's/1,3,1,2,3,4/0,3,1,2,3,4/'
 reject_changed_observation workPlanner "omitting the paid merge from a four-worker wave" 's/4,1,188,15,300/4,1,160,15,300/'
+reject_changed_observation harborLocal "invoking before setup" 's/\[0,2,2,/[0,2,1,/'
+reject_changed_observation harborLocal "reserving setup after the first await" 's/\[0,3,0,1,/[0,3,0,0,/'
+reject_changed_observation harborLocal "allowing concurrent setup" 's/\[0,4,3,/[0,4,1,/'
+reject_changed_observation harborLocal "allowing premature upload" 's/\[0,5,2,/[0,5,1,/'
+reject_changed_observation harborLocal "confusing identity with environment equality" 's/\[0,7,4,/[0,7,1,/'
+reject_changed_observation harborLocal "spending the run on foreign rejection" 's/\[0,7,4,1,1,1,/[0,7,4,1,1,0,/'
+reject_changed_observation harborLocal "keeping authority throughout task upload" 's/\[0,8,0,1,1,0,/[0,8,0,1,1,1,/'
+reject_changed_observation harborLocal "reentering during upload" 's/\[0,9,4,/[0,9,1,/'
+reject_changed_observation harborLocal "billing a zero turn task" 's/\[0,10,1,1,1,0,3,1,1,1,1,1,2,1,/[0,10,1,1,1,0,3,1,1,1,1,1,2,2,/'
+reject_changed_observation harborLocal "treating invalid configuration as a controlled stop" 's/\[1,10,7,1,1,0,3,1,1,1,2,1,4,/[1,10,7,1,1,0,3,1,1,1,2,1,2,/'
+reject_changed_observation harborLocal "publishing after failed staging" 's/\[2,6,6,1,0,/[2,6,6,1,1,/'
+reject_changed_observation harborLocal "executing an unuploaded task" 's/\[3,10,6,1,1,0,3,1,1,0,0,/[3,10,6,1,1,0,3,1,1,0,1,/'
+reject_changed_observation harborLocal "refunding a failed upload" 's/\[3,11,4,/[3,11,1,/'
+reject_changed_observation harborLocal "reusing setup after missing binary" 's/\[4,12,3,/[4,12,1,/'
+reject_changed_observation harborLocalLoopback "dropping the uploaded template" 's/\[5,6,1,1,1,1,3,/[5,6,1,1,1,1,2,/'
+reject_changed_observation harborLocalLoopback "losing task logs" 's/\[5,10,1,1,1,0,3,1,1,1,1,1,/[5,10,1,1,1,0,3,1,1,1,1,0,/'
+reject_changed_observation harborLocalLoopback "dropping the final debit" 's/\[5,10,1,1,1,0,3,1,1,1,1,1,1,3,/[5,10,1,1,1,0,3,1,1,1,1,1,1,2,/'
+reject_changed_observation harborLocalLoopback "replaying a completed task" 's/\[5,11,4,/[5,11,1,/'
+reject_changed_observation harborLocalLoopback "reporting turn cutoff as success" 's/\[6,10,1,1,1,0,3,1,1,1,1,1,2,/[6,10,1,1,1,0,3,1,1,1,1,1,1,/'
+reject_changed_observation harborLocalLoopback "losing the edit on a turn stop" 's/\[6,10,1,1,1,0,3,1,1,1,1,1,2,2,2,1\]/[6,10,1,1,1,0,3,1,1,1,1,1,2,2,2,0]/'
+reject_changed_observation harborLocalLoopback "dispatching beyond the spending stop" 's/\[7,10,1,1,1,0,3,1,1,1,1,1,3,2,2,/[7,10,1,1,1,0,3,1,1,1,1,1,3,2,3,/'
+reject_changed_observation harborLocalLoopback "misidentifying the spending guard" 's/\[7,10,1,1,1,0,3,1,1,1,1,1,3,/[7,10,1,1,1,0,3,1,1,1,1,1,2,/'
+reject_changed_observation harborLocalLoopback "inventing a debit for transport failure" 's/\[8,10,7,1,1,0,3,1,1,1,2,1,4,1,/[8,10,7,1,1,0,3,1,1,1,2,1,4,2,/'
+reject_changed_observation harborLocalLoopback "dropping the failed physical attempt" 's/\[8,10,7,1,1,0,3,1,1,1,2,1,4,1,2,/[8,10,7,1,1,0,3,1,1,1,2,1,4,1,1,/'
+reject_changed_observation installedLocal "assuming helpers installed with CLI" 's/\[0,0,1,/[0,0,3,/'
+reject_changed_observation installedLocal "denying intact path" 's/\[1,1,0,/[1,1,1,/'
+reject_changed_observation installedLocal "accepting identical shadow binary" 's/\[2,1,2,/[2,1,0,/'
+reject_changed_observation installedLocal "launching from empty path" 's/\[3,1,1,/[3,1,0,/'
+reject_changed_observation installedLocal "losing installed version" 's/\[4,2,0,1,/[4,2,0,2,/'
+reject_changed_observation installedLocal "losing help flags" 's/\[5,2,0,2,/[5,2,0,1,/'
+reject_changed_observation installedLocal "opening state on mixed launch" 's/\[6,2,2,3,0\]/[6,2,2,3,1]/'
+reject_changed_observation installedLocal "ignoring installed record" 's/\[7,2,1,6,/[7,2,1,4,/'
+reject_changed_observation installedLocal "allowing rebuild from a moved executable" 's/\[8,2,0,4,/[8,2,0,6,/'
+reject_changed_observation installedLocal "losing restored authorization" 's/\[9,2,1,6,/[9,2,1,4,/'
+reject_changed_observation installedLocal "allowing a foreign bin list" 's/\[10,2,0,4,/[10,2,0,6,/'
+reject_changed_observation installedLocal "using missing checkout" 's/\[11,2,1,5,/[11,2,1,6,/'
+reject_changed_observation installedLocal "losing record after failed update" 's/\[12,0,1,1,1\]/[12,0,1,1,0]/'
+reject_changed_observation installedLocal "accepting changed installed bytes" 's/\[13,1,3,/[13,1,0,/'
 reject_changed_observation installPlan 'omitting Scope from make install' 's/\[\[1,1,1\]/[[1,1,0]/'
 reject_changed_observation buildReuse "claiming local reuse with zero hits" 's/1,0,0,0,0/1,0,0,0,1/'
 reject_changed_observation usageRepair "replaying the last settled payment twice" 's/524\],\[31/524],[38/'

@@ -208,10 +208,7 @@ def check_joint(graph, joint):
 # Do not treat a plan, policy, or unobserved producer as a joint witness.
 # Every resource lacking a paired edge must be named explicitly. The separate
 # external checker validates producer/receipt and strength against its pins.
-OPEN = {
-    'harbor': 'Adapter setup and consumption require a separate runner.',
-    'installed': 'A Make plan does not execute the installed artifact.',
-}
+OPEN = {}  # Every listed resource needs at least one paired witness.
 
 # No recovery function is asserted for these resources. Require a reason;
 # in particular an unresolved external action is not an ephemeral permission.
@@ -248,21 +245,20 @@ def witness_partition(graph, joint, external):
 
 def partition_probes(graph, joint, external):
     from copy import deepcopy
-    for key in ('input', 'view', 'publication', 'offline', 'candidate', 'trial', 'installed', 'attempt'):
+    for key in ('input', 'view', 'publication', 'offline', 'candidate', 'trial', 'installed', 'harbor', 'attempt'):
         g, j, x = deepcopy((graph, joint, external))
         reason = 'unreviewed witness partition'
         if key == 'attempt':
             g[key]['recovers'] = g[key]['creates']
             reason = 'missing recovery classification'
-        elif key in OPEN:
-            row = next(r for r in x.values() if r['resource'] == key)
-            require(row['strength'] in ('policy', 'plan'), 'expected non-joint witness')
-            row['strength'] = 'joint'
         else:
             for edges in (j, x):
                 for edge in list(edges):
-                    if edges[edge]['resource'] == key:
+                    row = edges[edge]
+                    if row['resource'] == key and (edges is j or row['strength'] == 'joint'):
                         del edges[edge]
+            if key in ('installed', 'trial'):
+                require(any(row['resource'] == key for row in x.values()), 'lost policy or plan control')
         try:
             witness_partition(g, j, x)
         except ValueError as exc:
@@ -271,7 +267,7 @@ def partition_probes(graph, joint, external):
             raise ValueError(f'accepted witness partition mutation: {key}')
     witness_partition(graph, joint, external)
     print(f'Witness inventory: {len(graph)-len(OPEN)}/{len(graph)} resources paired; '
-          f'open: {", ".join(sorted(OPEN))}. Rejected 8 partition mutations.')
+          f'open: {", ".join(sorted(OPEN)) or "none"}. Rejected 9 partition mutations.')
 
 
 def summary(e, trust, graph, joint):
