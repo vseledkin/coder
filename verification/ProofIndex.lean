@@ -108,6 +108,12 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session/billing.rs::Session::recover_billing", "-", "System.SummaryIntent.recovery_cut", "goalSummaryInterrupted"),
   ("src/session/billing.rs::Session::uncertain_summary", "-", "System.SummaryIntent.crash_sticky", "goalSummaryInterrupted"),
   ("src/agent.rs::check_cost", "-", "System.IntentReplay.capped_resume", "goalSummaryInterrupted"),
+  ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.VisitLink.observed_return", "foregroundDelivery"),
+  ("crates/sigil-runtime/src/lib.rs::Host < \\'_ >::primitive", "-", "System.VisitBridge.binding", "foregroundDelivery"),
+  ("crates/sigil-runtime/src/full.rs::Host < \\'_ >::full_step", "-", "System.VisitBridge.no_bypass", "foregroundDelivery"),
+  ("src/agent/loopback.rs::run_session", "-", "System.VisitLink.measured_calls", "foregroundDelivery"),
+  ("src/agent.rs::continue_goal", "-", "System.VisitBridge.ledger", "foregroundDelivery"),
+  ("src/agent.rs::run", "-", "System.VisitBridge.foreground", "foregroundDelivery"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

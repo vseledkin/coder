@@ -173,10 +173,15 @@ def exercise(directory, indexes):
            'index coverage mismatch: ' + ACCOUNT)
     mutate('lost second receipt', index, lambda s: ACCOUNT in s and 'goalCacheEvidence' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
-    mutate('stale body', index, lambda s: '\t'+RUN+'\t' in s, stale, 'orphan or stale index: ' + RUN)
-    mutate('redirected theorem', index, lambda s: '\t'+RUN+'\t' in s,
-           lambda s: s.replace('Session.engines_agree', 'Recovery.durable'), 'index coverage mismatch: ' + RUN)
-    mutate('duplicate receipt', index, lambda s: '\t'+RUN+'\t' in s, lambda s: s+s, 'duplicate index row: ' + RUN)
+    for receipt, theorem in [('systemGoalHistory', 'Session.engines_agree'),
+                             ('foregroundDelivery', 'VisitBridge.foreground')]:
+        def binding(line, name=receipt):
+            return '\t'+RUN+'\t' in line and '\t'+name+'\t' in line
+        mutate('stale body: ' + receipt, index, binding, stale, 'orphan or stale index: ' + RUN)
+        mutate('redirected theorem: ' + receipt, index, binding,
+               lambda s, name=theorem: s.replace(name, 'Recovery.durable'), 'index coverage mismatch: ' + RUN)
+        mutate('duplicate receipt: ' + receipt, index, binding, lambda s: s+s, 'duplicate index row: ' + RUN)
+        mutate('lost binding: ' + receipt, index, binding, drop, 'index coverage mismatch: ' + RUN)
     mutate('non-theorem', 'proof-index.tsv', lambda s: '\tCoder.System.Session.engines_agree\t' in s,
            lambda s: s.replace('\ttheorem\t', '\tpredicate\t'), 'not an indexed theorem: Coder.System.Session.engines_agree')
     mutate('invented proof level', 'proof-index.tsv', lambda s: '\tCoder.System.Session.engines_agree\t' in s,

@@ -1,3 +1,7 @@
+import Coder.System.VisitBridge
+import Coder.System.VisitReplay
+import Coder.System.VisitLink
+import Coder.System.VisitTrail
 import Coder.System.SummaryIntent
 import Coder.System.IntentReplay
 import Coder.System.SummaryGuard

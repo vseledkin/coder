@@ -36,7 +36,9 @@ def mutations():
     contracts = Path('system-contracts.tsv').read_text().splitlines()
     symbols = Path('system-symbols.tsv').read_text().splitlines()
     key = 'src/agent.rs::run'
-    row = next(r for r in contracts if r.startswith(key + '\t-\t'))
+    bound = [r for r in contracts if r.startswith(key + '\t-\t')]
+    row = next(r for r in bound if '\tsystemGoalHistory\t' in r)
+    trace = next(r for r in bound if '\tforegroundDelivery\t' in r)
     fields = row.split('\t')
     others = [r for r in contracts if r != row]
 
@@ -45,7 +47,10 @@ def mutations():
         edited[column] = value
         return '\t'.join(edited)
 
-    yield f'Required Rust contract missing: {key}', others, symbols
+    yield f'Required Rust contract missing: {key}', [r for r in contracts if r not in bound], symbols
+    for selected in (row, trace):
+        remaining = [r for r in contracts if r != selected]
+        yield f'Required Rust contract redirected: {key}', remaining, symbols
     yield f'Required Rust contract redirected: {key}', others + [change(5, 'System.Recovery.durable')], symbols
     yield f'Stale Rust contract fingerprint: {key}\t-', others + [change(2, '0' * 64)], symbols
     yield f'{key}: wrong receipt owner: {fields[7]}', others + [change(6, 'goal::ordered_goal_batch')], symbols

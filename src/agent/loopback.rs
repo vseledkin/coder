@@ -6,6 +6,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+#[cfg(test)]
+pub(super) mod foreground;
+
 use super::{ProviderReply, Refusal, Turn};
 use crate::{
     Cli,
@@ -979,6 +982,8 @@ pub(crate) fn run_session(
     // OpenSession binds the existing transcript. No prompt data enters the graph.
     let report = match tap {
         Some(tap) => tap.observe(program, limit, &mut local),
+        #[cfg(test)]
+        None if foreground::armed() => foreground::execute(program, limit, &mut local),
         None => text::execute(program, "Coder", String::new(), limit, &mut local),
     };
     if local.phase == Phase::Compacting {

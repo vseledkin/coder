@@ -1,0 +1,1028 @@
+//! Test-only foreground delivery observer. No changes to sigil-runtime or to provider routing.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{
+    Action, Adapter, Binding, Local, Observation, Phase, Program, Session, ToolGrant, text,
+};
+use clap::Parser;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sigil_runtime::text::VisitPhase;
+use std::{
+    cell::RefCell,
+    env, fs,
+    io::Write,
+    os::unix::fs::MetadataExt,
+    path::PathBuf,
+    process::{Command, ExitCode, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+use tiny_http::{Header, Request, Response, Server};
+use wait_timeout::ChildExt;
+
+// The child owns exactly one dispatch. The only cross-thread trace state is a clock;
+// increment on the peer *before* replying, never on the basis of a send count.
+static CLOCK: AtomicU64 = AtomicU64::new(0);
+thread_local! {
+    static LOG: RefCell<Option<Trace>> = const { RefCell::new(None) };
+}
+#[derive(Default)]
+struct Trace {
+    events: Vec<Event>,
+    report: Option<Value>,
+}
+
+// Aliases of reviewed sites. In particular 'final' is not 'finish', and 'auto'
+// calls a child agent. Unrecognized names are rejected outside the callback.
+const SITES: &[(&str, &str)] = &[
+    ("Coder", "open"),
+    ("Coder", "turn"),
+    ("Coder", "edit"),
+    ("Coder", "budget"),
+    ("Coder", "drain"),
+    ("Coder", "gate"),
+    ("Coder", "auto"),
+    ("CompactContext", "measure"),
+    ("Coder", "recheck"),
+    ("Coder", "progress"),
+    ("Coder", "context"),
+    ("Coder", "fit"),
+    ("Coder", "ask"),
+    ("Coder", "prior"),
+    ("Coder", "decode"),
+    ("Coder", "accept"),
+    ("Coder", "classify"),
+    ("Coder", "reserve"),
+    ("Coder", "tools"),
+    ("Coder", "finish"),
+    ("Coder", "final"),
+    ("Coder", "queue"),
+];
+fn site(agent: &str, name: &str) -> u64 {
+    SITES
+        .iter()
+        .position(|&(a, n)| a == agent && n == name)
+        .map_or(0, |i| i as u64 + 1)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u64)]
+pub(in crate::agent) enum Point {
+    Running = 1,
+    Returned,
+    Failed,
+    Open,
+    Begin,
+    Prepared,
+    Send,
+    Received,
+    Settled,
+    Checked,
+    Deliver,
+    Delivered,
+    Skipped,
+    Consider,
+    Declined,
+    Saved,
+    NativeStop,
+    Peer,
+    GraphExit,
+    DispatchExit,
+}
+use Point::*;
+
+struct Event {
+    seq: u64,
+    point: Point,
+    site: u64,
+    id: usize,
+    frame: usize,
+    result: u64,
+    state: Option<State>,
+}
+impl Event {
+    fn new(point: Point, result: u64) -> Self {
+        Self {
+            seq: CLOCK.fetch_add(1, Ordering::SeqCst) + 1,
+            point,
+            site: 0,
+            id: 0,
+            frame: 0,
+            result,
+            state: None,
+        }
+    }
+}
+
+// Keep raw identities within this one process. No identity, path, content or hash
+// is serialized to the child output. Keep directory identity across file rewrites.
+struct State {
+    dir: PathBuf,
+    directory: (u64, u64),
+    record: String,
+    provider: uuid::Uuid,
+    meta: Value,
+    items: Vec<Value>,
+    journal: Vec<Value>,
+    transport: Vec<Value>,
+}
+impl State {
+    fn read() -> Self {
+        let mut dirs = fs::read_dir("sessions").unwrap();
+        let dir = dirs.next().unwrap().unwrap().path().canonicalize().unwrap();
+        assert!(dirs.next().is_none());
+        let stat = fs::metadata(&dir).unwrap();
+        let read = |file: &str| {
+            serde_json::from_slice::<Value>(&fs::read(dir.join(file)).unwrap()).unwrap()
+        };
+        let record = read("session.json")["id"].as_str().unwrap().to_owned();
+        assert!(dir.file_name().unwrap() == record.as_str());
+        let meta = read(".state/meta.json");
+        let provider = uuid::Uuid::parse_str(meta["session_id"].as_str().unwrap()).unwrap();
+        assert!(!provider.is_nil());
+        let items = read("transcript.json")["items"].as_array().unwrap().clone();
+        let journal = fs::read_to_string(dir.join("log/journal.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect::<Vec<Value>>();
+        let transport =
+            fs::read_to_string(PathBuf::from("trace").join(&record).join("requests.jsonl"))
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+        assert!(journal[0]["type"] == "session" && journal[0]["id"] == record);
+        assert!(!dir.join(".state/pending.json").try_exists().unwrap());
+        assert!(meta["billing_receipt"].is_null());
+        Self {
+            dir,
+            directory: (stat.dev(), stat.ino()),
+            record,
+            provider,
+            meta,
+            items,
+            journal,
+            transport,
+        }
+    }
+    fn live(s: &Session) -> Self {
+        let d = Self::read();
+        assert!(s.dir.0.canonicalize().unwrap() == d.dir && s.record.id == d.record);
+        assert!(s.extra["session_id"] == d.meta["session_id"] && s.items == d.items);
+        let g = s.goal.as_ref().unwrap();
+        assert!(json!(g) == d.meta["thread_goal"]);
+        assert_eq!(g.active(), d.meta["thread_goal"]["status"] == "active");
+        let live = s.meta(d.meta["status"].as_str().unwrap());
+        for k in [
+            "generation",
+            "last_billing_id",
+            "model_calls",
+            "turn",
+            "transcript_sha",
+        ] {
+            assert!(live[k] == d.meta[k], "live/durable mismatch: {k}");
+        }
+        d
+    }
+    fn count(&self, kind: &str) -> u64 {
+        self.journal.iter().filter(|v| v["type"] == kind).count() as u64
+    }
+}
+
+pub(super) fn armed() -> bool {
+    LOG.with_borrow(Option::is_some)
+}
+
+// Never perform I/O, inspect the host, assert, or block from the interpreter callback.
+fn observe(agent: &str, name: &str, id: usize, frame: usize, phase: VisitPhase) {
+    let mut e = Event::new(
+        match phase {
+            VisitPhase::Running => Running,
+            VisitPhase::Returned => Returned,
+            VisitPhase::Failed => Failed,
+        },
+        0,
+    );
+    e.site = site(agent, name);
+    e.id = id;
+    e.frame = frame;
+    LOG.with_borrow_mut(|slot| {
+        if let Some(log) = slot {
+            log.events.push(e)
+        }
+    });
+}
+
+pub(in crate::agent) fn mark(s: &Session, point: Point, result: u64) {
+    if !armed() {
+        return;
+    }
+    let mut e = Event::new(point, result);
+    e.state = Some(State::live(s));
+    LOG.with_borrow_mut(|slot| slot.as_mut().unwrap().events.push(e));
+}
+
+// No synthetic observations: delegate the grant and every operation, including
+// unselected ones. Capture only successful returns on the path under test.
+struct Bound<'a, 's>(&'a mut Local<'s>);
+impl Bound<'_, '_> {
+    fn session(&self) -> &Session {
+        let Binding::Borrowed(s) = &self.0.binding else {
+            panic!("not the terminal session")
+        };
+        assert!(self.0.control.interactive && self.0.control.acp.is_none());
+        assert_eq!(
+            self.0.control.context_policy,
+            crate::agent::context::Policy::Full
+        );
+        assert_eq!(self.0.grant, ToolGrant::Goal);
+        assert!(
+            self.0.http.session_id.simple().to_string() == s.extra["session_id"].as_str().unwrap()
+        );
+        s
+    }
+}
+impl Adapter for Bound<'_, '_> {
+    fn tool_grant(&self) -> ToolGrant {
+        self.0.tool_grant()
+    }
+    fn perform(&mut self, action: Action<'_>) -> Result<Observation, &'static str> {
+        let point = match &action {
+            Action::Open(_) => Some(Open),
+            Action::Begin => Some(Begin),
+            Action::Prepare => Some(Prepared),
+            Action::Send { grant } => {
+                assert_eq!(*grant, ToolGrant::Goal);
+                mark(self.session(), Send, 0);
+                Some(Received)
+            }
+            Action::Finish => Some(Settled),
+            Action::FinishView => Some(Checked),
+            Action::DeliverNext => {
+                assert!(self.0.phase == Phase::Closed && self.0.answer.is_some());
+                mark(self.session(), Deliver, 0);
+                Some(Deliver)
+            }
+            _ => None,
+        };
+        let observed = self.0.perform(action)?;
+        if let Some(p) = point {
+            assert!(self.0.view.is_none() && self.0.finalization.is_none());
+            let (p, outcome) = match (p, &observed) {
+                (Deliver, Observation::Delivered) => {
+                    assert!(self.0.phase == Phase::Idle && self.0.answer.is_none());
+                    (Delivered, 0)
+                }
+                (Deliver, Observation::Skip) => {
+                    assert!(self.0.phase == Phase::Closed && self.0.answer.is_some());
+                    (Skipped, 0)
+                }
+                (Settled, Observation::Answer(_)) => (Settled, 1),
+                (Settled, Observation::GoalStopped(_)) => (Settled, 2),
+                (Received, Observation::Ready) => {
+                    assert!(
+                        self.0.phase == Phase::Received
+                            && self.0.received.is_some()
+                            && self.0.usage.is_some()
+                    );
+                    (p, 0)
+                }
+                (Checked, Observation::Ready) => {
+                    assert!(self.0.phase == Phase::Closed && self.0.answer.is_some());
+                    (p, 0)
+                }
+                (Open | Begin | Prepared, Observation::Ready) => (p, 0),
+                _ => panic!("unexpected foreground host outcome"),
+            };
+            mark(self.session(), p, outcome);
+        }
+        Ok(observed)
+    }
+}
+
+pub(super) fn execute<'p>(
+    program: &'p Program,
+    limit: u32,
+    local: &mut Local<'_>,
+) -> sigil_runtime::Report<'p> {
+    let mut bound = Bound(local);
+    let report = text::execute_observed(
+        program,
+        "Coder",
+        String::new(),
+        limit,
+        &mut bound,
+        &mut observe,
+    );
+    mark(bound.session(), GraphExit, u64::from(report.succeeded()));
+    LOG.with_borrow_mut(|slot| {
+        let log = slot.as_mut().unwrap();
+        assert!(
+            log.report
+                .replace(serde_json::to_value(&report).unwrap())
+                .is_none()
+        );
+    });
+    report
+}
+
+#[derive(Clone, Copy)]
+struct Case {
+    cap: u64,
+    limit: u32,
+    replies: usize,
+    retry: bool,
+    complete: bool,
+}
+fn scenario(n: u64) -> Case {
+    let (cap, limit, replies, retry, complete) = match n {
+        0 => (54, 3, 2, false, false),
+        1 => (27, 3, 1, false, false),
+        2 => (100, 1, 1, false, false),
+        3 => (54, 3, 2, true, false),
+        4 => (100, 3, 2, false, true),
+        5 => (100, 3, 1, false, true),
+        _ => panic!("unknown schedule"),
+    };
+    Case {
+        cap,
+        limit,
+        replies,
+        retry,
+        complete,
+    }
+}
+fn command(c: Case) -> String {
+    format!("/goal --budget {} verify the ledger", c.cap)
+}
+fn message(n: usize) -> Value {
+    json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":format!("section {n} checked")} ]})
+}
+fn completion() -> Value {
+    json!({"type":"function_call","name":"update_goal","call_id":"finish","arguments":json!({"status":"complete"}).to_string()})
+}
+fn wire_items(s: &State) -> Vec<Value> {
+    let mut items = s.items.clone();
+    for item in &mut items {
+        if item["type"] == "message"
+            && let Some(id) = item.as_object_mut().unwrap().remove("id")
+        {
+            assert!(id.is_null());
+        }
+    }
+    items
+}
+
+struct Wire {
+    events: Vec<Event>,
+    first: Option<Value>,
+    replies: usize,
+}
+impl Wire {
+    fn attempt(&mut self, mut req: Request, c: Case) {
+        assert_eq!(req.method(), &tiny_http::Method::Post);
+        assert_eq!(req.url(), "/responses");
+        assert!(self.replies < c.replies, "unexpected extra POST");
+        let key = req
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("session_id"))
+            .unwrap();
+        let id = uuid::Uuid::parse_str(key.value.as_str()).unwrap();
+        assert!(!req.headers().iter().any(|h| h.field.equiv("authorization")));
+        let mut raw = Vec::new();
+        req.as_reader().read_to_end(&mut raw).unwrap();
+        let body: Value = serde_json::from_slice(&raw).unwrap();
+        let mut e = Event::new(Peer, 0);
+        let s = State::read();
+        // The trace appends before transport. The peer still holds this POST,
+        // so its response cannot already be present. Bind bytes, not just counts.
+        let request = s.transport.last().unwrap();
+        assert_eq!(request["kind"], "request");
+        assert_eq!(request["n"], self.events.len() + 1);
+        assert_eq!(request["turn"], self.replies + 1);
+        assert_eq!(request["bytes"], raw.len());
+        assert!(request["sha"] == crate::session::hex(&Sha256::digest(&raw)));
+        assert!(id == s.provider && body["prompt_cache_key"] == s.meta["session_id"]);
+        assert_eq!(body["stream"], false);
+        assert_eq!(
+            body["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["get_goal", "update_goal"]
+        );
+        assert!(body["input"].as_array().unwrap() == &wire_items(&s));
+        let input = body["input"].as_array().unwrap();
+        assert_eq!(input.len(), 1 + 2 * self.replies);
+        assert_eq!(input[0]["role"], "user");
+        let prompt = input[0]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            prompt.contains("verify the ledger")
+                && prompt.ends_with(&format!("Token budget: {}; remaining: {}.", c.cap, c.cap))
+        );
+        if let Some(first) = &self.first {
+            assert!(input.starts_with(first["input"].as_array().unwrap()));
+            assert!(
+                body["instructions"] == first["instructions"] && body["tools"] == first["tools"]
+            );
+            if self.replies == 0 {
+                assert!(body == *first, "retry changed request");
+            } else {
+                assert!(input[1] == message(1));
+                assert_eq!(input[2]["role"], "developer");
+                let note = input[2]["content"][0]["text"].as_str().unwrap();
+                assert!(note.starts_with("[harness] Goal turn 2. "));
+                assert!(note.ends_with(&format!(
+                    "Token budget: {}; remaining: {}.",
+                    c.cap,
+                    c.cap - 27
+                )));
+            }
+        } else {
+            self.first = Some(body);
+        }
+        assert_eq!(s.count("model_call"), self.replies as u64 + 1);
+        assert_eq!(s.count("usage"), self.replies as u64);
+        assert_eq!(s.count("goal_continuation"), self.replies as u64);
+        assert_eq!(s.meta["thread_goal"]["status"], "active");
+        assert_eq!(s.meta["thread_goal"]["tokens_used"], 27 * self.replies);
+        e.state = Some(s);
+        let busy = c.retry && self.events.is_empty();
+        let response = if busy {
+            json!({"error":{"message":"busy"}})
+        } else {
+            self.replies += 1;
+            let output = if c.complete && self.replies == c.replies {
+                completion()
+            } else {
+                message(self.replies)
+            };
+            json!({"status":"completed","output":[output],"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7}})
+        };
+        let status: u16 = if busy { 503 } else { 200 };
+        let mut reply = Response::from_string(response.to_string())
+            .with_status_code(status)
+            .with_header(Header::from_bytes("Content-Type", "application/json").unwrap());
+        if busy {
+            reply = reply.with_header(Header::from_bytes("Retry-After", "0.01").unwrap());
+        }
+        // Snapshot and stamp before releasing the synchronous request. Only publish
+        // an attempt on successful respond, not a timer or a client-side counter.
+        e.result = u64::from(status);
+        req.respond(reply).unwrap();
+        self.events.push(e);
+    }
+}
+
+// Report labels are actual returned outcomes, not inferred from the next site.
+const OUTCOMES: &[&str] = &[
+    "ready",
+    "allowed",
+    "probe",
+    "fits",
+    "done",
+    "returned",
+    "drained",
+    "valid",
+    "final",
+    "tools",
+    "durable",
+    "completed",
+    "delivered",
+];
+fn join_visits(trace: &mut Trace, graph: bool, c: Case) {
+    let visits = if graph {
+        let report = trace.report.as_ref().unwrap();
+        assert_eq!(report["exit"], "success");
+        assert_eq!(report["calls"], c.replies);
+        assert_eq!(report["summary"]["sent"], 0);
+        report["visits"].as_array().unwrap().as_slice()
+    } else {
+        assert!(trace.report.is_none());
+        &[][..]
+    };
+    let mut stack = Vec::<(u64, usize, usize)>::new();
+    let mut opened = 0;
+    for e in &mut trace.events {
+        match e.point {
+            Running | Returned | Failed => {
+                assert_ne!(e.point, Failed);
+                assert_ne!(e.site, 0, "unreviewed visit");
+                let v = &visits[e.id - 1];
+                assert_eq!(v["id"], e.id);
+                assert_eq!(v["frame"], e.frame);
+                assert_eq!(
+                    site(v["agent"].as_str().unwrap(), v["site"].as_str().unwrap()),
+                    e.site
+                );
+                let handle = (e.site, e.id, e.frame);
+                if e.point == Running {
+                    opened += 1;
+                    assert_eq!(e.id, opened);
+                    assert_eq!(e.frame, stack.last().map_or(0, |p| p.1));
+                    if e.frame != 0 {
+                        assert_eq!(stack.last().unwrap().0, site("Coder", "auto"));
+                    }
+                    stack.push(handle);
+                } else {
+                    assert_eq!(stack.pop(), Some(handle));
+                    let outcome = v["outcome"].as_str().unwrap();
+                    e.result = OUTCOMES
+                        .iter()
+                        .position(|&s| s == outcome)
+                        .expect("unknown outcome") as u64
+                        + 1;
+                }
+            }
+            DispatchExit | GraphExit => assert!(stack.is_empty()),
+            _ if graph => {
+                (e.site, e.id, e.frame) = *stack.last().expect("host or wire outside dispatch");
+                let expected = match e.point {
+                    Open => "open",
+                    Begin => "turn",
+                    Prepared => "context",
+                    Send | Peer | Received => "ask",
+                    Settled => "finish",
+                    Checked => "final",
+                    Deliver | Consider | Saved | Declined | Delivered | Skipped => "queue",
+                    _ => panic!("unexpected Sigil event"),
+                };
+                assert_eq!((e.site, e.frame), (site("Coder", expected), 0));
+            }
+            _ => assert!(stack.is_empty()),
+        }
+    }
+    assert_eq!(
+        opened,
+        visits.len(),
+        "disabled or incomplete visit observer"
+    );
+    assert!(stack.is_empty());
+}
+
+// Compare recorded visits, including auto/measure nesting, to this exact schedule.
+// The expected path is never used to populate a receipt or manufacture an ID.
+fn check_path(events: &[Event], graph: bool, c: Case) {
+    let mut expected = vec![];
+    let mut nodes = vec![];
+    if graph {
+        expected.push((Open, 0));
+        nodes.push(("open", "ready"));
+    }
+    for i in 1..=c.replies {
+        let last = i == c.replies;
+        let tool = c.complete && last;
+        expected.extend([
+            (Begin, if graph { 0 } else { i as u64 }),
+            (Prepared, 0),
+            (Send, 0),
+        ]);
+        if c.retry && i == 1 {
+            expected.push((Peer, 503));
+        }
+        expected.extend([
+            (Peer, 200),
+            (Received, 0),
+            (Settled, if tool { 2 } else { 1 }),
+            (Checked, 0),
+        ]);
+        if graph {
+            nodes.extend([
+                ("turn", "ready"),
+                ("edit", "ready"),
+                ("budget", "allowed"),
+                ("drain", "ready"),
+                ("gate", "probe"),
+                ("auto", "done"),
+                ("measure", "fits"),
+                ("recheck", "allowed"),
+                ("progress", "ready"),
+                ("context", "ready"),
+                ("fit", "ready"),
+                ("ask", "returned"),
+                ("prior", "drained"),
+                ("decode", "valid"),
+                ("accept", "ready"),
+                ("classify", if tool { "tools" } else { "final" }),
+            ]);
+            if tool {
+                nodes.extend([("reserve", "durable"), ("tools", "completed")]);
+            }
+            nodes.extend([
+                ("finish", "final"),
+                ("final", "ready"),
+                ("queue", if last { "done" } else { "delivered" }),
+            ]);
+            if i < c.limit as usize {
+                expected.extend([(Deliver, 0), (Consider, 0)]);
+                if last {
+                    expected.extend([(Declined, 0), (Skipped, 0)]);
+                } else {
+                    expected.extend([(Saved, 0), (Delivered, 0)]);
+                }
+            }
+        } else if last {
+            expected.push((NativeStop, 0));
+        } else {
+            expected.extend([(Consider, 0), (Saved, 0)]);
+        }
+    }
+    if graph {
+        expected.push((GraphExit, 1));
+    }
+    expected.push((DispatchExit, 1));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.state.is_some())
+            .map(|e| (e.point, e.result))
+            .collect::<Vec<_>>(),
+        expected
+    );
+    let actual = events
+        .iter()
+        .filter(|e| e.point == Running)
+        .map(|e| {
+            let end = events
+                .iter()
+                .find(|other| other.point == Returned && other.id == e.id)
+                .unwrap();
+            let (_, name) = SITES[e.site as usize - 1];
+            assert_eq!(e.frame != 0, name == "measure");
+            (name, OUTCOMES[end.result as usize - 1])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(actual, nodes);
+}
+
+// Compare every host/peer boundary against the actual durable prefix at that
+// instant. In particular this does not reconstruct the trace from the final log.
+fn project(mut log: Trace, graph: bool, n: u64, c: Case) -> Vec<Vec<u64>> {
+    log.events.sort_unstable_by_key(|e| e.seq);
+    join_visits(&mut log, graph, c);
+    check_path(&log.events, graph, c);
+    let first = log.events.iter().find_map(|e| e.state.as_ref()).unwrap();
+    assert!(first.transport.is_empty());
+    let base = first.meta["generation"].as_u64().unwrap();
+    assert_eq!(first.items.len(), 1);
+    assert!(first.journal[1]["recall_text"] == command(c));
+    assert!(first.journal[1]["text"] == first.items[0]["content"][0]["text"]);
+    let mut kinds = vec!["session", "user"];
+    let mut seen = Vec::<String>::new();
+    let mut prior = first;
+    let mut rows = Vec::new();
+    let mut asks = 0u64;
+    let mut reminders = 0u64;
+    let mut attempts = 0u64;
+    let mut pending_status: Option<u64> = None;
+    let mut accepted = 0u64;
+    for (index, e) in log.events.iter().enumerate() {
+        assert_eq!(e.seq, index as u64 + 1);
+        let mut row = vec![
+            u64::from(graph),
+            n,
+            e.seq,
+            e.point as u64,
+            e.site,
+            e.id as u64,
+            e.frame as u64,
+            e.result,
+        ];
+        let Some(s) = e.state.as_ref() else {
+            row.extend([0; 15]);
+            rows.push(row);
+            continue;
+        };
+        let same_session =
+            first.dir == s.dir && first.directory == s.directory && first.record == s.record;
+        let same_provider = first.provider == s.provider;
+        assert!(same_session && same_provider);
+        assert!(s.journal.starts_with(&prior.journal) && s.items.starts_with(&prior.items));
+        assert!(s.transport.starts_with(&prior.transport));
+        let mut extension = s.transport[prior.transport.len()..].iter();
+        if let Some(code) = pending_status.take() {
+            // A retry can append a response AND another request before the next
+            // peer observation. A successful result instead precedes Received.
+            let response = extension.next().unwrap();
+            assert_eq!(response["kind"], "response");
+            assert_eq!(response["n"], attempts);
+            assert_eq!(response["ok"], code == 200);
+            if code == 200 {
+                assert_eq!(e.point, Received);
+                accepted = response["n"].as_u64().unwrap();
+                assert_eq!(response["usage"]["input_tokens"], 100);
+                assert_eq!(response["usage"]["output_tokens"], 7);
+            } else {
+                assert_eq!(e.point, Peer);
+                assert!(response["usage"].is_null());
+            }
+        }
+        if e.point == Peer {
+            let request = extension.next().unwrap();
+            assert_eq!(request["kind"], "request");
+            assert_eq!(request["n"], attempts + 1);
+            attempts = request["n"].as_u64().unwrap();
+            pending_status = Some(e.result);
+        }
+        assert!(extension.next().is_none());
+        let meta = &s.meta;
+        let goal = &meta["thread_goal"];
+        assert!(goal["objective"] == "verify the ledger");
+        assert_eq!(goal["token_budget"], c.cap);
+        assert_eq!(goal["estimated"], false);
+        let mut fresh = false;
+        match e.point {
+            Prepared => {
+                asks += 1;
+                kinds.push("model_call");
+            }
+            Settled => {
+                let tool = c.complete && seen.len() + 1 == c.replies;
+                let tail = &wire_items(s)[prior.items.len()..];
+                if tool {
+                    kinds.extend(["tool_start", "tool_end"]);
+                    assert!(tail.len() == 2 && tail[0] == completion());
+                    assert!(
+                        tail[1]["type"] == "function_call_output"
+                            && tail[1]["call_id"] == tail[0]["call_id"]
+                    );
+                    let preview: Value =
+                        serde_json::from_str(tail[1]["output"].as_str().unwrap()).unwrap();
+                    assert_eq!(preview["status"], "complete");
+                    assert_eq!(preview["tokens_used"], goal["tokens_used"]);
+                } else {
+                    kinds.push("assistant");
+                    assert!(tail == [message(seen.len() + 1)]);
+                }
+                kinds.push("usage");
+                let usage = s.journal.last().unwrap();
+                assert_eq!(usage["request"], accepted);
+                assert_eq!(accepted, attempts);
+                let stamp = usage["billing_id"].as_str().unwrap();
+                fresh = !stamp.is_empty() && !seen.iter().any(|id| id == stamp);
+                assert!(fresh);
+                seen.push(stamp.to_owned());
+                assert_eq!(usage["turn"], seen.len());
+                assert_eq!(usage["kind"], "model_call");
+                assert_eq!(usage["usage_complete"], true);
+                assert_eq!(usage["cache_measured"], true);
+                assert_eq!(usage["input_tokens"], 100);
+                assert_eq!(usage["cached_tokens"], 80);
+                assert_eq!(usage["cache_write_tokens"], 5);
+                assert_eq!(usage["output_tokens"], 7);
+                assert!(usage["purpose"].is_null());
+            }
+            Saved => {
+                reminders += 1;
+                kinds.push("goal_continuation");
+                let [note] = &s.items[prior.items.len()..] else {
+                    panic!("expected one appended reminder")
+                };
+                assert_eq!(note["role"], "developer");
+                assert_eq!(note["content"][0]["type"], "input_text");
+                assert!(
+                    note["content"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("[harness] Goal turn 2. ")
+                );
+            }
+            DispatchExit => {
+                if graph {
+                    kinds.push("sigil_graph");
+                    let event = &s.journal[kinds.len() - 1];
+                    assert_eq!(event["exit"], "success");
+                    assert!(event["revision"] == crate::program::FULL_REVISION);
+                }
+                kinds.push("result");
+                let result = s.journal.last().unwrap();
+                assert!(result["session"] == s.record && result["status"] == "done");
+                assert_eq!(result["usage"]["model_calls"], c.replies);
+                if let Some(report) = &log.report {
+                    assert!(report["output"]["answer"] == result["summary"]);
+                }
+                assert_eq!(meta["status"], "idle");
+                assert_eq!(meta["bash_calls"], 0);
+                assert_eq!(meta["tool_calls"], u64::from(c.complete));
+            }
+            _ => {}
+        }
+        assert_eq!(
+            s.journal
+                .iter()
+                .map(|v| v["type"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            kinds
+        );
+        if !matches!(e.point, Settled | Saved) {
+            assert!(s.items == prior.items);
+        }
+        let charges = seen.len() as u64;
+        assert_eq!(s.count("usage"), charges);
+        assert_eq!(s.count("model_call"), asks);
+        assert_eq!(s.count("goal_continuation"), reminders);
+        assert!(meta["last_billing_id"].as_str() == seen.last().map(String::as_str));
+        assert_eq!(meta["model_calls"], charges);
+        assert_eq!(meta["turn"], charges);
+        assert_eq!(goal["tokens_used"], 27 * charges);
+        let delta = meta["generation"]
+            .as_u64()
+            .unwrap()
+            .checked_sub(base)
+            .unwrap();
+        assert_eq!(delta, charges + reminders);
+        let status = match goal["status"].as_str().unwrap() {
+            "active" => 1,
+            "budget_limited" => 2,
+            "complete" => 3,
+            "paused" => 4,
+            _ => panic!("unexpected goal status"),
+        };
+        let expected = if seen.len() != c.replies {
+            1
+        } else if c.complete {
+            3
+        } else if c.limit > 1 {
+            2
+        } else if e.point == DispatchExit {
+            4
+        } else {
+            1
+        };
+        assert_eq!(status, expected);
+        let stamp_relation = if fresh {
+            2
+        } else {
+            u64::from(!seen.is_empty())
+        };
+        row.extend([
+            u64::from(same_session),
+            u64::from(same_provider),
+            delta,
+            s.items.len() as u64,
+            s.count("model_call"),
+            meta["turn"].as_u64().unwrap(),
+            meta["model_calls"].as_u64().unwrap(),
+            s.count("usage"),
+            goal["tokens_used"].as_u64().unwrap(),
+            s.count("goal_continuation"),
+            status,
+            stamp_relation,
+            attempts,
+            accepted,
+            s.journal
+                .iter()
+                .rev()
+                .find(|event| event["type"] == "usage")
+                .map_or(0, |u| u["request"].as_u64().unwrap()),
+        ]);
+        prior = s;
+        rows.push(row);
+    }
+    assert!(pending_status.is_none());
+    assert_eq!(attempts, c.replies as u64 + u64::from(c.retry));
+    assert_eq!(seen.len(), c.replies);
+    assert!(rows.iter().all(|r| r.len() == 23));
+    rows
+}
+
+const CHILD: &str = "CODER_TEST_TRACE_DELIVERY";
+const ARGS: [&str; 3] = [
+    "--exact",
+    "agent::loopback::foreground::foreground_delivery",
+    "--nocapture",
+];
+
+fn isolated(graph: bool, n: u64) -> Vec<Vec<u64>> {
+    let c = scenario(n);
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),
+        "model":"local","stream":false,"auth":"none","session_titles":"off","project_instructions":false,
+        "context_window":32768,"request_max_retries":1,"stream_max_retries":0,"unbounded_connection_retries":false});
+    let home = PathBuf::from(env::var_os("CODER_HOME").unwrap())
+        .canonicalize()
+        .unwrap();
+    assert!(env::current_dir().unwrap().canonicalize().unwrap() == home);
+    assert!(fs::read_dir(&home).unwrap().next().is_none());
+    fs::File::create_new("config.json")
+        .unwrap()
+        .write_all(cfg.to_string().as_bytes())
+        .unwrap();
+    if graph {
+        fs::File::create_new("coder.sgl")
+            .unwrap()
+            .write_all(include_bytes!("../../../benchmarks/sigil/coder.sgl"))
+            .unwrap();
+    }
+    let run = thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || {
+            let limit = c.limit.to_string();
+            let mut args = vec![
+                "coder",
+                "--plain",
+                "--context-policy",
+                "full",
+                "--max-turns",
+                &limit,
+                "--timeout-s",
+                "10",
+            ];
+            if graph {
+                args.extend(["--session-program", "coder.sgl"]);
+            }
+            let cli = crate::Cli::try_parse_from(args).unwrap();
+            LOG.set(Some(Trace {
+                events: Vec::with_capacity(160),
+                report: None,
+            }));
+            let code = crate::dispatch(cli).unwrap();
+            let mut e = Event::new(DispatchExit, u64::from(code == ExitCode::SUCCESS));
+            e.state = Some(State::read());
+            let mut log = LOG.take().unwrap();
+            log.events.push(e);
+            log
+        })
+        .unwrap();
+    let start = Instant::now();
+    let mut wire = Wire {
+        events: Vec::new(),
+        first: None,
+        replies: 0,
+    };
+    while !run.is_finished() {
+        assert!(
+            start.elapsed() < Duration::from_secs(16),
+            "controller watchdog"
+        );
+        if let Some(req) = server.recv_timeout(Duration::from_millis(10)).unwrap() {
+            wire.attempt(req, c);
+        }
+    }
+    let mut log = run.join().unwrap();
+    assert!(
+        server.try_recv().unwrap().is_none(),
+        "POST after controller returned"
+    );
+    assert_eq!(wire.replies, c.replies);
+    log.events.extend(wire.events);
+    project(log, graph, n, c)
+}
+
+#[test]
+fn foreground_delivery() {
+    if let Ok(index) = env::var(CHILD) {
+        assert!(
+            env::args_os()
+                .skip(1)
+                .eq(ARGS.map(std::ffi::OsString::from))
+        );
+        let i = index.parse::<u64>().unwrap();
+        assert!(i < 12);
+        let rows = isolated(i >= 6, i % 6);
+        let mut file = fs::File::create_new("foreground.json").unwrap();
+        serde_json::to_writer(&mut file, &rows).unwrap();
+        return;
+    }
+    let mut rows = Vec::new();
+    for i in 0..12u64 {
+        let root = tempfile::tempdir().unwrap();
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(ARGS)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root.path())
+            .env("CODER_HOME", root.path())
+            .env("TMPDIR", root.path())
+            .env(CHILD, i.to_string())
+            .current_dir(root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{}", command(scenario(i % 6))).unwrap();
+        let Some(status) = child.wait_timeout(Duration::from_secs(24)).unwrap() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("child watchdog: {i}");
+        };
+        assert!(status.success(), "failed child {i}");
+        let data = fs::read(root.path().join("foreground.json")).unwrap();
+        let case: Vec<Vec<u64>> = serde_json::from_slice(&data).unwrap();
+        assert!(
+            !case.is_empty()
+                && case
+                    .iter()
+                    .all(|r| r.len() == 23 && r[0] == i / 6 && r[1] == i % 6)
+        );
+        rows.extend(case);
+    }
+    crate::receipts::observe("foregroundDelivery.json", &rows);
+}

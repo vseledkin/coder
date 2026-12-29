@@ -444,7 +444,7 @@ src/agent.rs::chat_body	-	b8afc54c67240cefdd642a2759b5a1a4cb74f61b76ad5346985b4d
 src/agent.rs::chat_turn	-	1a260c4f5694d9c561fbe1fdd4d22c3bfa99ebeb4068d23a8e512fdf1a6b5f35
 src/agent.rs::check_cost	-	6155f4c50c8e66f1f4c8603d2f4ea998a6396d9e5a206b60b4d51a9bf2405baf
 src/agent.rs::context_full	-	28fdae2aaed30ce7ec41d53c1d7278fa526a9685e2217d71783be5e139ed970f
-src/agent.rs::continue_goal	-	feeebaebfeaf160e9aef2ea97b9b69ff5491dbb9844f398093946155973b130f
+src/agent.rs::continue_goal	-	6709ad119e6b2fe5a59db4af5e0bae03b2c0d3d696477edad2ccf38a5e2478ad
 src/agent.rs::decode_anthropic	-	79665b6617eb0dafb75a261fb4436c0d630c8671df0ff962877aabd086673187
 src/agent.rs::decode_chat	-	5d2f9182eddd6fecce03342f1fd2fe6b93fbeda2958a86ec17ec659c466ef4ee
 src/agent.rs::decode_copilot	-	190e11dcfca0c8d35fdc5ac15566348186911521dea41b04c7ab9c0322019eb2
@@ -460,7 +460,7 @@ src/agent.rs::reply_text	-	e601ed5f40f313f3bb619d309bfe7e4c838c6986b0e45103f7036
 src/agent.rs::request	-	2e3be58e7f30fca520c4f01ab632479cd7d8392eadc27213550ed57a97f94282
 src/agent.rs::reserve	-	1327d35fb2d56f5f046219c62e6c1a5677492acaf29c3b538368c7b7143a0940
 src/agent.rs::responses_body	-	91dfcb2375f832d437a65cda523e6eb5b362e99aacac9f8d8941edde39ce4c49
-src/agent.rs::run	-	a7614195db0ffa9376c1c2b54344557806ea31a95538b63527e78072e24f014d
+src/agent.rs::run	-	81c9d97d54bb920a6b461ec96f22cab1d617260d1ac76f11380fe9a5692be36f
 src/agent.rs::stop_status	-	4a3f7d1a360aa3403f30313189af8b1e98f1442a5b444081409af3feeb528321
 src/agent.rs::visible_models	-	cd5c57a4b0ff6588eccf1e01b236e70ef45e9b656c3f7d82081c61efcd5ff6d6
 src/agent/admission.rs::decide	-	8180c043576e06c6fa6a265d27c5bd25ff2aadd8b4f23d331d6d88150a439833
@@ -532,7 +532,30 @@ src/agent/loopback.rs::compact_session	-	c1e07f896af2efecf06f13c6917e0ff61a98720
 src/agent/loopback.rs::directory	-	ce167fb133f145d4508717daf64a6b153c78cac164f15ee296b399d8c376c0d7
 src/agent/loopback.rs::progress_clock	test	d0b08aaf531e9c9c84b091fbc32331f8c9fe05620f73a951914062d28d9a9d40
 src/agent/loopback.rs::run	-	117452dcd9961ae22d29b2c1d865e4534891a4b4a60ee50105d976e266a4a850
-src/agent/loopback.rs::run_session	-	e48c02ead70356e3e5f1d4b020075da9f2e0c9de1ee8ca13a48e39c7909ec8df
+src/agent/loopback.rs::run_session	-	db41e359bbd0423b46794ac41d70ca22e7ea48f58e2bb6cf4b4220cf7057514f
+src/agent/loopback/foreground.rs::<Bound < \'_ , \'_ > as Adapter>::perform	-	31f51dd02cf62e6bac9080b23d9e3a69d2b09236a9d9e90a545d9121b43109e5
+src/agent/loopback/foreground.rs::<Bound < \'_ , \'_ > as Adapter>::tool_grant	-	fa872d82ecd4a565f7605ef091a65849fdda7bc6390d55cd138b6ec8caeaad5e
+src/agent/loopback/foreground.rs::Bound < \'_ , \'_ >::session	-	edde6cf67a5e2cb3c677180d463e185701926ccd7204f803ac45d50301141511
+src/agent/loopback/foreground.rs::Event::new	-	f3ca249cd4f39532d9faa76dd22526a778097716d241b4994269dfbdcf750e95
+src/agent/loopback/foreground.rs::State::count	-	2059bac578d2da694af3da55e13335e312c7a07ea422e66fcd0db2d9d5e8619c
+src/agent/loopback/foreground.rs::State::live	-	0097596fba28a4ed67a0db4120614928383b04d6e145b7a7f00458ba0a9c926b
+src/agent/loopback/foreground.rs::State::read	-	c72d9b0428c7df63d13da3214ea81bfe22ea76b992e6480f1e071b25121148d2
+src/agent/loopback/foreground.rs::Wire::attempt	-	a8e0fe69f97295054e7fa8b7150ed5a706b465a80c78daa9205d90ab4c75d86b
+src/agent/loopback/foreground.rs::armed	-	4ecf397886d34e168ad2f215a4254bb7d2f42763a4a7156234980c3b559a1db1
+src/agent/loopback/foreground.rs::check_path	-	aefde4411cc770ca54fc82065218be4bc32d0a6830560f28272ad350e610b1f1
+src/agent/loopback/foreground.rs::command	-	910d66a9c7ae6ab4927da911c8538deda19f005cf5e60326b9fc577584c272af
+src/agent/loopback/foreground.rs::completion	-	dd98731578da4c1af040cb26e974cc61601974f20c2114502d7c7977470dca77
+src/agent/loopback/foreground.rs::execute	-	529913ca9c211ef8aaf70b871b4eaed1fb80b519c1e0a42e7a2e6f2e3aea5852
+src/agent/loopback/foreground.rs::foreground_delivery	test	bec16d34e440576e46602111d7588664dc5812a5aa0ec78a5375ca810f280ae8
+src/agent/loopback/foreground.rs::isolated	-	9ca1e4cba3c96682e3e10ea013e5bf90230704c6aef76648c8585305d482db6d
+src/agent/loopback/foreground.rs::join_visits	-	5aa8ca4e2b8e2b26444aa51ec399f663e99a9c609f13c5842ddca3d996964310
+src/agent/loopback/foreground.rs::mark	-	f0346b0d65ba27648c96b24b7a7cef5594d020798044c0c238c487e152ddf12b
+src/agent/loopback/foreground.rs::message	-	edf8d26b7a3f9f4f0c903d1ceff1d2133f80828a10980933c8c9f4b15e033c92
+src/agent/loopback/foreground.rs::observe	-	1f364952c4846c5b218ced653241347d12a91e6cd9f4e155b8e36cef2bcbafdd
+src/agent/loopback/foreground.rs::project	-	b71510e7382fcc5a9f8d7407e7d32ff8e407eb5b6d0a6f4650a51f40a9a3a0cd
+src/agent/loopback/foreground.rs::scenario	-	1e44bed71a9374202b8882172a82c905ee104306ac19ceb519de64a6d4df1015
+src/agent/loopback/foreground.rs::site	-	c460c04bb4fecfe140b2d53bfa82f3a8efd2924040ec7bb8ad3b914579f2c201
+src/agent/loopback/foreground.rs::wire_items	-	1663a9f00cdcc614ff7d5e22871c165efe396d5f9f9fa7fd1fef83768efe7c31
 src/agent/options.rs::allowed	-	057741f543c5995da25220e01d2992551f09ad08624e9ddbd64d59cade193ae2
 src/agent/planner.rs::Limits::choose	-	3fda8aacae3e65c8379a32bdfca6455d650593f32daafb7c783c00f055a9fadf
 src/agent/planner.rs::Limits::deduct	-	67ec29c4e387e6dd56ef01414035d3bb72214fa9ee8f2ac7554c42a1b6c9043d

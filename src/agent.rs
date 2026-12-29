@@ -14,6 +14,8 @@ mod options;
 pub(crate) mod planner;
 #[cfg(test)]
 pub(crate) mod tool_cut;
+#[cfg(test)]
+use loopback::foreground::{Point as TracePoint, mark as trace_mark};
 
 use crate::{
     auth::{Store, field},
@@ -803,7 +805,11 @@ fn deliver_queue(
 // Both interpreters call this only after finalizing the previous view and
 // checking their remaining turn allowance. Never consume a queued prompt.
 fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Result<bool> {
+    #[cfg(test)]
+    trace_mark(session, TracePoint::Consider, 0);
     if control.goal_waiting() || !session.goal.as_ref().is_some_and(crate::goal::Goal::active) {
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Declined, 0);
         return Ok(false);
     }
     control.check()?;
@@ -814,6 +820,8 @@ fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Res
         .context("Missing active goal")?
         .continuation();
     session.reminder(route, &note, json!({"type":"goal_continuation"}))?;
+    #[cfg(test)]
+    trace_mark(session, TracePoint::Saved, 0);
     Ok(true)
 }
 
@@ -871,6 +879,8 @@ pub fn run(
         .then(|| Reminder::new(Instant::now()));
     for step in 0..limit {
         control.check()?;
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Begin, u64::from(step) + 1);
         session.prepare_edit(route, "before the call")?;
         check_cost(session, control)?;
         if step > 0
@@ -903,6 +913,8 @@ pub fn run(
         session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
         let prepare = |s: &Session| projected.then(|| context::View::new(s, route, policy, recall));
         let mut view = prepare(session);
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Prepared, u64::from(view.is_some()));
         let send = |s: &Session, view: Option<&context::View>| {
             let (items, instructions, ends) = match view {
                 Some(v) => (&v.items, &v.instructions, &[][..]),
@@ -920,6 +932,8 @@ pub fn run(
                         .context("No safe projection fits the configured input limit"));
                 }
             }
+            #[cfg(test)]
+            trace_mark(s, TracePoint::Send, u64::from(view.is_some()));
             request(&http, items, instructions, &tools, &s.record.cwd, ends)
         };
         let result = match send(session, view.as_ref()) {
@@ -934,6 +948,10 @@ pub fn run(
             }
             result => result,
         };
+        #[cfg(test)]
+        if result.is_ok() {
+            trace_mark(session, TracePoint::Received, 0);
+        }
         for (mut first, messages) in http.continued.take() {
             if session.record.config["keep_reasoning_items"] == false {
                 omit_reasoning(&mut first.items, &route.provider);
@@ -1089,16 +1107,22 @@ pub fn run(
         turn.record_cutoff(route)?;
         let end = session.items.len() + if done { turn.items.len() } else { 0 };
         session.finish_turn(route, turn.items, &turn.usage, done)?;
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Settled, if done { 1 } else { 2 });
         if let Some(v) = view
             && completed
         {
             v.finish(session, end, note, done, &turn.usage)?;
         }
         control.check()?;
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Checked, u64::from(projected));
         if pursuing {
             if !session.goal.as_ref().is_some_and(crate::goal::Goal::active)
                 || (done && (step + 1 == limit || !continue_goal(session, route, control)?))
             {
+                #[cfg(test)]
+                trace_mark(session, TracePoint::NativeStop, 0);
                 return Ok(turn.text);
             }
             continue;
