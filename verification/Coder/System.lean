@@ -11,6 +11,10 @@ import Coder.System.GoalPacket
 import Coder.System.ParkedDriver
 import Coder.System.GoalMailbox
 import Coder.System.CancelWindow
+import Coder.System.FailureReport
+import Coder.System.ReportPath
+import Coder.System.ReportFence
+import Coder.System.ReportReplay
 import Coder.System.SentHistory
 import Coder.System.PhysicalClose
 import Coder.System.RevisionSource

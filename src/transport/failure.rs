@@ -9,16 +9,33 @@ use reqwest::{Response, StatusCode};
 use serde_json::Value;
 use std::sync::LazyLock;
 
-pub(super) async fn body(mut response: Response) -> String {
+pub(super) async fn body(
+    mut response: Response,
+    budget: std::time::Duration,
+    verify_end: bool,
+) -> (String, bool) {
     const LIMIT: usize = 64 * 1024;
+    let deadline = tokio::time::Instant::now() + budget;
     let mut bytes = Vec::new();
-    while let Ok(Some(chunk)) = response.chunk().await {
-        bytes.extend_from_slice(&chunk[..chunk.len().min(LIMIT - bytes.len())]);
-        if bytes.len() == LIMIT {
-            break;
+    // Diagnostics and summary classification use the bounded prefix. Only
+    // ordinary billing needs proof of EOF at exactly LIMIT. Do not lose an
+    // already collected prefix if that final probe times out.
+    let complete = loop {
+        match tokio::time::timeout_at(deadline, response.chunk()).await {
+            Ok(Ok(None)) => break true,
+            Ok(Ok(Some(chunk))) => {
+                let n = chunk.len().min(LIMIT - bytes.len());
+                bytes.extend_from_slice(&chunk[..n]);
+                if n < chunk.len() || (!verify_end && bytes.len() == LIMIT) {
+                    break false;
+                }
+            }
+            Err(_) if bytes.len() < LIMIT => return (String::new(), false),
+            _ => break false,
         }
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let valid = complete && std::str::from_utf8(&bytes).is_ok();
+    (String::from_utf8_lossy(&bytes).into_owned(), valid)
 }
 
 /// Some gateways report a failed model call inside a successful transport.

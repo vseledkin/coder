@@ -2512,6 +2512,65 @@ projection agrees with an empty paid history. The test checks the error and
 pause separately. No server invoice, effective sleep, cancellation race,
 stream, tool call, persistence failure or credential change is inferred.
 
+### When a failed request reports usage
+
+**A debit is not an answer.** An ordinary model POST can fail after the
+provider has reported usage. Coder must record that report without running
+tools, accepting a goal update from the error, or sending another automatic
+request. An unreported refusal is different: it may use the existing retry
+allowance. Neither outcome establishes what the provider will invoice.
+
+* [FailureReport](Coder/System/FailureReport.lean) separates offers from
+  launches. `first` recovers the exact bare 503 prefix before the selected
+  outcome. `barrier` rules out consuming another offer after a report,
+  including one accompanied by a zero wait. `settle` posts the ordinary
+  charge with a progress-only update, then parks any still-active goal.
+* [ReportPath](Coder/System/ReportPath.lean) constructs a trace through the
+  Responses port. Its `.ok` denotes **measured accounting evidence**, not
+  successful content. [ReportFence](Coder/System/ReportFence.lean) proves
+  that at any accepted such consumption the receipt names the actual launch
+  ordinal, no earlier local debit exists for that visit, and the rest of the
+  port trace has no effects. After exit, arbitrary accepted queue and cancel
+  notifications preserve both ledgers and cannot admit another send in
+  either engine. `suffix` also handles normalized partial reports outside
+  the measured port. Explicit user restarts are separate transitions.
+* [ReportReplay](Coder/System/ReportReplay.lean) and the independent
+  [`goal::goal_retry_usage`](../tests/cli/goal.rs) fixture compare four
+  histories (`goalRetryUsage`, 180 fields). Both engines spend one cent on
+  27 units, then receive an advised 503. The server offers identical counters
+  on a possible retry. With no report, POST 3 owns the second debit. With
+  a report, **POST 2** owns it and the turn fails. Both finish with 36 units
+  and three cents spent against a two-cent admission limit. On the old path
+  both cases issued three POSTs. The negative controls change the request
+  ordinal, retry, quote, ceilings and error routing as well as the totals.
+
+The [HTTP adapter](../src/transport.rs) looks for recognized numeric usage
+on a session model POST. A recognized `response.usage` owns the report
+before any top-level `usage`; the two are never added together. On a
+failed Chat stream, a primary finish may supply the report and a final
+usage trailer can replace it. An alternative choice alone does not count.
+For non-success HTTP statuses, ordinary billing requires complete UTF-8 JSON
+within 64 KiB. A missing end marker at the bound can still leave enough
+information to recognize a plan limit without authorizing a debit.
+
+[Sigil loopback](Coder/Sigil/Loopback.lean) and the [Full driver](../benchmarks/sigil_full.rs)
+compare two otherwise identical malformed replies. Neither returns to the
+graph or grows the transcript. Only the reported failure adds a debit.
+The two hosts use distinct public error messages; the driver checks both.
+[Gateway tests](../tests/cli/gateway.rs) also exercise delayed EOF, precedence
+and malformed streams, and [a 401 test](../tests/cli/setup.rs) checks that
+credential rotation cannot replay an already reported failure.
+
+A report is local
+to one exchange. A validated answer keeps its existing settlement path;
+a reported error bypasses retry, credential refresh and request repair.
+The [session owner](../src/agent.rs) consumes the failed report before
+checking late cancellation. This is not summary recovery. Missing, malformed
+or oversized error bodies may leave no evidence. The proof starts at
+normalized reports and the comparison uses local, nonstreaming Responses
+with successful storage. It does not verify parsing, remote billing, loss
+before publication, SDK adapters or WebSocket continuation ownership.
+
 ### Cancellation between physical attempts
 
 [ResponseInputs](Coder/System/ResponseInputs.lean) distinguishes observed

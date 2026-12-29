@@ -43,6 +43,11 @@ fn append(v: &mut Value, s: &str) {
 }
 
 impl Decoder {
+    /// At message_stop, counters are final even if tool validation fails.
+    pub(crate) fn message_envelope(&self) -> &Value {
+        &self.message
+    }
+
     fn summary_delta(&mut self, control: Option<&Control>, delta: &str) {
         let Some(control) = control else { return };
         self.summary.push_str(delta);

@@ -82,7 +82,13 @@ before cancellation takes effect.
 
 ## Control retries and backoff
 
-Transient HTTP and network errors retry with backoff. Explicit quota
+A failed model request can still cost money. If an ordinary session HTTP
+request fails with a recognized usage report, Coder counts the call toward
+the session and any active goal. It stops instead of retrying, even if the
+server sends `Retry-After`. Check `/usage` before starting another turn.
+A missing report does not tell you whether the provider billed the request.
+
+Without a report, transient HTTP and network errors retry with backoff. Explicit quota
 errors such as `insufficient_quota` and `quota_exceeded` end the request
 immediately, even on HTTP 429 or 503. Provider errors include the host,
 status and a short service message when available. Coder filters the

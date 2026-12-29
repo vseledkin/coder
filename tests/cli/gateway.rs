@@ -1722,3 +1722,438 @@ fn retry_identity() {
     }
     super::design::observe("retryIdentity.json", &rows);
 }
+
+const FAILURE_CANARY: &str = "discarded-diagnostic-canary";
+
+// Wait for process exit, never infer a stopped request from a quiet interval.
+fn failure_output(f: &Fixture, mut child: Child, success: bool) -> Vec<Value> {
+    use std::time::{Duration, Instant};
+    use wait_timeout::ChildExt;
+    let until = Instant::now() + Duration::from_secs(6);
+    let tick = Duration::from_millis(25);
+    while child.wait_timeout(tick).unwrap().is_none() {
+        let extra = f.server.try_recv().unwrap();
+        if extra.is_some() || Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            assert!(extra.is_none(), "unexpected provider replay");
+            panic!("provider fixture stalled");
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert_eq!(out.status.success(), success);
+    let stdout = std::str::from_utf8(&out.stdout).unwrap();
+    assert!(!stdout.contains(FAILURE_CANARY));
+    let stderr = std::str::from_utf8(&out.stderr).unwrap();
+    assert!(!stderr.contains(FAILURE_CANARY));
+    stdout
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect()
+}
+
+#[test]
+fn failed_model_listing_does_not_post_usage() {
+    let f = Fixture::new();
+    let child = f
+        .cmd(&["--api-base", &f.base, "--auth", "none", "models"])
+        .spawn()
+        .unwrap();
+    let req = f.request("/models");
+    assert!(req.method() == &tiny_http::Method::Get && header(&req, "authorization").is_none());
+    let failure =
+        json!({"error":{"message":FAILURE_CANARY},"usage":{"input_tokens":10,"cost_usd":0.02}});
+    reply(req, 503, failure);
+    assert!(failure_output(&f, child, false).is_empty());
+    let sessions = f.home.path().join("sessions");
+    if sessions.try_exists().unwrap() {
+        assert!(fs::read_dir(sessions).unwrap().next().is_none());
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FailedReply {
+    Event,
+    FailedStatus,
+    QuoteOnly,
+    QuotaOnly,
+    Reasoning(bool),
+    StreamOptions(bool),
+}
+
+impl FailedReply {
+    fn repairs(self) -> bool {
+        matches!(self, Self::Reasoning(false) | Self::StreamOptions(false))
+    }
+}
+
+// A failed ordinary call can carry a charge, but never an assistant answer.
+fn check_failed_reply(case: FailedReply) {
+    use FailedReply::*;
+
+    let chat = matches!(case, StreamOptions(_));
+    let seeded = matches!(case, Reasoning(_));
+    let repair = case.repairs();
+    let stream = chat || matches!(case, Event);
+    let (provider, path) = if chat {
+        ("openai-chat", "/chat/completions")
+    } else {
+        ("openai-responses", "/responses")
+    };
+    let f = Fixture::new();
+    let cfg = json!({"api_base":f.base,"auth":"none","provider":provider,"model":"unpriced-local",
+        "session_titles":"off","context_policy":"full","mid_turn_steering":false,
+        "keep_reasoning_items":true,"stream":stream,
+        "request_max_retries":1,"stream_max_retries":1,"unbounded_connection_retries":false});
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let launch = |prompt: &str, resume: bool| {
+        let mut cmd = f.cmd(&["--json", "--no-bash", "--max-turns", "1", "-p", prompt]);
+        if resume {
+            cmd.arg("-c");
+        }
+        cmd.spawn().unwrap()
+    };
+    let take = || {
+        let mut req = f.request(path);
+        assert!(
+            req.method() == &tiny_http::Method::Post && header(&req, "authorization").is_none()
+        );
+        let packet = body(&mut req);
+        assert!(packet["model"] == "unpriced-local" && packet["stream"] == stream);
+        (req, packet)
+    };
+    let details = json!({"cached_tokens":8,"cache_write_tokens":2});
+    let usage = if chat {
+        json!({"prompt_tokens":10,"prompt_tokens_details":details,"completion_tokens":7,"cost_usd":0.02})
+    } else {
+        json!({"input_tokens":10,"input_tokens_details":details,"output_tokens":7,"cost_usd":0.02})
+    };
+    if seeded {
+        let child = launch("original", false);
+        let mut prior = text("prior answer");
+        prior["output"].as_array_mut().unwrap().insert(
+            0,
+            json!({"type":"reasoning","encrypted_content":"opaque-fixture"}),
+        );
+        prior["usage"] = usage.clone();
+        reply(take().0, 200, prior);
+        let seed = failure_output(&f, child, true);
+        assert_eq!(seed.iter().filter(|e| e["type"] == "usage").count(), 1);
+    }
+    let child = launch("probe", seeded);
+    let (req, mut sent) = take();
+    let mut report = usage.clone();
+    report["diagnostic"] = json!(FAILURE_CANARY);
+    match case {
+        Event => super::events(
+            req,
+            json!({"type":"response.failed","response":{"usage":report,
+            "error":{"code":"server_overloaded","retry_after_ms":0,"message":FAILURE_CANARY}}}),
+        ),
+        FailedStatus => {
+            // No error key: validate_reply, not the early error decoder.
+            report.as_object_mut().unwrap().remove("cost_usd");
+            let failed = json!({"status":"failed","output":[],"usage":report});
+            reply(req, 200, failed);
+        }
+        QuoteOnly => reply(
+            req,
+            200,
+            json!({"error":{"message":FAILURE_CANARY},"usage":{"cost":0.02}}),
+        ),
+        QuotaOnly => reply(
+            req,
+            429,
+            json!({"error":{"code":"insufficient_quota","debug":FAILURE_CANARY},
+            "usage":{"quota":100,"remaining":0,"reset_seconds":30}}),
+        ),
+        Reasoning(reported) | StreamOptions(reported) => {
+            let message = if chat {
+                let option = sent.as_object_mut().unwrap().remove("stream_options");
+                assert!(option == Some(json!({"include_usage":true})));
+                "unsupported stream_options"
+            } else {
+                let items = sent["input"].as_array_mut().unwrap();
+                let prior = items.iter().find(|v| v["type"] == "reasoning").unwrap();
+                assert!(prior["encrypted_content"] == "opaque-fixture");
+                items.retain(|v| v["type"] != "reasoning");
+                "invalid_encrypted_content"
+            };
+            let mut error = json!({"error":{"message":message,"debug":FAILURE_CANARY}});
+            if reported {
+                error["usage"] = report;
+            }
+            reply(req, 400, error);
+            if !reported {
+                let (retry, repaired) = take();
+                assert!(repaired == sent);
+                let mut answer = if chat {
+                    json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"repaired"}}]})
+                } else {
+                    text("repaired")
+                };
+                answer["usage"] = usage;
+                reply(retry, 200, answer);
+            }
+        }
+    }
+    let mut events = failure_output(&f, child, repair);
+    events.retain(|e| e["type"] != "text");
+    check_failed_ledger(&f, &events, case);
+}
+
+fn check_failed_ledger(f: &Fixture, events: &[Value], case: FailedReply) {
+    use FailedReply::*;
+    let seeded = matches!(case, Reasoning(_));
+    let repair = case.repairs();
+    let dir = super::runtime::session(f);
+    let read = |file: std::path::PathBuf| {
+        let raw = fs::read_to_string(file).unwrap();
+        assert!(!raw.contains(FAILURE_CANARY));
+        raw
+    };
+    let trace = f.home.path().join("trace").join(dir.file_name().unwrap());
+    let _ = read(trace.join("blobs.jsonl"));
+    let requests = read(trace.join("requests.jsonl"));
+    let posts = 1 + usize::from(seeded) + usize::from(repair);
+    assert_eq!(requests.lines().count(), 2 * posts);
+    let meta: Value = serde_json::from_str(&read(dir.join(".state/meta.json"))).unwrap();
+    let history = read(dir.join("transcript.json"));
+    assert_eq!(history.contains("opaque-fixture"), seeded && !repair);
+    assert_eq!(history.contains("repaired"), repair);
+    let journal: Vec<Value> = read(dir.join("log/journal.jsonl"))
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert!(journal.ends_with(events));
+    let kind = |k: &str| events.iter().filter(|e| e["type"] == k).collect::<Vec<_>>();
+    assert_eq!(kind("model_call").len(), 1);
+    assert!(kind("retry").is_empty());
+    let strips = kind("reasoning_recovery").len();
+    assert_eq!(strips, usize::from(seeded && repair));
+    assert_eq!(kind("assistant").len(), usize::from(repair));
+    assert_eq!(kind("result").len(), 1);
+    let result = events.last().unwrap();
+    assert!(result["type"] == "result");
+    if repair {
+        assert!(result["summary"] == "repaired");
+        assert!(result["status"] == if seeded { "replied" } else { "done" });
+        assert!(meta["status"] == if seeded { "idle" } else { "done" });
+    } else {
+        assert!(result["status"] == "error" && meta["status"] == "error");
+        assert!(result["summary"] == meta["finish_summary"]);
+    }
+    // Separate an unknown price, missing counters, and no posting at all.
+    let billed = !matches!(case, QuotaOnly);
+    let complete = !matches!(case, QuoteOnly);
+    let known = !matches!(case, FailedStatus);
+    let calls = u64::from(seeded) + u64::from(billed);
+    let counters = |v: &Value, n: u64| {
+        assert!(v["input_tokens"] == 10 * n && v["cached_tokens"] == 8 * n);
+        assert!(v["cache_write_tokens"] == 2 * n && v["output_tokens"] == 7 * n);
+        assert!(v["usage_complete"] == complete && v["cost_known"] == known);
+    };
+    let charges = kind("usage");
+    assert_eq!(charges.len(), usize::from(billed));
+    if billed {
+        let e = charges[0];
+        counters(e, u64::from(complete));
+        assert!(
+            e["cache_measured"] == complete && e["kind"] == "model_call" && e["purpose"].is_null()
+        );
+        assert!(e["turn"] == calls && e["request"] == posts);
+        if known {
+            assert!(e["cost_usd"] == 0.02 && e["provider_cost_usd"] == 0.02);
+        } else {
+            assert!(
+                e.get("cost_usd") == Some(&Value::Null) && e.get("provider_cost_usd").is_none()
+            );
+        }
+        assert!(e["billing_id"] == meta["last_billing_id"]);
+    } else {
+        assert!(meta["last_billing_id"].is_null());
+        assert!(result["summary"].as_str().unwrap().contains("quota"));
+    }
+    let mut stamps = std::collections::HashSet::new();
+    for e in journal.iter().filter(|e| e["type"] == "usage") {
+        let id = uuid::Uuid::parse_str(e["billing_id"].as_str().unwrap()).unwrap();
+        assert!(!id.is_nil() && stamps.insert(id));
+    }
+    assert_eq!(stamps.len() as u64, calls);
+    assert!(meta["billing_receipt"].is_null());
+    for m in [&meta, &result["usage"]] {
+        counters(m, if complete { calls } else { 0 });
+        assert!(
+            m["turn"] == calls && m["model_calls"] == calls && m["economics"]["calls"] == calls
+        );
+        assert!(m["cost_usd"] == if known { 0.02 * calls as f64 } else { 0.0 });
+        assert!(m["cost_limit_extra_usd"] == 0.0 && m["economics"]["summary_calls"] == 0);
+    }
+}
+
+#[test]
+fn ordinary_failed_reply_bills_only_usage_evidence() {
+    use FailedReply::*;
+    for case in [QuotaOnly, QuoteOnly, FailedStatus, Event] {
+        check_failed_reply(case);
+    }
+}
+
+#[test]
+fn reported_usage_prevents_validation_replay() {
+    for reported in [false, true] {
+        check_failed_reply(FailedReply::Reasoning(reported));
+        check_failed_reply(FailedReply::StreamOptions(reported));
+    }
+}
+
+// Keep a real stream retry available. Only the alternative-only control uses it.
+fn capture_post(f: &Fixture, chat: bool) -> (Child, tiny_http::Request, Value) {
+    let (provider, path) = if chat {
+        ("openai-chat", "/chat/completions")
+    } else {
+        ("openai-responses", "/responses")
+    };
+    let cfg = json!({"provider":provider,"auth":"none","model":"unpriced-local",
+        "session_titles":"off","stream":true,"mid_turn_steering":false,
+        "stream_idle_timeout_ms":750,"stream_max_retries":1,"request_max_retries":0,
+        "unbounded_connection_retries":false});
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let child = f.task(&[
+        "--json",
+        "--no-bash",
+        "--max-turns",
+        "1",
+        "--timeout-s",
+        "5",
+    ]);
+    let mut req = f.request(path);
+    let sent = body(&mut req);
+    assert!(req.method() == &tiny_http::Method::Post && sent["stream"] == true);
+    (child, req, sent)
+}
+
+#[test]
+fn plan_limit_at_body_bound_does_not_require_the_final_chunk() {
+    let error = json!({"error":{"code":"subscription_sharing_usage_limit_exceeded",
+        "message":FAILURE_CANARY}})
+    .to_string();
+    let mut payload = error;
+    payload.extend(std::iter::repeat_n(' ', 64 * 1024 - payload.len()));
+    assert_eq!(payload.len(), 64 * 1024);
+    for end in ["0\r\n\r\n", ""] {
+        let f = Fixture::new();
+        let (child, req, _) = capture_post(&f, false);
+        let mut writer = req.into_writer();
+        write!(
+            writer,
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n\
+            Retry-After: 0\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n\
+            {:x}\r\n{payload}\r\n{end}",
+            payload.len()
+        )
+        .unwrap();
+        writer.flush().unwrap();
+        // Hold the connection open until exit, not for a fixed sleep.
+        let events = failure_output(&f, child, false);
+        drop(writer);
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e["type"].as_str(), Some("retry" | "usage")))
+        );
+        let result = events.last().unwrap();
+        assert!(result["type"] == "result" && result["status"] == "stopped_usage_limit");
+        assert!(result["usage"]["model_calls"] == 0 && result["usage"]["throttle_waits"] == 0);
+    }
+}
+
+#[test]
+fn chat_finish_evidence_survives_junk_but_yields_to_the_trailer() {
+    use std::time::{Duration, Instant};
+    // Event's exact ledger, versus a distinct earlier quote or retry success.
+    let usage = json!({"prompt_tokens":10,"completion_tokens":7,"cost_usd":0.02,
+        "prompt_tokens_details":{"cached_tokens":8,"cache_write_tokens":2}});
+    let other = json!({"prompt_tokens":31,"completion_tokens":3,"cost_usd":0.06});
+    for (index, trailer) in [(0, false), (0, true), (1, false)] {
+        let f = Fixture::new();
+        let (mut child, req, sent) = capture_post(&f, true);
+        let finish = json!({"choices":[{"index":index,"delta":{},"finish_reason":"stop"}],
+            "usage":if trailer {&other} else {&usage}});
+        let mut wire = format!("data: {finish}\n\n");
+        if trailer {
+            let tail = json!({"choices":[],"usage":usage});
+            wire.push_str(&format!("data: {tail}\n\n"));
+        }
+        wire.push_str("data: {\n\n");
+        req.respond(tiny_http::Response::from_string(wire).with_header(
+            tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+        ))
+        .unwrap();
+        if index == 0 {
+            let events = failure_output(&f, child, false);
+            check_failed_ledger(&f, &events, FailedReply::Event);
+            continue;
+        }
+        // A later choice alone is not a primary finish. Require one real replay,
+        // not just a retry announcement or a failure without a receipt.
+        let until = Instant::now() + Duration::from_secs(4);
+        while child.try_wait().unwrap().is_none() && Instant::now() < until {
+            if let Some(mut retry) = f.server.recv_timeout(Duration::from_millis(25)).unwrap() {
+                assert!(retry.url() == "/chat/completions" && body(&mut retry) == sent);
+                reply(
+                    retry,
+                    200,
+                    json!({"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":other}),
+                );
+                break;
+            }
+        }
+        let events = failure_output(&f, child, true);
+        assert_eq!(events.iter().filter(|e| e["type"] == "retry").count(), 1);
+        let mut charges = events.iter().filter(|e| e["type"] == "usage");
+        let paid = charges.next().unwrap();
+        assert!(charges.next().is_none() && paid["request"] == 2 && paid["turn"] == 1);
+        assert!(
+            paid["input_tokens"] == 31 && paid["output_tokens"] == 3 && paid["cost_usd"] == 0.06
+        );
+    }
+}
+
+#[test]
+fn responses_select_one_report_before_transport_or_semantic_failure() {
+    use FailedReply::{Event, QuoteOnly};
+    let usage = json!({"input_tokens":10,"output_tokens":7,"cost_usd":0.02,
+        "input_tokens_details":{"cached_tokens":8,"cache_write_tokens":2}});
+    let other = json!({"input_tokens":31,"output_tokens":3,"cost_usd":0.06});
+    for (outer, inner, expected) in [
+        (&usage, None, Event),
+        (&usage, Some(json!({"quota_remaining":0})), Event),
+        (&other, Some(usage.clone()), Event),
+        // A recognizable nested quote must not borrow the outer counters.
+        (&other, Some(json!({"cost_usd":0.02})), QuoteOnly),
+    ] {
+        for completed in [false, true] {
+            let f = Fixture::new();
+            let (child, req, _) = capture_post(&f, false);
+            let mut packet = if completed {
+                // Structurally complete; only the message decoder rejects this.
+                json!({"type":"response.completed","usage":outer,
+                    "response":{"status":"completed","output":[{"type":"message"}]}})
+            } else {
+                json!({"type":"response.failed","usage":outer,
+                    "response":{"error":{"code":"server_error","message":FAILURE_CANARY}}})
+            };
+            if let Some(u) = &inner {
+                packet["response"]["usage"] = u.clone();
+            }
+            super::events(req, packet);
+            let events = failure_output(&f, child, false);
+            if completed {
+                assert!(events.last().unwrap()["summary"] == "Missing message content");
+            }
+            check_failed_ledger(&f, &events, expected);
+        }
+    }
+}

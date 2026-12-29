@@ -152,6 +152,10 @@ so reopening a session keeps the same protection. If a call cannot be priced,
 the session retains its known subtotal and sets `cost_known` to false.
 A capped run then stops before the next request.
 
+The limit controls whether a request can start. An admitted call can take
+the total over the limit, even if the call [ends in an HTTP error](scripting.md#control-retries-and-backoff)
+instead of returning an answer.
+
 ## ChatGPT plans
 
 For ChatGPT plan sessions, `/usage`, `/status` and exports mark the

@@ -427,6 +427,18 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.FailureReport.first,
+  ``System.FailureReport.barrier,
+  ``System.FailureReport.settle,
+  ``System.FailureReport.measured,
+  ``System.FailureReport.parked,
+  ``System.FailureReport.suffix,
+  ``System.FailureReport.ordered,
+  ``System.FailureReport.Replay.opened,
+  ``System.FailureReport.Replay.contrast]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.ParkedDriver.previous,
   ``System.ParkedDriver.corridor,
   ``System.ParkedDriver.created,
@@ -3726,7 +3738,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``SigilProjection.not_twice, ``SigilProjection.pinned_no_send,
   ``SigilTools.cancelled_suffix, ``SigilTools.no_grant, ``SigilTools.duplicate_blocks, ``SigilTools.incomplete_blocked, ``SigilTools.prefix_once,
   ``SigilRecovery.fixture_cap, ``SigilRecovery.failed_no_retry, ``SigilRecovery.retry_needs_turn, ``SigilRecovery.blocked_never_sends_main,
-  ``SigilLoopback.admit, ``SigilLoopback.close_once, ``SigilLoopback.history_count,
+  ``SigilLoopback.admit, ``SigilLoopback.failure, ``SigilLoopback.close_once, ``SigilLoopback.history_count,
   ``SigilFull.finalize_once, ``SigilFull.legacy_iff, ``SigilFull.text_agrees,
   ``SigilFrames.enter_spec, ``SigilFrames.no_resume, ``SigilFrames.returns,
   ``SigilFrames.bounded, ``SigilFrames.pending_blocks, ``SigilFrames.commit_iff,
@@ -3799,7 +3811,9 @@ private def priceUses : List (Name × List Name) := [
     ``TierCrossing.split_price]),
   (``ProviderCache.forecast, [``ProviderCache.keep_warm, ``ProviderCache.quote_worst_case,
     ``TierCrossing.reversal]),
-  (``Pricing.call, [``Pricing.measured_call]),
+  (``Pricing.call, [``Pricing.measured_call, ``System.FailureReport.Replay.reading]),
+  (``System.FailureReport.Replay.reading, [``System.FailureReport.Replay.opening, ``System.FailureReport.Replay.ending]),
+  (``System.FailureReport.Replay.row, [``goalRetryUsage]),
   (``ProviderCache.charge, [``Pricing.measured_call, ``ProviderCache.measured_meter,
     ``ProviderCache.unmeasured_meter, ``Accounting.rounded_unmeasured, ``SessionEconomics.equal_summary,
     ``TierCrossing.split_price, ``TierCrossing.distinct, ``TierCrossing.comparison]),
@@ -4053,6 +4067,14 @@ run_cmd Lean.Elab.Command.liftCoreM do
     ``System.ActiveReplay.last, ``System.ActiveReplay.context, ``System.ActiveReplay.beginState,
     ``System.ActiveReplay.parts, ``System.ActiveReplay.row, ``goalSummaryActive,
     ``System.ActiveReplay.Witness.witness,
+    ``System.FailureReport.Replay.reading,
+    ``System.FailureReport.Replay.opening,
+    ``System.FailureReport.Replay.ending,
+    ``System.FailureReport.Replay.request,
+    ``System.FailureReport.Replay.opened,
+    ``System.FailureReport.Replay.script,
+    ``System.FailureReport.Replay.contrast,
+    ``System.FailureReport.Replay.row, ``goalRetryUsage,
     ``SigilRecovery.expense, ``SigilRecovery.fixture_cap, ``SigilRecovery.priced, ``sigilRecovery,
     ``UsageRepair.price, ``UsageRepair.missing, ``UsageRepair.observations, ``usageRepair,
     ``Pareto.examplePoint, ``Pareto.observations, ``paretoFront,

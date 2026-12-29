@@ -21,6 +21,12 @@ For `/goal`, check [resume identity](../verification/system.md#identity-at-idle-
 separately from `System.Session.engines_agree`. Test both an identity-only edit
 and a peer edit that forces reload; the latter can hide a stale fast path.
 
+For [reported HTTP errors](../verification/system.md#when-a-failed-request-reports-usage),
+compare the actual POST count and each debit’s request number in
+`goal::goal_retry_usage`. An unwanted retry can produce the right totals
+from the wrong response. Keep error reports out of tool dispatch, summary
+recovery, request repair and successful response bodies.
+
 For [delayed stops](../verification/system.md#which-run-did-enter-target),
 run `agent::tool_cut::retarget::delayed_goal` and `terminal::tests::goal::`.
 Check the peer's objective **before** the fresh command. A stale clear and

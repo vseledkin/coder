@@ -6709,6 +6709,281 @@ fn goal_request_retry() {
     design::observe("goalRequestRetry.json", &rows);
 }
 
+// Unlike foreground_owner, this observer permits a debit on a failed HTTP attempt.
+fn retry_usage_case(graph: bool, reported: bool) -> Vec<u64> {
+    use wait_timeout::ChildExt;
+
+    struct Run(Child);
+    impl Drop for Run {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn status(v: &Value, labels: &[&str]) -> u64 {
+        labels
+            .iter()
+            .position(|&label| *v == label)
+            .expect("unexpected status") as u64
+            + 1
+    }
+    fn tokens(v: &Value) -> [u64; 4] {
+        [
+            "input_tokens",
+            "cached_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+        ]
+        .map(|key| v[key].as_u64().unwrap())
+    }
+
+    let mut first = measured(text("checked part 1"));
+    first["usage"]["cost_usd"] = json!(0.01);
+    let mut last = text("checked part 2");
+    last["usage"] = json!({"input_tokens":10,"output_tokens":7,"cost_usd":0.02,
+        "input_tokens_details":{"cached_tokens":8,"cache_write_tokens":2,
+            "cache_write_tokens_details":{"ttl_30m_tokens":2,"ttl_12h_tokens":0}}});
+    let mut error = json!({"error":{"message":"busy"}});
+    if reported {
+        error["usage"] = last["usage"].clone();
+    }
+    let answers = [first, error, last];
+
+    let f = retry_fixture(0);
+    let limit = "0.02";
+    let mut args = vec!["--no-bash", "--context-policy", "full"];
+    args.extend(["--max-turns", "4", "--max-cost-usd", limit]);
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    }
+    let mut run = Run(plain(&f, &args, "/goal --budget 36 verify each part"));
+    let stdout = run.0.stdout.take().unwrap();
+    let stderr = run.0.stderr.take().unwrap();
+    let out = std::thread::spawn(move || std::io::read_to_string(stdout).unwrap());
+    let err = std::thread::spawn(move || std::io::read_to_string(stderr).unwrap());
+
+    let mut wire = Vec::new();
+    let mut continuation = Vec::new();
+    let mut prefix = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    // Only exit closes the exchange. A quiet socket does not rule out a retry.
+    loop {
+        assert!(std::time::Instant::now() < deadline, "retry stalled");
+        if let Some(exit) = run.0.wait_timeout(Duration::from_millis(20)).unwrap() {
+            assert!(exit.success());
+            break;
+        }
+        let Some(mut req) = f.server.try_recv().unwrap() else {
+            continue;
+        };
+        assert!(wire.len() < 3, "fourth POST");
+        assert!(req.method() == &tiny_http::Method::Post && req.url() == "/responses");
+        assert!(header(&req, "authorization").is_none());
+        let mut raw = Vec::new();
+        req.as_reader().read_to_end(&mut raw).unwrap();
+        let packet: Value = serde_json::from_slice(&raw).unwrap();
+        let meta = metadata(&f);
+        goal_wire_owner(&req, &packet, &meta);
+        assert!(packet["model"] == "local" && packet["stream"] == false);
+        assert!(packet["store"] == false);
+        wire.push(packet);
+        let n = wire.len();
+        let log = pending_goal_log(&f);
+        assert!(log.starts_with(&prefix));
+        let goal = &meta["thread_goal"];
+        assert!(goal["status"] == "active" && goal["token_budget"] == 36);
+        assert!(meta["billing_receipt"].is_null());
+        if n == 1 {
+            goal_opening(&f, &wire[0], "verify each part", Some(36), false);
+            assert!(meta["model_calls"] == 0 && goal["tokens_used"] == 0);
+        } else {
+            goal_order(
+                &log,
+                graph,
+                "session user model_call assistant usage goal_continuation model_call",
+            );
+            assert!(log[4]["billing_id"] == meta["last_billing_id"] && log[4]["request"] == 1);
+            assert!(meta["model_calls"] == 1 && meta["cost_usd"] == 0.01);
+            assert!(goal["tokens_used"] == 27 && log[3]["text"] == "checked part 1");
+        }
+        prefix = log;
+        if n == 2 {
+            assert_eq!(goal_wire_reminders(&wire, 36), [2, 9]);
+            continuation = raw;
+            req.respond(
+                Response::from_string(answers[1].to_string())
+                    .with_status_code(503)
+                    .with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
+                    .with_header(Header::from_bytes("Retry-After", "0").unwrap()),
+            )
+            .unwrap();
+        } else {
+            if n == 3 {
+                assert!(raw == continuation, "retry changed continuation bytes");
+            }
+            reply(req, 200, answers[n - 1].clone());
+        }
+    }
+    assert!(f.server.try_recv().unwrap().is_none());
+    let posts = wire.len();
+    assert!(matches!(posts, 2 | 3));
+    let out = out.join().unwrap();
+    let err = err.join().unwrap();
+    let retries = err.matches("request retry 1/1 in 0.0s").count();
+    let failures = err.matches("/goal failed,").count();
+    assert_eq!(retries, posts - 2);
+    assert_eq!(err.matches(" retry ").count(), retries);
+
+    let meta = metadata(&f);
+    let log = pending_goal_log(&f);
+    assert!(log.starts_with(&prefix));
+    let result = log.last().unwrap();
+    let http_error = result["summary"].as_str().unwrap().contains("HTTP 503");
+    let tail = &log[prefix.len()..];
+    if posts == 2 {
+        goal_order(tail, graph, "usage sigil_graph result");
+        assert!(reported && http_error && failures == 1);
+        assert!(result["status"] == "error" && meta["status"] == "error");
+        assert!(result["summary"] == meta["finish_summary"]);
+    } else {
+        goal_order(tail, graph, "assistant usage sigil_graph result");
+        assert!(!http_error && failures == 0 && tail[0]["text"] == "checked part 2");
+        assert!(result["status"] == "done" && meta["status"] == "idle");
+        assert!(meta["finish_summary"].is_null());
+    }
+    goal_ledger(&f, &log, &meta);
+    if graph {
+        let exit = &log[log.len() - 2];
+        let revision: String = Sha256::digest(fs::read(GRAPH).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let expected = if http_error {
+            "LoopbackFailure"
+        } else {
+            "success"
+        };
+        assert!(exit["revision"] == revision && exit["exit"] == expected);
+    }
+    assert!(meta["throttle_waits"] == retries && meta["throttle_wait_s"] == 0.0);
+    assert!(result["usage"]["cost_limit_extra_usd"] == meta["cost_limit_extra_usd"]);
+
+    let trace = foreground_trace(&f, log[0]["id"].as_str().unwrap());
+    assert_eq!(trace.len(), posts * 2);
+    for (i, [request, response]) in trace.as_chunks::<2>().0.iter().enumerate() {
+        assert!(request["kind"] == "request" && request["n"] == i + 1);
+        assert!(request["turn"] == (i + 1).min(2));
+        assert!(response["kind"] == "response" && response["n"] == request["n"]);
+        assert!(response["ok"] == (i != 1));
+        if i == 1 {
+            assert!(response["status"] == 503);
+        } else {
+            assert!(response["usage"] == answers[i]["usage"]);
+        }
+    }
+
+    // Join the first and last physical requests to exactly two distinct debits.
+    let usages: Vec<_> = log.iter().filter(|e| e["type"] == "usage").collect();
+    assert_eq!(usages.len(), 2);
+    let mut row: Vec<u64> = vec![
+        log.iter().any(|e| e["type"] == "sigil_graph").into(),
+        answers[1].get("usage").is_some().into(),
+        posts as u64,
+        retries as u64,
+        usages.len() as u64,
+    ];
+    let provider = uuid::Uuid::parse_str(meta["session_id"].as_str().unwrap()).unwrap();
+    let mut stamps = Vec::new();
+    for (e, n) in usages.into_iter().zip([1, posts]) {
+        let id = uuid::Uuid::parse_str(e["billing_id"].as_str().unwrap()).unwrap();
+        assert!(!id.is_nil() && id != provider && !stamps.contains(&id));
+        stamps.push(id);
+        let turn = e["turn"].as_u64().unwrap();
+        let request = e["request"].as_u64().unwrap();
+        assert!(e["kind"] == "model_call" && e["purpose"].is_null());
+        assert!(e["model"] == "local" && e["request_model"] == "local");
+        assert!(request == n as u64 && trace[2 * (n - 1)]["turn"] == turn);
+        let counts = tokens(e);
+        let expected = if n == 1 {
+            [100, 80, 5, 7]
+        } else {
+            [10, 8, 2, 7]
+        };
+        assert_eq!(counts, expected);
+        let flags = ["cache_measured", "usage_complete", "cost_known"]
+            .map(|k| u64::from(e[k].as_bool().unwrap()));
+        assert_eq!(flags, [1; 3]);
+        let charged = active_micros(&e["cost_usd"]);
+        let quote = active_micros(&e["provider_cost_usd"]);
+        assert_eq!(quote, active_micros(&answers[n - 1]["usage"]["cost_usd"]));
+        assert_eq!(charged, quote);
+        row.extend([request, turn, stamps.len() as u64]);
+        row.extend(counts);
+        row.extend(flags);
+        row.extend([charged, quote]);
+    }
+
+    let goal = &meta["thread_goal"];
+    let goal_status = status(
+        &goal["status"],
+        &["paused", "usage_limited", "budget_limited"],
+    );
+    let labels = [
+        "idle",
+        "done",
+        "error",
+        "stopped_max_cost",
+        "stopped_usage_limit",
+    ];
+    let units = goal["tokens_used"].as_u64().unwrap();
+    let budget = goal["token_budget"].as_u64().unwrap();
+    let cost = active_micros(&meta["cost_usd"]);
+    let extra = active_micros(&meta["cost_limit_extra_usd"]);
+    let cap = active_micros(&serde_json::from_str(limit).unwrap());
+    let known = meta["cost_known"].as_bool().unwrap();
+    let complete = meta["usage_complete"].as_bool().unwrap();
+    assert!(known && complete && cost == 30_000 && extra == 0 && meta["model_calls"] == 2);
+    assert_eq!(tokens(&meta), [110, 88, 7, 14]);
+    assert!(goal_status == 3 && goal["estimated"] == false && units == 36 && budget == 36);
+    assert!(out.contains("Goal · budget limited") && out.contains("Tokens used: 36 / 36"));
+    row.extend([
+        cost,
+        units,
+        meta["model_calls"].as_u64().unwrap(),
+        goal["estimated"].as_bool().unwrap().into(),
+        goal_status,
+        (!known).into(),
+        (!complete).into(),
+        status(&meta["status"], &labels),
+        status(&result["status"], &labels),
+        failures as u64,
+        http_error.into(),
+        (units >= budget).into(),
+        (known && cost + extra >= cap).into(),
+        extra,
+        budget,
+        cap,
+    ]);
+    assert_eq!(row.len(), 45);
+    row
+}
+
+#[test]
+fn goal_retry_usage() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for reported in [false, true] {
+            rows.push(retry_usage_case(graph, reported));
+        }
+    }
+    design::observe("goalRetryUsage.json", &rows);
+    // (usage on the 503, physical POSTs): only an unreported error may retry.
+    assert!(
+        rows.iter().all(|r| matches!((r[1], r[2]), (0, 3) | (1, 2))),
+        "wrong retry decision (usage on 503, POSTs)"
+    );
+}
+
 // 0/1: Escape during announced backoff, without/with Enter. 2: Escape on
 // the physical retry. 3/4/5: retry succeeds with nothing, draft, Enter.
 fn retry_screen_case(graph: bool, case: u64) -> Vec<u64> {

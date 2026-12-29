@@ -562,6 +562,14 @@ impl<'a> Local<'a> {
                 }
                 let reply = match result {
                     Ok(reply) => reply,
+                    Err(e) if e.is::<crate::transport::Reported>() => {
+                        self.phase = Phase::Closed;
+                        if native {
+                            self.drain_continuations()?;
+                        }
+                        let s = self.binding.session().context("Session not open")?;
+                        return super::failed_request(s, route, self.control, e);
+                    }
                     Err(e) if e.is::<crate::transport::InvalidReasoning>() => {
                         self.rejection = Some(e);
                         self.phase = Phase::Reasoning;

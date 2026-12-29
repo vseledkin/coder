@@ -24,7 +24,7 @@ adapter	src/transport.rs::Transport < \'a >::request	Request credential source a
 linked	src/transport.rs::Transport < \'a >::chat_request	Chat selection and sticky omission	-	-
 linked	src/transport.rs::Transport < \'a >::request_pinned	Request selection across retry closures	-	-
 adapter	src/agent.rs::anthropic	Transport	Anthropic	issue messages request
-adapter	src/transport.rs::Transport < \'a >::exchange	HTTP request and summary submission state	Physical provider HTTP attempt	Mark summary uncertain before send, distinguish builder or connect failure, classified rejection and reported usage, handle eligible unauthorized refresh signal or provider error and decode successful body
+adapter	src/transport.rs::Transport < \'a >::exchange	HTTP request and summary submission state	Physical provider HTTP attempt	Mark summary uncertain before send, distinguish builder or connect failure, classified rejection and reported usage, check for reported model usage before eligible unauthorized refresh or provider error and decode successful body
 adapter	src/transport/live.rs::exchange	WebSocket stream and steer reservations	Responses WebSocket	Prepare authenticated headers when supplied, connect through proxy selector, distinguish fallback and upgrade errors, send create and eligible steers, process ordered acknowledgements and continuation batches until completion or interruption
 adapter	src/transport/proxy.rs::connect	Direct TCP or proxy tunnel	WebSocket connection	Honor bypass and proxy environment; connect directly or issue CONNECT over plain or TLS proxy, check bounded headers and distinguish retryable status from successful tunnel; not service upgrade
 adapter	src/sdk/bridge.rs::invoke	Bridge	Copilot SDK	invoke subprocess adapter
@@ -1564,7 +1564,7 @@ adapter	src/transport.rs::Submission::evidence	Summary submission	Usage observat
 adapter	src/transport.rs::Submission::failure	Summary submission	Attempt failure	Mark enumerated rejection statuses Rejected then allow usage evidence to supersede, not inferring rejection from timeouts
 adapter	src/transport.rs::Submission::retryable	Summary replay gate	Retry eligibility	Allow only Unsent or Rejected states, excluding Uncertain and Reported
 adapter	src/transport.rs::Transport < \'a >::configure_request	Transport request settings	Apply configuration	Set streaming, caching, parallelism, deployment, reasoning, positive output cap, extras and tier from config
-adapter	src/transport.rs::Transport < \'a >::configure_session	Session transport	Session binding	Validate Copilot options where applicable, apply config and clients, parse required provider UUID then inherit trace
+adapter	src/transport.rs::Transport < \'a >::configure_session	Session transport	Session binding	Validate Copilot options where applicable, apply config and clients, parse required provider UUID then inherit trace and enable session billing for eligible HTTP failures
 adapter	src/transport.rs::Transport < \'a >::configure_steering	Transport steering flag	Live configuration	Set flag from route and WebSocket policy, not connection status
 adapter	src/transport.rs::Transport < \'a >::model_page	Discovery attempt	Fetch one page	Select credential then attempt supplied path with shared absolute deadline and no request body
 adapter	src/transport.rs::Transport < \'a >::new	Transport instance	Client construction	Create current-thread runtime and proxy-aware no-redirect client with connect timeout, initialize request defaults and random session ID
@@ -1573,9 +1573,9 @@ adapter	src/transport.rs::check_credentials	Route credential check	Explicit vali
 adapter	src/transport.rs::check_reasoning	Reasoning classifier	Error inspection	Reject encrypted-content errors and specified thinking signature failures as InvalidReasoning
 adapter	src/transport.rs::credential_description	Credential display	Picker and detail	Resolve SDK readiness or selected method and key source, optionally append nondefault host and port, not key material
 adapter	src/transport.rs::credential_label	Credential display	Detailed label	Return second component of credential description
-adapter	src/transport.rs::decode	Response decoder	HTTP body consumption	Read chunks under idle limits, recognize SSE or JSON, capture selected usage evidence, classify embedded failures and finish decoder or report interruption
+adapter	src/transport.rs::decode	Response decoder	HTTP body consumption	Read chunks under idle limits, recognize SSE or JSON, capture terminal usage for the current summary or session model POST, classify embedded failures and finish decoder or report interruption
 adapter	src/transport.rs::discovery::network	Discovery diagnostic	Network failure	Map timeout, decode and other errors to fixed picker messages rather than raw exceptions
-adapter	src/transport.rs::failure_status	Failure metadata	Status projection	Extract optional Retry status or InvalidInput or InvalidImage HTTP code
+adapter	src/transport.rs::failure_status	Failure metadata	Status projection	Extract optional Retry or Reported status or InvalidInput or InvalidImage HTTP code
 adapter	src/transport.rs::google_unavailable	Vertex refresh error	Google auth failure	Construct network retry error for unreachable Google sign-in refresh
 adapter	src/transport.rs::invalid_image	Image classifier	Error inspection	Recognize image-specific invalidity, decoding, format and size text patterns
 adapter	src/transport.rs::key_in_use	Active key indicator	Key source lookup	Expose configured variable name only on non-Copilot successful key selection
@@ -1592,7 +1592,7 @@ adapter	src/transport/failure.rs::Detail::parse	Failure detail	Envelope parsing	
 adapter	src/transport/failure.rs::Detail::rejects_history	History rejection	Edit rollback signal	Require indexed input or messages path plus schema diagnostic in retained message
 adapter	src/transport/failure.rs::Detail::terminal	Failure disposition	Retry guard	Treat permanent, quota, key and model conditions as terminal
 adapter	src/transport/failure.rs::Detail::visit	Failure accumulator	Nested parsing	Visit through depth four including first array element and embedded errors, classify codes and collect delay and message
-adapter	src/transport/failure.rs::body	Error body buffer	HTTP failure read	Read up to 64 KiB stopping also on chunk error, return lossy UTF-8 prefix
+adapter	src/transport/failure.rs::body	Error body buffer	HTTP failure read	Bound diagnostics to 64 KiB, track valid UTF-8 and complete read separately from lossy prefix
 adapter	src/transport/failure.rs::clean	Diagnostic text	Redaction	Replace supplied token and matched private patterns, normalize control and whitespace and truncate to 320 characters, not universal secrecy
 adapter	src/transport/failure.rs::reply	Embedded error	Stream failure	Handle quota, reasoning, image, capacity and validation failures, combine delay hints and issue status-200 retry only if eligible
 adapter	src/transport/faults.rs::classify	Provider code table	Fault recognition	Classify exact codes into quota, model, rate, capacity, plan, key, permanent or other
@@ -1964,3 +1964,10 @@ foreground	src/goal.rs::Goal::can_continue	Goal cancellation gate	Goal continuat
 foreground	src/goal.rs::Goal::completion	Completion evidence	Goal edit	Expose a badge token only for completed goals
 foreground	src/goal.rs::Run::gate	Run mutex	Stop, retirement and continuation	Serialize local veto sampling and flag writes with run retirement
 adapter	src/terminal/view.rs::Screen::layout_frame	Screen and goal badge	Composer draw or off-screen hit test	Compose the visible panels and record run and completion evidence only on real composer draws
+foreground	src/agent.rs::failed_request	Session meter and goal	Failed model POST	Consume reported usage before cancellation or typed plan limit, no repair
+adapter	src/transport.rs::<Reported as std :: fmt :: Debug>::fmt	Reported error	Debug diagnostics	Delegate to status-only display
+adapter	src/transport.rs::<Reported as std :: fmt :: Display>::fmt	Reported error	Model failure diagnostics	Render HTTP status without echoing usage
+adapter	src/transport.rs::Capture::failure	HTTP response evidence	Session failure	Consume one report, preserve only plan-limit flag and status for diagnostics or pass through error without evidence
+adapter	src/transport.rs::Capture::note	HTTP response evidence	Session failure fallback	Select recognized counts or quote, preferring nested Responses usage and letting Chat trailers supersede a primary finish
+adapter	src/transport.rs::model_path	Inference route	Session capture and validation	Recognize Responses, Chat and Messages paths including raw prediction variants
+adapter	src/stream.rs::Decoder::message_envelope	Message decoder	Terminal event	Borrow accumulated message for usage at message_stop before tool validation

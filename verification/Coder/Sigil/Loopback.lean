@@ -53,14 +53,26 @@ namespace Coder.SigilLoopback
   let t := Agent.run limit false rs
   [SigilReplay.status t.status, t.calls, t.calls] ++ history 1 (rs.take t.calls)
 
--- A rejected envelope delivers no ProviderReply. Refusal, malformed content,
--- unexpected tools and an early graph exit all retain one receipt.
-@[coder_level 2] def stopped (code : Nat) (completed : Bool) :=
-  let ledger := if completed then (receive {}).getD {} else {}
+-- A failed visit need not return a ProviderReply. A terminal usage report
+-- is still a receipt. A genuinely unreported interruption is not.
+@[coder_level 2] def stopped (code : Nat) (reported : Bool) :=
+  let ledger := if reported then (receive {}).getD {} else {}
   [code, 1, (settle ledger).settled, 1, 1]
+
+-- A failed visit cannot justify either writing off a known charge or
+-- fabricating a debit. Settlement composes with any idle valid prefix.
+@[coder_level 1] theorem failure (l : Ledger) (ok : valid l) (idle : l.pending = false)
+    (reported : Bool) :
+    let hold := if reported then (receive l).getD l else l
+    let done := settle hold
+    valid done ∧ done.received = l.received + reported.toNat ∧
+    done.settled = l.settled + reported.toNat ∧ done.pending = false ∧ settle done = done := by
+  simp [valid,idle] at ok
+  cases reported <;> simp [receive,settle,valid,idle,ok]
 
 end Coder.SigilLoopback
 
 @[coder_level 2] def Coder.sigilLoopback := (SigilFull.scenarios.map fun (limit,rs) => SigilLoopback.row limit rs) ++
   [[0,1,2,3,4], SigilLoopback.stopped 3 true, SigilLoopback.stopped 4 true,
-    SigilLoopback.stopped 4 true, SigilLoopback.stopped 5 false, SigilLoopback.stopped 4 true]
+    SigilLoopback.stopped 4 true, SigilLoopback.stopped 5 false,
+    SigilLoopback.stopped 5 true, SigilLoopback.stopped 4 true]

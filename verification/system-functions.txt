@@ -34,7 +34,7 @@ crates/sigil-runtime/src/tests.rs adapter_notifications_bracket_dispatch_and_can
 crates/sigil-runtime/src/text.rs compact execute execute_observed has_goal perform tool_grant turn_script with_goal
 src/acp.rs dispatch open prompt reader receive reply run saved_session send serve sink
 src/acp/content.rs finish_tool interrupt_tool label parse progress replay retry start text tool tool_output update without_status
-src/agent.rs anthropic anthropic_body call chat_body chat_turn check_cost context_full continue_goal decode decode decode_anthropic decode_chat decode_copilot decode_response deliver_queue discover_models fmt fmt models omit_reasoning perform prebusy_continue prepare_context preview record_cutoff refusal_metadata reply_text reported request reserve responses_body run send sent settle stop_status usage visible_models
+src/agent.rs anthropic anthropic_body call chat_body chat_turn check_cost context_full continue_goal decode decode decode_anthropic decode_chat decode_copilot decode_response deliver_queue discover_models failed_request fmt fmt models omit_reasoning perform prebusy_continue prepare_context preview record_cutoff refusal_metadata reply_text reported request reserve responses_body run send sent settle stop_status usage visible_models
 src/agent/admission.rs decide
 src/agent/conformance.rs chat_effort_and_replay_follow_the_service_and_tagged_model chat_reselects_key_but_keeps_stream_options_omitted fixtures reference_parity_offline_model_catalog reference_parity_pricing_and_rounding reference_parity_provider_replies reference_parity_provider_requests
 src/agent/context.rs append checkpoint closed end_task extract finish fits host lengths load message new notes project recall split start_task user
@@ -151,7 +151,7 @@ src/snapshots/guard.rs case_aliases check directory exclude ignores_case large_p
 src/snapshots/restore.rs add apply change check check_overlap commit merge paths prepare rewind temporary tree undo
 src/stats.rs add claude coder codex counters delta events imported lines logs n read report
 src/stats/duplicates.rs repeated replace
-src/stream.rs append end_summary finish finish_summaries merge_details publish_summaries push refused summary_delta
+src/stream.rs append end_summary finish finish_summaries merge_details message_envelope publish_summaries push refused summary_delta
 src/terminal.rs active agent_session antigravity_status apply_updates attachments check_output clean compacting context_edit continuation correct delivered delta drop drop drop editor enabled end finish_thought finish_thought followup from help hung_up input lines local_text login manual_settings notice output picker preferences prompt receipt record_write replay restore retry retry_wait run run_live scope send start status stopping suggestion terminal_controls thought thought_ready thought_title tool tool_end tool_progress transcript_edit tty_text update withdraw
 src/terminal/activity.rs activity_tick edit_bar refresh_activity reserves_preview retry_countdown update_preview
 src/terminal/copy.rs blocks clipboard copied copy finish_copy native_copy
@@ -196,7 +196,7 @@ src/trace.rs folder hash read rebuild run_folder show
 src/trace/delta.rs common valid
 src/trace/shared.rs account append apply detach_cache_points difference edit finish items lines load log open put read_blob rebuild record records refusal request summary writer
 src/trace/wire.rs begin_array_value begin_object_key begin_object_value bytes encode legacy_bytes reference_bytes_keep_object_order_escapes_and_exponents write_f64 write_string_fragment
-src/transport.rs attempt chat_request check_credentials check_reasoning configure_request configure_session configure_steering copilot_request credential_description credential_label decode discovery evidence exchange failure failure_status fmt fmt fmt fmt fmt fmt google_unavailable heartbeat_deadlines_follow_reply_progress invalid_image key_in_use model_page model_scope network new notice_fallback overflow packet preflight provider_failure remaining request request_pinned retryable select throttled uses_plan validate_reply with_retries
+src/transport.rs attempt chat_request check_credentials check_reasoning configure_request configure_session configure_steering copilot_request credential_description credential_label decode discovery evidence exchange failure failure failure_status fmt fmt fmt fmt fmt fmt fmt fmt google_unavailable heartbeat_deadlines_follow_reply_progress invalid_image key_in_use model_page model_path model_scope network new note notice_fallback overflow packet preflight provider_failure remaining request request_pinned retryable select throttled uses_plan validate_reply with_retries
 src/transport/failure.rs body clean describe parse rejects_history reply terminal visit
 src/transport/faults.rs classify retryable
 src/transport/live.rs acknowledge begin_continuation drop enabled exchange finish pending request

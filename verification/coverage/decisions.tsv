@@ -2046,12 +2046,13 @@ Coder.SigilLoopback.Ledger	L1	type	confirmed	Tracks received and settled respons
 Coder.SigilLoopback.added	L0	definition	lifecycle	Assigns a transcript-length increment to one reply constructor.
 Coder.SigilLoopback.admit	L1	theorem	lifecycle	A successful receive preserves the ledger predicate and blocks another receive; no wire model is present.
 Coder.SigilLoopback.close_once	L1	theorem	lifecycle	Idempotence and completeness of settlement on a valid ledger, not a comparison of hosts.
+Coder.SigilLoopback.failure	L1	theorem	lifecycle	From any valid idle ledger a reported failure adds one settled receipt and an unreported failure adds none; both close idempotently.
 Coder.SigilLoopback.history	L0	definition	lifecycle	Computes a list of running lengths from the initial length and increments only.
 Coder.SigilLoopback.history_count	L0	theorem	lifecycle	The length of this list is one plus the reply count, regardless of any actual transmission.
 Coder.SigilLoopback.receive	L1	definition	lifecycle	One ledger accepts at most one outstanding receipt, independent of the transport.
 Coder.SigilLoopback.row	L2	definition	confirmed	Computes transcript length observations from the actual agent reply prefix; request and receipt counts repeat one call field.
 Coder.SigilLoopback.settle	L1	definition	lifecycle	Discharges the local pending bit and increments its settlement count.
-Coder.SigilLoopback.stopped	L2	definition	confirmed	Applies optional envelope receipt and settlement to an empty ledger under a supplied completion bit and exit code.
+Coder.SigilLoopback.stopped	L2	definition	confirmed	Applies optional envelope receipt and settlement to an empty ledger under a supplied report bit and exit code.
 Coder.SigilLoopback.valid	L1	invariant	lifecycle	The local ledger conserves receipts as settlements plus the pending bit; admit preserves the equality and close_once uses it.
 Coder.SigilManual.allowed	L3	definition	confirmed	Combines caller admission and trigger choice with compaction preflight against a pending billing hash.
 Coder.SigilManual.only_caller	L3	theorem	confirmed	Uses automatic billing suppression and compaction eligibility to isolate the admitted manual retry.
@@ -4560,6 +4561,29 @@ Coder.System.Exchanges.update	L2	definition	mixed	Extracts the decision of the e
 Coder.System.Execution	L2	relation	second	One machine's finite-step history with an observation function. It is the trace relation used by refinement, not a simulation between machines itself.
 Coder.System.Execution.append	L1	theorem	integration	Composes executions on the same observation function and intermediate state without erasing steps.
 Coder.System.Execution.reachable	L1	theorem	mixed	Induction on one machine execution extends reachability without a second machine or observation law.
+Coder.System.FailureReport.Envelope	L1	type	integration	Advised 503 offers distinguish a disclosed report from an unreported failure.
+Coder.System.FailureReport.Replay.cfg	L0	definition	integration	Synthetic foreground goal with simultaneous token and spending ceilings.
+Coder.System.FailureReport.Replay.contrast	L4	theorem	integration	Equal totals do not imply equal send counts or answer authority.
+Coder.System.FailureReport.Replay.ending	L0	definition	integration	Same second receipt on error or retry success.
+Coder.System.FailureReport.Replay.event	L1	definition	integration	Numeric observation of a posted ordinary receipt and its originating request.
+Coder.System.FailureReport.Replay.opened	L3	theorem	integration	Exhibit the reachable waiting state for both engines.
+Coder.System.FailureReport.Replay.opening	L0	definition	integration	First ordinary measured receipt including short writes.
+Coder.System.FailureReport.Replay.reading	L0	definition	integration	Price a normalized provider quote using the shared cache-aware call constructor.
+Coder.System.FailureReport.Replay.request	L2	definition	integration	Reach the paid continuation through the engine-specific session admission check.
+Coder.System.FailureReport.Replay.row	L4	definition	integration	Join real attempt counts to charge order, exit routing and both limits.
+Coder.System.FailureReport.Replay.script	L0	definition	integration	Offer a retry success after either kind of advised 503.
+Coder.System.FailureReport.Terminal	L1	type	integration	Controller outcome and the accounting evidence it owns.
+Coder.System.FailureReport.barrier	L2	theorem	integration	Only an unreported busy response can advance to a retry.
+Coder.System.FailureReport.exit	L1	definition	integration	Park an active goal without forgetting the posted receipt.
+Coder.System.FailureReport.first	L2	theorem	integration	Recover the exact bare prefix and origin of the selected terminal evidence.
+Coder.System.FailureReport.measured	L3	theorem	integration	Exhibit authorized launches and one posting in the Responses port for selected measured evidence.
+Coder.System.FailureReport.notice	L1	predicate	integration	Accepted nonfinancial notifications in a parked foreground session.
+Coder.System.FailureReport.ordered	L3	theorem	integration	Bind every measured error consumption to the physical launch ordinal and exclude any later replay.
+Coder.System.FailureReport.parked	L3	theorem	integration	Frame all goal and charge fields under arbitrary notifications and rule out sends and posts.
+Coder.System.FailureReport.report	L1	definition	integration	Ignore attempted goal updates in unusable error content.
+Coder.System.FailureReport.select	L2	definition	integration	Consume admissible waits only up to the first report or usable answer.
+Coder.System.FailureReport.settle	L3	theorem	integration	Preserve balanced goal and spending accounting on error and refuse both engines another ticket.
+Coder.System.FailureReport.suffix	L3	theorem	integration	Preserve both ledgers, incomplete evidence and denied admission after arbitrary error-exit suffixes.
 Coder.System.FailureSites.Mark	L0	type	mixed	Encodes one site, outcome and optional action number.
 Coder.System.FailureSites.Probe	L0	type	mixed	Enumerates scenario identifiers without performing the probes.
 Coder.System.FailureSites.View	L1	type	mixed	Local freshness token distinguishes turn identity from preparation serial.
@@ -9997,6 +10021,7 @@ Coder.goalRecovery	L3	definition	confirmed	Exports the same recovery computation
 Coder.goalRequestRetry	L4	definition	integration	Enumerate four independent controller and retry schedules in observation order.
 Coder.goalResumeModel	L4	definition	confirmed	Compares native and graph saved-goal restarts at three budget and spending boundaries.
 Coder.goalRetryScreen	L4	definition	integration	Exports the twelve screen histories in producer order.
+Coder.goalRetryUsage	L4	definition	integration	Enumerate both report choices in native and reviewed Sigil order.
 Coder.goalRule	L1	definition	uniform	Computes available goal title and objective space for supplied widths and status sizes.
 Coder.goalRuns	L4	definition	lifecycle	The named native versus reviewed Full fixture observes progress, gated continuation and final goal usage or stopping status across five schedules.
 Coder.goalSpending	L3	definition	confirmed	Compares the two continuation gates and capped resubmission on supplied settled quotes.

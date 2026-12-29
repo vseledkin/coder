@@ -22,6 +22,86 @@ use serde_json::Value;
 use serde_json::json;
 use std::{cell::RefCell, time::Duration};
 
+/// A failed session POST owns its report. Never expose the original error
+/// (even through an anyhow context) or format untrusted usage in diagnostics.
+pub(crate) struct Reported {
+    pub(crate) usage: Value,
+    pub(crate) plan_limit: bool,
+    status: u16,
+}
+
+impl std::fmt::Display for Reported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Model request failed with reported usage (HTTP {})",
+            self.status
+        )
+    }
+}
+
+impl std::fmt::Debug for Reported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for Reported {}
+
+/// One actual POST only. A validated success discards this fallback.
+#[derive(Default)]
+struct Capture {
+    chat: bool,
+    enabled: bool,
+    status: u16,
+    usage: Option<Value>,
+}
+
+impl Capture {
+    fn note(&mut self, envelope: &Value) {
+        let trailer = self.chat && envelope["choices"].as_array().is_some_and(Vec::is_empty);
+        if !self.enabled || (self.usage.is_some() && !trailer) {
+            return;
+        }
+        // Do not mistake quota/configuration usage or echoed input for a bill.
+        // Leave validation of partial counts and cache splits to the meter.
+        // The Responses object owns the bill; use an outer gateway
+        // report only if the inner object has no recognized usage.
+        if let Some(usage) = [&envelope["response"]["usage"], &envelope["usage"]]
+            .into_iter()
+            .find(|u| {
+                [
+                    "input_tokens",
+                    "prompt_tokens",
+                    "output_tokens",
+                    "completion_tokens",
+                    "total_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                    "prompt_cache_hit_tokens",
+                ]
+                .iter()
+                .any(|k| u[*k].is_u64())
+                    || crate::usage::Meter::reported_cost(u).is_some()
+            })
+        {
+            self.usage = Some(usage.clone());
+        }
+    }
+
+    fn failure(self, error: anyhow::Error) -> anyhow::Error {
+        match self.usage {
+            Some(usage) => Reported {
+                usage,
+                plan_limit: error.is::<PlanLimit>(),
+                status: self.status,
+            }
+            .into(),
+            None => error,
+        }
+    }
+}
+
 /// Evidence for a summary, independent of whether its content is usable.
 #[derive(Default)]
 pub(crate) enum Submission {
@@ -416,6 +496,7 @@ pub struct Transport<'a> {
     /// Background requests share cancellation support, without turn retries or UI events.
     pub(crate) preview: Option<&'a Control>,
     pub summary_cap: Option<u64>,
+    session_bound: bool,
     pub(crate) submission: RefCell<Submission>,
     pub output_cap: Option<u64>,
     pub service_tier: Option<String>,
@@ -460,6 +541,7 @@ impl<'a> Transport<'a> {
             control,
             preview: None,
             summary_cap: None,
+            session_bound: false,
             submission: Default::default(),
             output_cap: None,
             service_tier: None,
@@ -491,6 +573,7 @@ impl<'a> Transport<'a> {
             field(&s.extra, "session_id").context("Missing provider session ID")?,
         )?;
         self.trace = s.trace().cloned();
+        self.session_bound = true;
         Ok(())
     }
 
@@ -643,6 +726,10 @@ impl<'a> Transport<'a> {
                 Ok(value) => return Ok(value),
                 Err(e) => e,
             };
+            // Check cancellation after the session has consumed this receipt.
+            if err.is::<Reported>() {
+                return Err(err);
+            }
             control.check()?;
             // Never turn a lost, potentially billed summary into a single
             // apparently successful charge by replaying it behind the meter.
@@ -809,20 +896,44 @@ impl<'a> Transport<'a> {
                 control.ws_off.set(true);
                 notice_fallback(control);
             }
+            // Keep final evidence outside the cancellable future, not on the
+            // reusable transport. No capture on discovery or socket upgrades.
+            let mut capture = Capture {
+                chat: path == "/chat/completions",
+                enabled: self.session_bound
+                    && self.summary_cap.is_none()
+                    && self.preview.is_none()
+                    && body.is_some()
+                    && model_path(path),
+                ..Default::default()
+            };
             let result = if body.is_none() {
-                self.runtime.block_on(discovery(req, refresh))?
+                self.runtime.block_on(discovery(req, refresh))
             } else {
                 self.runtime.block_on(Control::cancellable(
                     self.control.or(self.preview),
-                    self.exchange(req, token.as_deref(), refresh),
-                ))?
+                    self.exchange(req, token.as_deref(), refresh, &mut capture),
+                ))
+            };
+            let result = match result {
+                Err(error) => return Err(capture.failure(error)),
+                Ok(result) => result,
             };
             if let Some(mut value) = result {
                 if let Err(error) = validate_reply(path, &mut value) {
                     if self.summary_cap.is_some() {
                         self.submission.borrow_mut().evidence(&value);
                     }
-                    return Err(error);
+                    capture.note(&value);
+                    // A gateway may flag a failed JSON response by status
+                    // and code alone. Keep the typed stop beside its charge.
+                    if capture.usage.is_some()
+                        && value["status"] == "failed"
+                        && let Err(limit) = failure::Detail::parse(&value)
+                    {
+                        return Err(capture.failure(limit.into()));
+                    }
+                    return Err(capture.failure(error));
                 }
                 return Ok(value);
             }
@@ -835,6 +946,7 @@ impl<'a> Transport<'a> {
         req: reqwest::RequestBuilder,
         token: Option<&str>,
         refresh: bool,
+        capture: &mut Capture,
     ) -> Result<Option<Value>> {
         let idle = self.control.map_or(Duration::from_secs(300), |c| c.idle);
         let submission = self.summary_cap.map(|_| &self.submission);
@@ -854,6 +966,7 @@ impl<'a> Transport<'a> {
                 Retry::network(error)
             })?;
         let status = response.status();
+        capture.status = status.as_u16();
         if !status.is_success()
             && let Some(state) = submission
         {
@@ -862,7 +975,7 @@ impl<'a> Transport<'a> {
                 .failure(Some(status.as_u16()), &Value::Null);
         }
         let unauthorized = status == StatusCode::UNAUTHORIZED && refresh;
-        if unauthorized && submission.is_none() {
+        if unauthorized && submission.is_none() && !capture.enabled {
             return Ok(None);
         }
         if !status.is_success() {
@@ -871,21 +984,28 @@ impl<'a> Transport<'a> {
                 .headers()
                 .get("retry-after")
                 .and_then(|s| retry::retry_after(s.to_str().ok()?, crate::auth::now()));
-            let body =
-                tokio::time::timeout(idle.min(Duration::from_secs(5)), failure::body(response))
-                    .await
-                    .unwrap_or_default();
-            if let Some(state) = submission
+            let (body, complete) =
+                failure::body(response, idle.min(Duration::from_secs(5)), capture.enabled).await;
+            if (submission.is_some() || (capture.enabled && complete))
                 && let Ok(envelope) = serde_json::from_str(&body)
             {
-                state.borrow_mut().evidence(&envelope);
+                if let Some(state) = submission {
+                    state.borrow_mut().evidence(&envelope);
+                } else {
+                    capture.note(&envelope);
+                }
             }
-            if unauthorized && self.submission.borrow().retryable() {
+            if unauthorized
+                && capture.usage.is_none()
+                && submission.is_none_or(|state| state.borrow().retryable())
+            {
                 return Ok(None);
             }
             return self.provider_failure(&host, status, &body, delay, token);
         }
-        Ok(Some(decode(response, self.control, submission).await?))
+        Ok(Some(
+            decode(response, self.control, submission, capture).await?,
+        ))
     }
 
     /// Apply the same provider diagnostics and retry policy to failed HTTP
@@ -974,12 +1094,18 @@ async fn discovery(req: reqwest::RequestBuilder, refresh: bool) -> Result<Option
     }
 }
 
+fn model_path(path: &str) -> bool {
+    matches!(path, "/responses" | "/chat/completions" | "/v1/messages")
+        || path.ends_with(":rawPredict")
+        || path.ends_with(":streamRawPredict")
+}
+
 // Some gateways return HTTP 200 for interrupted JSON bodies and upstream errors.
 fn validate_reply(path: &str, value: &mut Value) -> Result<()> {
     let messages = path == "/v1/messages"
         || path.ends_with(":rawPredict")
         || path.ends_with(":streamRawPredict");
-    if !messages && !matches!(path, "/responses" | "/chat/completions") {
+    if !model_path(path) {
         return Ok(());
     }
     if !value["error"].is_null() {
@@ -1074,6 +1200,7 @@ async fn decode(
     mut response: reqwest::Response,
     control: Option<&Control>,
     submission: Option<&RefCell<Submission>>,
+    capture: &mut Capture,
 ) -> Result<Value> {
     let mut sse = response
         .headers()
@@ -1132,6 +1259,7 @@ async fn decode(
                 if let Some(state) = submission {
                     state.borrow_mut().evidence(&value);
                 }
+                capture.note(&value);
                 return failure::reply(&value, retry_after);
             }
             return Ok(value);
@@ -1168,18 +1296,44 @@ async fn decode(
                 stream.packet(kind, tokio::time::Instant::now());
                 // Only final usage is evidence: an Anthropic message_start
                 // or an intermediate delta can contain partial counters.
+                let terminal = matches!(
+                    kind,
+                    "response.failed" | "error" | "response.completed" | "response.incomplete"
+                );
+                let trailer = packet["choices"].as_array().is_some_and(Vec::is_empty);
                 if let Some(state) = submission
-                    && (matches!(
-                        kind,
-                        "response.failed" | "error" | "response.completed" | "response.incomplete"
-                    ) || packet["choices"].as_array().is_some_and(Vec::is_empty))
+                    && (terminal || trailer)
                 {
                     state.borrow_mut().evidence(&packet);
+                }
+                if terminal {
+                    capture.note(&packet);
+                } else if capture.chat && capture.enabled && packet["usage"].is_object() {
+                    // A primary finish can carry the final usage itself. A
+                    // later recognized trailer supersedes it, never adds to it.
+                    if trailer
+                        || crate::chat::primary(&packet)?.is_some_and(|i| {
+                            field(&packet["choices"][i], "finish_reason").is_some()
+                        })
+                    {
+                        capture.note(&packet);
+                    }
+                } else if kind == "message_stop" {
+                    capture.note(decoder.message_envelope());
                 }
                 match kind {
                     "response.failed" | "error" => return failure::reply(&packet, retry_after),
                     _ => {
-                        if let Some(done) = decoder.push(kind, &packet, control)? {
+                        if let Some(mut done) = decoder.push(kind, &packet, control)? {
+                            // The decoder unwraps Responses events. Keep a
+                            // gateway's outer-only report for normal settlement,
+                            // including a later semantic decode failure.
+                            if matches!(kind, "response.completed" | "response.incomplete")
+                                && let Some(usage) = &capture.usage
+                                && done["usage"] != *usage
+                            {
+                                done["usage"] = usage.clone();
+                            }
                             if kind == "message_stop" {
                                 // Allow a Messages server to finish trailing keepalives
                                 // and return the HTTP connection to the pool. A missing
@@ -1209,6 +1363,7 @@ pub(crate) fn failure_status(error: &anyhow::Error) -> Option<u16> {
     error
         .downcast_ref::<Retry>()
         .and_then(|r| r.status)
+        .or_else(|| error.downcast_ref::<Reported>().map(|e| e.status))
         .or_else(|| error.downcast_ref::<InvalidInput>().map(|i| i.0.as_u16()))
         .or_else(|| error.downcast_ref::<InvalidImage>().map(|i| i.0.as_u16()))
 }

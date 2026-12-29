@@ -1459,8 +1459,11 @@ also runs the graph with local HTTP, separately from the script. `sigilLoopback`
 rows contain exit class, physical requests, cumulative accounted calls, ordered
 request input lengths and persisted transcript length. Six text cases are
 followed by fresh-process resume, refusal, malformed content, unsolicited tool,
-interrupted envelope and a graph mutation exiting immediately after receipt.
-Mutations drop resumed history, erase refusal accounting or fabricate usage.
+two broken envelopes and a graph mutation exiting immediately after receipt.
+Both broken envelopes fail at `ask` without a graph return or transcript addition.
+Only the one reporting 40 input and 2 output tokens (8 cached) must leave a
+usage entry. The driver compares both against Full. Mutations drop resumed
+history, erase a charge or fabricate usage or transcript growth.
 The driver compares normalized request JSON and durable transcripts directly;
 Lean checks the bounded projections, not arbitrary HTTP, storage or prices.
 

@@ -130,6 +130,184 @@ fn simultaneous_401s_share_one_rotation_for_the_same_chatgpt_account() {
 }
 
 #[test]
+fn reported_401_is_settled_before_chatgpt_refresh() {
+    use tiny_http::Method::Post;
+    use wait_timeout::ChildExt;
+
+    struct Pending(Option<Child>);
+    impl Drop for Pending {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    const PRIVATE: &str = "private-401-probe";
+    let report = json!({"error":{"message":PRIVATE},"usage":{
+        "input_tokens":18,"input_tokens_details":{"cached_tokens":7},
+        "output_tokens":2,"cost_usd":0.04,"extra":PRIVATE}})
+    .to_string();
+    let mut exact = report.as_bytes().to_vec();
+    exact.resize(64 * 1024, b' ');
+    // Even the entire oversized body is valid JSON. Only EOF differs at the limit.
+    let mut over = exact.clone();
+    over.push(b' ');
+    let mut lossy = report.as_bytes().to_vec();
+    lossy[report.find(PRIVATE).unwrap()] = 0xff;
+    let quota = json!({"error":{"code":"quota_exceeded"},"usage":{"quota_remaining":0}});
+    for (case, payload, paid) in [
+        ("short", report.as_bytes().to_vec(), true),
+        ("exact", exact, true),
+        ("oversize", over, false),
+        ("trailing junk", format!("{report}!").into_bytes(), false),
+        ("lossy", lossy, false),
+        ("quota", quota.to_string().into_bytes(), false),
+        (
+            "malformed",
+            br#"{"usage":{"input_tokens":"18","cost_usd":-1}}"#.to_vec(),
+            false,
+        ),
+    ] {
+        let f = Fixture::new();
+        f.seed(4_102_444_800);
+        let saved = f.read("auth.json");
+        let args = ["--auth", "chatgpt", "--model", "unpriced-local"];
+        let mut pending = Pending(Some(f.task(&args)));
+        let post = |expected: &str| {
+            let mut req = f.request("/responses");
+            assert!(req.method() == &Post && header(&req, "Authorization") == Some(expected));
+            let id = uuid::Uuid::parse_str(header(&req, "session_id").unwrap())
+                .unwrap()
+                .simple()
+                .to_string();
+            let mut wire = Vec::new();
+            req.as_reader().read_to_end(&mut wire).unwrap();
+            let body: Value = serde_json::from_slice(&wire).unwrap();
+            assert!(body["prompt_cache_key"] == id && body["model"] == "unpriced-local");
+            (req, id, wire)
+        };
+        let (first, id, wire) = post("Bearer old");
+        let mime = Header::from_bytes("Content-Type", "application/json").unwrap();
+        first
+            .respond(
+                Response::from_data(payload)
+                    .with_status_code(401)
+                    .with_header(mime),
+            )
+            .unwrap();
+        if !paid {
+            let mut token = f.request("/api/accounts/oauth/token");
+            assert!(token.method() == &Post && form(&mut token)["grant_type"] == "refresh_token");
+            let grant = json!({"refresh_token":"rotated","access_token":"fresh","expires_in":3600});
+            reply(token, 200, grant);
+            let (retry, next, repeated) = post("Bearer fresh");
+            assert!(next == id && repeated == wire);
+            let mut answer = text("ok");
+            answer["usage"] = json!({"input_tokens":9,"input_tokens_details":{"cached_tokens":0},
+                "output_tokens":1,"cost_usd":0.01});
+            reply(retry, 200, answer);
+        }
+        let child = pending.0.as_mut().unwrap();
+        let exit = child.wait_timeout(Duration::from_secs(5)).unwrap();
+        assert!(f.server.try_recv().unwrap().is_none(), "extra send: {case}");
+        assert!(exit.is_some(), "stalled: {case}");
+        let out = pending.0.take().unwrap().wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(i32::from(paid)), "{case}");
+        assert_eq!(f.read("auth.json") == saved, paid, "{case}");
+        let clean = |s: &str| {
+            assert!(
+                !s.contains(PRIVATE) && !s.contains("Bearer old") && !s.contains("Bearer fresh"),
+                "unsafe diagnostics: {case}"
+            )
+        };
+        clean(&String::from_utf8_lossy(&out.stdout));
+        let err = String::from_utf8_lossy(&out.stderr);
+        clean(&err);
+        if paid {
+            assert!(err.contains("reported usage") && err.contains("401"));
+        } else {
+            assert!(out.stdout.as_slice() == b"ok\n");
+        }
+        let dir = super::runtime::session(&f);
+        let trace = f.home.path().join("trace").join(dir.file_name().unwrap());
+        let read = |path| {
+            let s = fs::read_to_string(path).unwrap();
+            clean(&s);
+            s
+        };
+        let rows = |path| {
+            read(path)
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .collect::<Vec<_>>()
+        };
+        read(trace.join("blobs.jsonl"));
+        read(dir.join("log/result.md"));
+        let meta: Value = serde_json::from_str(&read(dir.join(".state/meta.json"))).unwrap();
+        // Both sends on refresh share one traced attempt; count actual sends above too.
+        let calls = rows(trace.join("requests.jsonl"));
+        let [ask, reply] = calls.as_slice() else {
+            panic!("expected one trace pair: {case}")
+        };
+        let hash: String = Sha256::digest(&wire)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert!(ask["kind"] == "request" && ask["sha"] == hash && ask["n"] == 1);
+        assert!(reply["kind"] == "response" && reply["n"] == 1 && reply["ok"] == !paid);
+        if paid {
+            assert!(reply["status"] == 401 && reply.get("response").is_none());
+        }
+        let charges = || {
+            rows(dir.join("log/journal.jsonl"))
+                .into_iter()
+                .filter(|e| e["type"] == "usage")
+                .collect::<Vec<_>>()
+        };
+        let billed = charges();
+        assert_eq!(billed.len(), 1, "{case}");
+        let usage = &billed[0];
+        assert!(usage["request"] == 1 && usage["cache_measured"] == true);
+        assert!(
+            usage["billing_id"].as_str().is_some_and(|s| !s.is_empty())
+                && usage["billing_id"] == meta["last_billing_id"]
+                && meta["billing_receipt"].is_null()
+        );
+        let (input, hits, output, cost) = if paid {
+            (18, 7, 2, 0.04)
+        } else {
+            (9, 0, 1, 0.01)
+        };
+        assert!(
+            meta["session_id"] == id
+                && meta["model_calls"] == 1
+                && usage["provider_cost_usd"] == cost
+        );
+        assert!(meta["status"] == if paid { "error" } else { "done" });
+        for m in [&meta, usage] {
+            assert!(
+                m["turn"] == 1
+                    && m["auth"] == "chatgpt"
+                    && m["usage_complete"] == true
+                    && m["input_tokens"] == input
+                    && m["cached_tokens"] == hits
+                    && m["output_tokens"] == output
+                    && m["cost_known"] == true
+                    && m["cost_usd"] == cost,
+                "{case}"
+            );
+        }
+        if paid {
+            let args = ["-c", "--max-cost-usd", "0.04", "-p", "blocked"];
+            refused_without_request(&f, f.cmd(&args).spawn().unwrap(), "Reached cost limit");
+            assert!(charges() == billed);
+        }
+    }
+}
+
+#[test]
 fn logout_stops_pending_server_retries_for_a_saved_key() {
     let f = Fixture::new();
     f.save(&["login", "openai"], "fixture-key");

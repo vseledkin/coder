@@ -57,7 +57,7 @@ coder help;--help;--version	getting-started#look-up-a-command	src/main.rs	gap	cl
 --plain	terminal#read-the-screen	src/terminal.rs	gap	cli
 --print;--prompt;--json;--continue;--resume	scripting#run-a-task-or-manage-saved-conversations	src/main.rs	Invocation.session_conflict	cli
 --switch-provider	sessions#switch-providers-without-starting-over	src/conversion.rs	Connection.no_grant_transfer	cli
---max-cost-usd	scripting#set-a-deadline	src/agent.rs	Spending.safe_history	cli
+--max-cost-usd	pricing#enforce-spending-limits	src/agent.rs	Spending.safe_history	cli
 --timeout-s	scripting#set-a-deadline	src/control.rs	gap	cli
 --max-turns	scripting#limit-turns-and-spending	src/agent.rs	Product.bounded	cli
 --context-policy	context#choose-a-context-policy	src/agent/context.rs	ContextPolicies.fallback	cli

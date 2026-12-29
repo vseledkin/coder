@@ -54,6 +54,9 @@
 
 ### Understand usage and charges
 
+- When a failed HTTP model request reports usage, Coder records it against
+  the session and active goal instead of retrying the request automatically.
+
 - The footer and `/usage` show the share of input tokens read from cache,
   including summary calls. `≥` indicates a lower bound when some reads are
   missing. Narrow terminals give the cost priority.

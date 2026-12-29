@@ -258,6 +258,24 @@ impl ProviderReply {
     }
 }
 
+/// Consume before any fallible writes. No success decoder, tool reservation,
+/// repair, or deferred cleanup owns this same response.
+fn failed_request<T>(
+    s: &mut Session,
+    route: &Route,
+    control: &Control,
+    error: anyhow::Error,
+) -> Result<T> {
+    let report = error.downcast::<crate::transport::Reported>()?;
+    s.account(route, &report.usage, None)?;
+    s.save_meta("running")?;
+    control.check()?;
+    if report.plan_limit {
+        return Err(crate::transport::PlanLimit.into());
+    }
+    bail!("{report}")
+}
+
 fn request(
     http: &Transport,
     history: &[Value],
@@ -1062,6 +1080,9 @@ pub fn run(
             session.finish_turn(route, vec![], &refusal.0, false)?;
         }
         let mut turn = match result {
+            Err(e) if e.is::<crate::transport::Reported>() => {
+                return failed_request(session, route, control, e);
+            }
             Err(e) if e.is::<crate::transport::InvalidImage>() => {
                 let status = crate::transport::failure_status(&e).unwrap_or(200);
                 // A newly inserted image may be the only bad part. Prefer the

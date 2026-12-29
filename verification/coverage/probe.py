@@ -64,7 +64,7 @@ def verify(text):
           'unexpected function multiplicity')
     check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} ==
           {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle', 'goalWindowUnknown', 'writerPair',
-           'foregroundEvidence', 'successiveStops'},
+           'foregroundEvidence', 'successiveStops', 'goalRetryUsage'},
           'shared declaration')
     check(all(r['theorem'] == '-' and r['level'] == '-' and r['receipt'] == '-'
               for r in rows if r['evidence'] != 'replay-link'), 'evidence leaked to unlinked rows')

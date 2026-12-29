@@ -311,7 +311,9 @@ fn response(reply: &Value) -> Result<Value> {
     let text = match reply.as_str() {
         Some("answer") => "answer",
         Some("followup") => "second response",
-        Some("refusal" | "invalid" | "tool" | "abort" | "interrupted") => "discarded",
+        Some("refusal" | "invalid" | "tool" | "abort" | "interrupted" | "unreported") => {
+            "discarded"
+        }
         Some("empty") => "",
         Some("cutoff") => "partial",
         _ => bail!("unknown script response"),
@@ -325,7 +327,12 @@ fn response(reply: &Value) -> Result<Value> {
     match reply.as_str() {
         Some("refusal") => data["refusal"] = json!({"category":"fixture"}),
         Some("invalid") => data["output"][0]["content"] = Value::Null,
-        Some("interrupted") => data["output"] = Value::Null,
+        Some("interrupted" | "unreported") => {
+            data["output"] = Value::Null;
+            if reply == "unreported" {
+                data.as_object_mut().unwrap().remove("usage");
+            }
+        }
         Some("followup") => data["usage"]["input_tokens_details"]["cached_tokens"] = json!(0),
         Some("tool") => {
             data["output"] = json!([{"type":"function_call","name":"bash","call_id":"unexpected","arguments":"{}"}])
@@ -532,7 +539,14 @@ fn submit(
         Some("error") if summary.contains("3 consecutive responses") => 1,
         Some("stopped_max_turns") => 2,
         Some("stopped_refusal") => 3,
-        Some("error") if script["replies"][0] == "interrupted" => 5,
+        Some("error")
+            if matches!(
+                script["replies"][0].as_str(),
+                Some("interrupted" | "unreported")
+            ) =>
+        {
+            5
+        }
         Some("error")
             if matches!(
                 script["replies"][0].as_str(),
@@ -601,7 +615,9 @@ fn submit(
             .context("missing accounting field")?
             .clone();
     }
-    let n = if status == 5 {
+    // Both broken envelopes fail before a graph return. Only one
+    // lacks a terminal report and therefore has no accounting entry.
+    let n = if script["replies"][0] == "unreported" {
         0
     } else {
         requests.len() + usize::from(resumed)
@@ -837,12 +853,38 @@ fn main() -> Result<()> {
         fs::write(file, serde_json::to_vec(&leases)?)?;
     }
     observed.push(resumed.context("missing resumed result")?);
-    for failure in ["refusal", "invalid", "tool", "interrupted"] {
+    for failure in ["refusal", "invalid", "tool", "unreported", "interrupted"] {
         let script = json!({"turn_limit":1,"replies":[failure]});
         let live = exercise(&bin, Mode::Graph(&program), &script)
             .with_context(|| format!("loopback {failure}"))?;
         if failure == "refusal" {
             exercise(&bin, Mode::Full, &script)?.compare(&live)?;
+        } else if matches!(failure, "unreported" | "interrupted") {
+            // Graph faults have a fixed public message, unlike native errors.
+            // Check both before comparing the rest of the observations.
+            let full = exercise(&bin, Mode::Full, &script)?;
+            let message = if failure == "unreported" {
+                "Stream ended without a completed response"
+            } else {
+                "Model request failed with reported usage (HTTP 200)"
+            };
+            ensure!(full.summary == message, "unexpected native failure");
+            ensure!(
+                live.summary == "Loopback text task failed",
+                "unexpected graph failure"
+            );
+            ensure!(
+                full.requests == live.requests && full.transcript == live.transcript,
+                "interrupted request or transcript mismatch"
+            );
+            ensure!(
+                full.status == 5
+                    && live.status == 5
+                    && full.usage == live.usage
+                    && full.resumed.is_none()
+                    && live.resumed.is_none(),
+                "interrupted settlement mismatch"
+            );
         }
         observed.push(live.row()?);
     }
