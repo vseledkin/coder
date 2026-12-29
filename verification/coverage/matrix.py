@@ -326,6 +326,7 @@ def other(rows, tracked, sources):
         'verification/controls.py': ('Lean control workers', 'run mutated cases and require intended rejection diagnostics'),
         'verification/coverage/attribution.py': ('Lean declaration reviews', 'compare file digests, roles and levels with the elaborated proof index'),
         'verification/coverage/boundaries.py': ('assumptions and resources', 'check trust ranges, resource graph, joint edges and negative cases'),
+        'verification/coverage/identity.py': ('identity inventory', 'check ownership rules, qualified Rust excerpts and negative cases'),
         'verification/coverage/check_profiles.py': ('support inventory', 'check profile outcomes, source pins and negative cases'),
         'verification/coverage/check_supplement.py': ('checkout delta', 'check path assignments, source sites, selections and guard coverage'),
         'verification/coverage/external.py': ('non-core producer inventory', 'check source bindings and optional receipt shapes, not value equality'),

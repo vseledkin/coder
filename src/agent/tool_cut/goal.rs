@@ -1145,3 +1145,489 @@ fn save_return() {
     }
     crate::receipts::observe("saveReturn.json", &rows);
 }
+
+// Use explicit IDs: after the fork, --continue need not select the source.
+const FORK_ID: &str = "CODER_TEST_PENDING_FORK_ID";
+const FORK_PHASE: &str = "CODER_TEST_PENDING_FORK_PHASE";
+const FORK_ARGS: [&str; 3] = [
+    "--exact",
+    "agent::tool_cut::goal::pending_fork",
+    "--nocapture",
+];
+
+fn fork_open(root: &Path, server: &Server, graph: bool, dir: &Path, phase: u64) {
+    let mut child = Process(
+        Command::new(env::current_exe().unwrap())
+            .args(FORK_ARGS)
+            .current_dir(root)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root)
+            .env("CODER_HOME", root)
+            .env(FORK_ID, dir.file_name().unwrap())
+            .env(FORK_PHASE, phase.to_string())
+            .env(GRAPH, graph.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    writeln!(child.0.stdin.take().unwrap(), "/goal").unwrap();
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            assert!(status.success(), "fork inspection failed at phase {phase}");
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "fork inspection timed out"
+        );
+        assert!(
+            server
+                .recv_timeout(Duration::from_millis(10))
+                .unwrap()
+                .is_none(),
+            "wire replay"
+        );
+    }
+    assert!(server.try_recv().unwrap().is_none());
+    let text = std::io::read_to_string(child.0.stdout.take().unwrap()).unwrap();
+    assert!(text.contains("Use /goal OBJECTIVE or /goal --budget"));
+    assert_eq!(text.contains("No goal is currently set."), phase <= 3);
+    assert_eq!(text.contains("Goal · paused"), phase >= 4);
+    assert_eq!(text.contains("Tokens used: 27 / 100"), phase >= 4);
+}
+
+// Keep the journal separate: local inspection appends one session event,
+// while the other directory (including its pending file) must not change.
+#[derive(PartialEq)]
+struct ForkImage {
+    directory: (u64, u64),
+    record: String,
+    provider: uuid::Uuid,
+    files: std::collections::BTreeMap<&'static str, Vec<u8>>,
+    journal: Vec<u8>,
+}
+
+impl ForkImage {
+    fn capture(dir: &Path) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        let stat = fs::metadata(dir).unwrap();
+        let mut files = std::collections::BTreeMap::new();
+        for name in [
+            META,
+            PENDING,
+            "session.json",
+            "config.json",
+            "prompt.md",
+            "task.md",
+            "messages.json",
+            "transcript.json",
+            ".state/transcript.last_good.json",
+        ] {
+            let path = dir.join(name);
+            if name != PENDING || path.try_exists().unwrap() {
+                files.insert(name, fs::read(path).unwrap());
+            }
+        }
+        let json = |key: &str| serde_json::from_slice::<Value>(&files[key]).unwrap();
+        let record = json("session.json")["id"].as_str().unwrap().to_owned();
+        assert!(dir.file_name().unwrap() == record.as_str());
+        let provider = uuid::Uuid::parse_str(json(META)["session_id"].as_str().unwrap()).unwrap();
+        assert!(!provider.is_nil());
+        assert_eq!(fs::read_dir(dir.join("log/outputs")).unwrap().count(), 0);
+        Self {
+            directory: (stat.dev(), stat.ino()),
+            record,
+            provider,
+            files,
+            journal: fs::read(dir.join(crate::history::files::JOURNAL)).unwrap(),
+        }
+    }
+
+    fn json(&self, name: &str) -> Value {
+        serde_json::from_slice(&self.files[name]).unwrap()
+    }
+}
+
+struct ForkLoss {
+    graph: bool,
+    cut: u8,
+    posts: u64,
+    original: ForkImage,
+    pending: Value,
+    user: Value,
+}
+
+impl ForkLoss {
+    fn sample(&self, image: &ForkImage, phase: u64, peer_unchanged: bool) -> Vec<u64> {
+        use sha2::{Digest, Sha256};
+        let branch = (1..=3).contains(&phase);
+        let loss = phase == 0;
+        let reserved = self.cut == Cut::Reserved as u8;
+        let debited = self.cut == Cut::Debited as u8;
+        let stale = self.cut == Cut::Merged as u8;
+        let committed = debited || stale;
+        let charged = !loss || committed;
+        let distinct = image.directory != self.original.directory;
+        let renamed = image.record != self.original.record;
+        let rotated = image.provider != self.original.provider;
+        assert_eq!([distinct, renamed, rotated], [branch; 3]);
+        assert_eq!(peer_unchanged, !loss);
+        let p = &self.pending;
+        let stamp = &p["stamp"];
+        let id = uuid::Uuid::parse_str(stamp["id"].as_str().unwrap()).unwrap();
+        assert!(!id.is_nil() && id != image.provider && stamp["ts"].is_number());
+        let pending = image.files.contains_key(PENDING);
+        assert_eq!(pending, loss);
+        let m = image.json(META);
+        let n = |k: &str| m[k].as_u64().unwrap();
+        if !branch {
+            assert_eq!(
+                n("generation"),
+                p["generation"].as_u64().unwrap() + u64::from(!loss || stale)
+            );
+        }
+        let receipt = &m["billing_receipt"];
+        let matched = m["last_billing_id"] == stamp["id"];
+        assert_eq!(!receipt.is_null(), loss && debited);
+        assert_eq!(matched, charged);
+        assert_eq!(m["last_billing_id"].is_null(), !charged);
+        assert_eq!(n("model_calls"), u64::from(charged));
+        assert_eq!(n("turn"), n("model_calls"));
+        assert_eq!(n("tool_calls"), u64::from(charged && !reserved));
+        assert_eq!(n("bash_calls"), 0);
+        assert!(
+            m["usage_complete"] == true
+                && m["cost_known"] == true
+                && m["cost_limit_extra_usd"] == 0.0
+        );
+        assert_eq!(m["cost_usd"], if charged { 0.01 } else { 0.0 });
+        let goal = &m["thread_goal"];
+        let (status, units) = if goal.is_null() {
+            (0, 0)
+        } else {
+            assert!(
+                goal["objective"] == "check the receipt"
+                    && goal["token_budget"] == 100
+                    && goal["estimated"] == false
+            );
+            let status = match goal["status"].as_str().unwrap() {
+                "active" => 1,
+                "paused" => 2,
+                "complete" => 3,
+                _ => panic!("unexpected goal status"),
+            };
+            (status, goal["tokens_used"].as_u64().unwrap())
+        };
+        match (branch, charged) {
+            (true, _) => assert_eq!((status, units), (0, 0)),
+            (false, false) => assert_eq!((status, units), (1, 0)),
+            (false, true) => assert_eq!((status, units), (2, 27)),
+        }
+
+        // Merged inherits a posted prefix. Other cuts must repair *after* the
+        // owner's fork/session marker, never by editing the inherited prefix.
+        let log: Vec<Value> = std::str::from_utf8(&image.journal)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect();
+        assert!(image.journal.starts_with(&self.original.journal));
+        let mut order = vec!["session", "user", "model_call"];
+        order.extend((!reserved).then_some("tool_start"));
+        order.extend(committed.then_some("tool_end"));
+        order.extend(stale.then_some("usage"));
+        if branch {
+            order.extend(["fork_origin", "fork"]);
+            assert!(log[order.len() - 1]["parent"] == self.original.record);
+        } else if !loss {
+            order.push("session");
+        }
+        if !loss && !stale {
+            order.extend(["usage", "recovery"]);
+        }
+        order.extend(std::iter::repeat_n(
+            "session",
+            [0, 0, 1, 2, 0, 1][phase as usize],
+        ));
+        let kinds: Vec<_> = log.iter().map(|e| e["type"].as_str().unwrap()).collect();
+        assert_eq!(kinds, order, "cut {}, phase {phase}", self.cut);
+        assert!(log[0]["id"] == self.original.record && log[0]["resumed"] == false);
+        for e in events(&log, "session").into_iter().skip(1) {
+            assert!(e["id"] == image.record && e["resumed"] == true);
+        }
+        assert!(
+            log[1]["recall_text"] == "/goal --budget 100 check the receipt"
+                && log[1]["text"] == self.user["content"][0]["text"]
+        );
+        assert!(log[2]["kind"] == "request_start" && log[2]["turn"] == 1);
+        let tail = p["tail"].as_array().unwrap();
+        for e in events(&log, "tool_start") {
+            assert!(
+                e["name"] == tail[0]["name"]
+                    && e["args"] == tail[0]["arguments"]
+                    && e["call_id"] == tail[0]["call_id"]
+            );
+        }
+        for e in events(&log, "tool_end") {
+            assert!(
+                e["name"] == "update_goal"
+                    && e["call_id"] == tail[1]["call_id"]
+                    && e["result"] == tail[1]["output"]
+                    && e["exit_code"].is_null()
+            );
+        }
+        for e in events(&log, "recovery") {
+            assert!(e["reason"] == "interrupted tool call");
+        }
+        let usage = events(&log, "usage");
+        let same_stamp = |e: &Value| e["billing_id"] == stamp["id"] && e["ts"] == stamp["ts"];
+        if debited && !loss {
+            let saved = self.original.json(META);
+            for (key, value) in saved["billing_receipt"].as_object().unwrap() {
+                assert!(
+                    usage[0].get(key.as_str()) == Some(value),
+                    "changed receipt field: {key}"
+                );
+            }
+        }
+        let matches = usage.iter().filter(|e| same_stamp(e)).count();
+        assert_eq!(matches, usage.len());
+        let charge = usage.first().copied().unwrap_or(receipt);
+        for (key, tokens) in [
+            ("input_tokens", 100),
+            ("cached_tokens", 80),
+            ("cache_write_tokens", 5),
+            ("output_tokens", 7),
+        ] {
+            assert_eq!(n(key), tokens * n("model_calls"));
+            if charged {
+                assert_eq!(charge[key], tokens);
+            }
+        }
+        if charged {
+            assert!(same_stamp(charge) && charge["type"] == "usage" && charge["turn"] == 1);
+            assert!(
+                charge["request_model"] == "local"
+                    && charge["auth"] == "none"
+                    && charge["purpose"].is_null()
+            );
+            assert!(
+                charge["cache_measured"] == true
+                    && charge["usage_complete"] == true
+                    && charge["cost_known"] == true
+            );
+            assert!(charge["provider_cost_usd"] == 0.01 && charge["cost_usd"] == m["cost_usd"]);
+            // Fresh accounting during open has no live request trace.
+            if committed {
+                assert_eq!(charge["request"], 1);
+            } else {
+                assert!(charge.get("request").is_none());
+            }
+        }
+        let raw = &image.files["transcript.json"];
+        assert!(
+            m["transcript_bytes"] == raw.len()
+                && m["transcript_sha"] == crate::session::hex(&Sha256::digest(raw))
+        );
+        let transcript = image.json("transcript.json");
+        let items = transcript["items"].as_array().unwrap();
+        assert!(items[0] == self.user);
+        let merged = items[1..] == tail[..];
+        assert_eq!(merged, !loss || stale);
+        assert_eq!(items.len(), if merged { 3 } else { 1 });
+        let results: Vec<_> = items
+            .iter()
+            .filter(|e| e["type"] == "function_call_output")
+            .collect();
+        let missing = results.iter().filter(|e| e["output"] == MISSING).count();
+        assert_eq!(missing, usize::from(merged && reserved));
+        let count = |kind: &str| events(&log, kind).len() as u64;
+        vec![
+            self.graph.into(),
+            self.cut.into(),
+            phase,
+            distinct.into(),
+            renamed.into(),
+            rotated.into(),
+            peer_unchanged.into(),
+            pending.into(),
+            (!receipt.is_null()).into(),
+            matched.into(),
+            n("model_calls"),
+            n("input_tokens"),
+            n("cached_tokens"),
+            n("cache_write_tokens"),
+            n("output_tokens"),
+            m["cost_known"].as_bool().unwrap().into(),
+            (m["cost_usd"].as_f64().unwrap() * 1_000_000.0).round() as u64,
+            n("tool_calls"),
+            n("bash_calls"),
+            status,
+            units,
+            count("session"),
+            count("fork"),
+            count("model_call"),
+            count("tool_start"),
+            count("tool_end"),
+            usage.len() as u64,
+            matches as u64,
+            count("recovery"),
+            items.len() as u64,
+            results.len() as u64,
+            missing as u64,
+            merged.into(),
+            self.posts,
+        ]
+    }
+}
+
+fn fork_case(graph: bool, cut: Cut) -> Vec<Vec<u64>> {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let server = Server::http("127.0.0.1:0").unwrap();
+    configure(root, &server, graph);
+    let cut = cut as u8;
+    let sent = exchange(root, &server, graph, cut, None, true);
+    assert!(sent);
+    let source = Host::NativePrint.directory(root);
+    let original = ForkImage::capture(&source);
+    let p = original.json(PENDING);
+    assert_eq!(
+        p["usage"],
+        json!({"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7,"cost_usd":0.01})
+    );
+    let billing = &p["billing"];
+    assert!(
+        billing["provider"] == crate::config::RESPONSES
+            && billing["model"] == "local"
+            && billing["auth"] == "none"
+    );
+    let reserved = cut == Cut::Reserved as u8;
+    assert!(p["tool_calls"] == u64::from(!reserved) && p["bash_calls"] == 0);
+    let [call, result] = p["tail"].as_array().unwrap().as_slice() else {
+        panic!("expected one pending pair")
+    };
+    assert!(
+        *call
+            == json!({"type":"function_call","name":"update_goal","call_id":"finish","arguments":json!({"status":"paused"}).to_string()})
+    );
+    assert!(result["type"] == "function_call_output" && result["call_id"] == call["call_id"]);
+    if reserved {
+        assert_eq!(result["output"], MISSING);
+    } else {
+        let preview: Value = serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+        assert!(
+            preview["status"] == "paused"
+                && preview["objective"] == "check the receipt"
+                && preview["token_budget"] == 100
+                && preview["tokens_used"] == 27
+                && preview["remaining_tokens"] == 73
+                && preview["estimated"] == false
+        );
+    }
+    let user = original.json("transcript.json")["items"][0].clone();
+    assert!(user["role"] == "user");
+    let loss = ForkLoss {
+        graph,
+        cut,
+        posts: sent.into(),
+        original,
+        pending: p,
+        user,
+    };
+    let mut rows = vec![loss.sample(&loss.original, 0, false)];
+    let trace = |id: &str| root.join("trace").join(id).join("requests.jsonl");
+    let wire = fs::read_to_string(trace(&loss.original.record)).unwrap();
+    let pair: Vec<Value> = wire
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(
+        pair.len() == 2
+            && pair[0]["kind"] == "request"
+            && pair[0]["n"] == 1
+            && pair[0]["turn"] == 1
+            && pair[1]["kind"] == "response"
+            && pair[1]["n"] == 1
+            && pair[1]["ok"] == true
+            && pair[1]["usage"] == loss.pending["usage"]
+    );
+
+    fork_open(root, &server, graph, &source, 1);
+    let others: Vec<_> = fs::read_dir(root.join("sessions"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|d| d != &source)
+        .collect();
+    let [child] = others.as_slice() else {
+        panic!("expected one branch")
+    };
+    let branch = ForkImage::capture(child);
+    assert!(branch.files["messages.json"] == loss.original.files["messages.json"]);
+    rows.push(loss.sample(&branch, 1, ForkImage::capture(&source) == loss.original));
+    // Inspect the branch twice while the source still owns the pending file.
+    for (dir, peer, first) in [(child, &source, 2), (&source, child, 4)] {
+        let frozen = ForkImage::capture(peer);
+        let mut prior = ForkImage::capture(dir);
+        for phase in first..first + 2 {
+            fork_open(root, &server, graph, dir, phase);
+            let after = ForkImage::capture(dir);
+            assert!(
+                after.directory == prior.directory
+                    && after.record == prior.record
+                    && after.provider == prior.provider
+            );
+            assert!(after.journal.starts_with(&prior.journal));
+            if phase == 4 {
+                assert!(prior.files.remove(PENDING).is_some());
+                assert!(after.files["transcript.json"] == branch.files["transcript.json"]);
+                assert!(after.files["messages.json"] == branch.files["messages.json"]);
+            }
+            // A stale checkpoint permits deletion, not another save or merge.
+            if phase != 4 || cut == Cut::Merged as u8 {
+                assert!(prior.files == after.files);
+            }
+            rows.push(loss.sample(&after, phase, ForkImage::capture(peer) == frozen));
+            prior = after;
+        }
+    }
+    assert!(fs::read_to_string(trace(&loss.original.record)).unwrap() == wire);
+    assert!(!trace(&branch.record).try_exists().unwrap());
+    assert_eq!(fs::read_dir(root.join("sessions")).unwrap().count(), 2);
+    rows
+}
+
+#[test]
+fn pending_fork() {
+    if let Ok(id) = env::var(FORK_ID) {
+        assert!(
+            env::args_os()
+                .skip(1)
+                .eq(FORK_ARGS.map(std::ffi::OsString::from))
+        );
+        let mut args: Vec<&str> = vec!["coder", "--plain", "--timeout-s", "5", "--resume", &id];
+        if env::var(GRAPH).unwrap() == "true" {
+            args.extend(["--session-program", "coder.sgl"]);
+        }
+        if env::var(FORK_PHASE).unwrap() == "1" {
+            args.push("--fork");
+        }
+        assert_eq!(
+            crate::dispatch(crate::Cli::try_parse_from(args).unwrap()).unwrap(),
+            ExitCode::SUCCESS
+        );
+        return;
+    }
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for cut in [Cut::Reserved, Cut::Recorded, Cut::Debited, Cut::Merged] {
+            rows.extend(fork_case(graph, cut));
+        }
+    }
+    assert!(rows.len() == 48 && rows.iter().all(|row| row.len() == 34));
+    crate::receipts::observe("pendingFork.json", &rows);
+}

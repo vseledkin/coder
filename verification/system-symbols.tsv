@@ -635,6 +635,9 @@ src/agent/tool_cut.rs::submit	-	d4466892a435e808ec159ea0bed9ebec843b7d0db367f333
 src/agent/tool_cut.rs::tool_free_handoff	test	c2a805b60787c46519c41c000f7f288d283606ef7a49df2fe20607bee5081e9a
 src/agent/tool_cut.rs::user	-	4b037f25a334e096b1fae9d0e824c501993674ef599ae9afaa724cab74d69bb0
 src/agent/tool_cut.rs::workspace_interruptions	test	4eed0ce0aef799c5c24cfb00260cdc03268074fb7163c020b3971ace25b9a831
+src/agent/tool_cut/goal.rs::ForkImage::capture	-	e21c00d8d4ff55f7eb150a27e717c2a731c1cfddc3481d9c0cc587eb3a8e1260
+src/agent/tool_cut/goal.rs::ForkImage::json	-	0a4bed33dbc8ec2afce4bbabd1c8f5cab28dd12a0a091ac2088bfcb269ef6cdf
+src/agent/tool_cut/goal.rs::ForkLoss::sample	-	dc61bc4f503b1b8b1e9e34c4ef0515309600ccffa1125f41c407b34b543f7517
 src/agent/tool_cut/goal.rs::Owner::files	-	a817c209629afa3de956b1a330d60b58d901cee3a1dee4ed9d02ecf5bada999d
 src/agent/tool_cut/goal.rs::Owner::interrupt	-	e822916c984370bff754a9fd0e6e84fdf8c73c0847ede9c3a7e0cb04d4fa6dbd
 src/agent/tool_cut/goal.rs::Owner::restart	-	3fc8a5413ab5a90be406223a4763bf9937d0ffbd45631dfff2e5ee55f14e9f5c
@@ -645,11 +648,14 @@ src/agent/tool_cut/goal.rs::PendingImage::snapshot	-	f14728514c89281033948a59d4c
 src/agent/tool_cut/goal.rs::configure	-	50c3c2d8abe13371cdf75044aa07b47afa9814a2597d6e63804acc40a0a58f2a
 src/agent/tool_cut/goal.rs::exchange	-	c1bbbf2be36abf59cc32e4bcafe2db6fab984fa81e91c276b25eb8faade88b9c
 src/agent/tool_cut/goal.rs::exchange_output	-	89350002f405b9fdc02c73213f1ee048ef1c970602893b7e2d4ba38bdcfadeb9
+src/agent/tool_cut/goal.rs::fork_case	-	307a9debedac12b177729ea9c20ee0a8f9288b9ace93e1c7f153db75fc656efa
+src/agent/tool_cut/goal.rs::fork_open	-	ffc6c626b63537894bd5ee05f276007aa17ed0b171d70967bd1324f01842c0e4
 src/agent/tool_cut/goal.rs::goal_handoff	test	f26e6d3e872f3da45981daf360e09dc8f7ac605e38a3ee40bd2af5c6a738ebf7
 src/agent/tool_cut/goal.rs::goal_recovery	test	9a32d72bbaabf3eeec184cb64adf96f9e99b2b67cdd16f8bf154075b242680c6
 src/agent/tool_cut/goal.rs::handoff_snapshot	-	bd1309267ac3312e6ef1713ae69fb03841ba17e122773d90bdedc650acccb14d
 src/agent/tool_cut/goal.rs::invoke	-	987f77df3057ee67743dc05343ded8d52bae43df4f4fb69fe845c33ccb16a265
 src/agent/tool_cut/goal.rs::observe	-	eb3e4f24c45789485cffb9b94b3a438c979d0b6d8d14409455c57a39c31122ff
+src/agent/tool_cut/goal.rs::pending_fork	test	a06e1dab4cf6fa986d82615121dc2c127cb627a7bd223f5e515b15006f5063da
 src/agent/tool_cut/goal.rs::pending_image	test	01637ca1e0aa77a715a8e38fcd086c7e6d472e7316622fd0b6356869ac526c88
 src/agent/tool_cut/goal.rs::restart_isolation	test	3f6d587c84f8b4524cf46b74cda4c492b8a5e4d6b1ba9cc04eff20f2b4baeaeb
 src/agent/tool_cut/goal.rs::run	-	7784401ed0c2389df9bedf2b146d1556e908689aaab4909fbc0e30ba2f71b341

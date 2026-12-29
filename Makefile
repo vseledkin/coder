@@ -225,6 +225,7 @@ proof-index:
 coverage-matrix: proof-index
 	python3 -B verification/coverage/matrix.py > target/verification/coverage.tsv
 	python3 -B verification/coverage/probe.py
+	python3 -B verification/coverage/identity.py --probe
 	python3 -B verification/coverage/check_profiles.py --probe
 	python3 -B verification/coverage/boundaries.py
 	python3 -B verification/coverage/external.py --probe

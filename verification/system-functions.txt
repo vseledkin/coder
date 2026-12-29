@@ -47,7 +47,7 @@ src/agent/loopback/foreground.rs admission_rows armed attempt before_request bil
 src/agent/options.rs allowed
 src/agent/planner.rs choose deduct price quote replay run step
 src/agent/tool_cut.rs boundary call directory dispatch drop effects events exercise interrupted_tool journal print read submit tool_free_handoff user workspace_interruptions
-src/agent/tool_cut/goal.rs capture check_charge configure exchange exchange_output files goal_handoff goal_recovery handoff_snapshot interrupt invoke observe pending_image restart restart_isolation run save_return snapshot snapshot
+src/agent/tool_cut/goal.rs capture capture check_charge configure exchange exchange_output files fork_case fork_open goal_handoff goal_recovery handoff_snapshot interrupt invoke json observe pending_fork pending_image restart restart_isolation run sample save_return snapshot snapshot
 src/agent/tool_cut/goal/mixed.rs after_boundary billing capture charge check_checkpoint check_journal check_transport child count dispatch generation goal mixed_recovery mixed_restart pair progress request restart_attempt restart_post sample update usage wire_items
 src/anthropic.rs cache edited_tool_images_are_repaired_without_changing_arguments_or_history foreign_image inline_source legacy local_image messages model_name prepare_blocks repairs_edited_blocks_joins_tool_results_and_preserves_the_original respects_existing_cache_breakpoints_and_skips_final_and_thinking_blocks results_only takes_system valid_source
 src/antigravity.rs call command event linked login models new open options permission prepare prompt remove_listing select supports unlink update valid

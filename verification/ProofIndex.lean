@@ -270,6 +270,10 @@ private def requiredBindings : List (String × String × String × String) := [
   ("crates/sigil-runtime/src/text.rs::execute_observed", "-", "System.LastSlot.layout", "foregroundLastSlot"),
   ("src/agent/loopback.rs::run_session", "-", "System.LastSlot.witnesses", "foregroundLastSlot"),
   ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.LastSlot.preserved", "foregroundLastSlot"),
+  ("src/session.rs::Session::fork", "-", "System.Ownership.square", "pendingFork"),
+  ("src/session.rs::Session::open_locked", "-", "System.PendingRekey.accounting", "pendingFork"),
+  ("src/session/recovery.rs::select", "-", "System.PendingRekey.checkpoint", "pendingFork"),
+  ("src/session/billing.rs::Session::recover_receipt", "-", "System.PendingRekey.resume", "pendingFork"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
