@@ -11,7 +11,7 @@ Press `?` on an empty draft for the built-in key map. Use `/help` for commands. 
 | Manage conversations | `/sessions`, `/resume ID`, `/new`, `/fork`, `/rewind NUMBER`, `/rename TITLE`, `/export FILE` |
 | Enable or disable Bash for this chat | `/tools` |
 | Switch connections or sign in | `/provider`, `/login`, `/logout` |
-| [Pursue an objective](terminal.md#work-toward-a-goal) | `/goal OBJECTIVE`, `/goal`, `/goal pause`, `/goal edit`, `/goal resume`, `/goal clear` |
+| [Pursue an objective](terminal.md#work-toward-a-goal) | `/goal OBJECTIVE`, `/goal`, `/goal pause`, `/goal edit` (restarts a completed goal and can cost money), `/goal resume`, `/goal clear` |
 | Inspect or change a run | `/model NAME`, `/effort high`, `/status`, `/usage`, `/context`, `/compact` |
 | Find tools and instructions | `/skills`, `/mcp [SERVER]`, `/init`, `/review` |
 | Inspect files and Git | `/git`, `/git diff --staged`, `/worktree`, `/diff`, `/diff PATH`, `/diff all`, `/undo` |

@@ -116,6 +116,7 @@ fn submit(session: &Session, text: &str, busy: bool, paste: bool) -> Submission 
         ..ScreenStatus::default()
     })));
     assert!(screen.busy.is_none());
+    draw(&mut screen, 96, 24);
     if paste {
         screen.paste(text);
         assert!(screen.pasted_message());
@@ -367,6 +368,7 @@ fn goal_stop_closed_window() {
             publish(&session);
             pump(&mut screen);
             assert!(screen.busy.is_none());
+            draw(&mut screen, 96, 24);
             // The earlier resume is a real direct draft, not a steering line.
             type_line(&mut screen, "/goal resume");
             key(&mut screen, K::Enter);
@@ -421,13 +423,14 @@ fn goal_stop_closed_window() {
             control.check().unwrap();
             // Also probe the store half with a request captured before closure.
             // The editor path above is independent of this gate-level probe.
-            stale.cancel_if_running(flag);
+            stale.cancel_if_running(Some(flag));
             assert!(!flag.load(Ordering::Relaxed));
             control.check().unwrap();
             pump(&mut screen);
             assert!(screen.busy.is_some() && screen.input.is_empty());
             assert!(matches!(input.try_recv(), Err(mpsc::TryRecvError::Empty)));
 
+            draw(&mut screen, 96, 24);
             // Positive control: B's own busy packet must still cancel B.
             type_line(&mut screen, text);
             key(&mut screen, K::Enter);
@@ -436,7 +439,7 @@ fn goal_stop_closed_window() {
                 unreachable!()
             };
             assert!(flag.load(Ordering::Relaxed));
-            stale.cancel_if_running(flag);
+            stale.cancel_if_running(Some(flag));
             assert!(flag.load(Ordering::Relaxed));
             assert_eq!(control.check().unwrap_err().to_string(), "Interrupted");
             drop(window_b);
@@ -454,4 +457,378 @@ fn goal_stop_closed_window() {
             assert!(matches!(input.try_recv(), Err(mpsc::TryRecvError::Empty)));
         }
     }
+}
+
+// The second apply_updates in Screen::run can change live status between
+// the last draw and Enter. Drive that cut without a timer or a second paint.
+#[test]
+fn goal_stop_targets_the_painted_run() {
+    use crate::{
+        history::Record,
+        session::{OpenMode, Refresh},
+    };
+    use serde_json::json;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Cut {
+        Same,
+        Parked,
+        PeerEdit,
+        Restarted,
+        RepaintedRestart,
+        RepaintedIdle,
+        Idle,
+    }
+
+    let mut failures = Vec::new();
+    for text in ["/goal clear", "/goal pause"] {
+        for cut in [
+            Cut::Same,
+            Cut::PeerEdit,
+            Cut::Parked,
+            Cut::Restarted,
+            Cut::RepaintedRestart,
+            Cut::RepaintedIdle,
+            Cut::Idle,
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let store = Store(home.path().into());
+            let settings = json!({});
+            let (_, mut owner) = super::attachments::new_session(&store);
+            let generation = owner.meta("idle")["generation"].as_u64().unwrap();
+            let mut screen = Screen::default();
+            let cancel = AtomicBool::new(false);
+            let (tx, input) = mpsc::channel();
+            let (updates, pending) = mpsc::channel();
+            let publish = |s: &Session| {
+                updates
+                    .send(Update::Status(ScreenStatus {
+                        model: "fixture".into(),
+                        live: Some(Box::new(crate::console::Live::new(s))),
+                        ..ScreenStatus::default()
+                    }))
+                    .unwrap();
+            };
+            let pump = |s: &mut Screen| {
+                let mut dirty = false;
+                assert!(s.apply_updates(&pending, &tx, &mut dirty));
+                assert!(dirty && s.queued.lines().is_empty());
+            };
+            let key = |s: &mut Screen, code| {
+                assert!(s.key(KeyEvent::new(code, M::NONE), &tx, &cancel));
+                assert!(s.queued.lines().is_empty());
+            };
+            let type_line = |s: &mut Screen, line: &str| {
+                for ch in line.chars() {
+                    key(s, K::Char(ch));
+                }
+                assert_eq!(s.input, line);
+            };
+            let paint = |s: &mut Screen, status: &str, draft: &str| {
+                let frame = lines(&draw(s, 96, 24));
+                let ruler = format!("── Goal · {status} · inspect alpha ");
+                assert!(frame.windows(2).any(|pair| pair[0].starts_with(&ruler)
+                    && pair[1].starts_with("› ")
+                    && pair[1].contains(draft)));
+            };
+            let park = |s: &mut Session| {
+                s.goal.as_mut().unwrap().stop(false);
+                s.save_meta("idle").unwrap();
+                publish(s);
+                let before = s.idle().unwrap();
+                updates.send(Update::Receipt("done".into())).unwrap();
+                updates.send(Update::Active(false)).unwrap();
+                before
+            };
+
+            let restart = matches!(cut, Cut::Restarted | Cut::RepaintedRestart);
+            let mut a = Goal::new("inspect alpha", Some(100)).unwrap();
+            a.start().unwrap();
+            let mut window = a.cancel_window();
+            owner.goal = Some(a);
+            owner.save_meta("idle").unwrap();
+            publish(&owner);
+            if restart {
+                // A real type-ahead packet can start another run before this Enter.
+                pump(&mut screen);
+                type_line(&mut screen, "/goal resume");
+                key(&mut screen, K::Enter);
+            }
+            updates.send(Update::Active(true)).unwrap();
+            pump(&mut screen);
+            if cut != Cut::Idle {
+                type_line(&mut screen, text);
+                paint(&mut screen, "active", text);
+            }
+
+            let mut before = None;
+            let mut retired = None;
+            if cut == Cut::Same {
+                publish(&owner); // Dirty, but still the same active allocation.
+            } else {
+                drop(window.take());
+                let revision = park(&mut owner);
+                retired = owner.goal.clone();
+                if restart {
+                    let resume = input.try_recv().unwrap();
+                    assert!(matches!(resume.origin, Origin::Draft));
+                    assert_eq!(resume.local_text(), Some("/goal resume"));
+                    assert!(owner.reclaim().unwrap());
+                    assert!(matches!(
+                        owner.refresh(&store, &settings, Some(revision)).unwrap(),
+                        Refresh::Current
+                    ));
+                    let next = owner.goal.as_mut().unwrap();
+                    next.start().unwrap(); // Same text, different run.
+                    window = next.cancel_window();
+                    owner.save_meta("idle").unwrap();
+                    publish(&owner);
+                    updates.send(Update::Active(true)).unwrap();
+                } else {
+                    before = Some(revision);
+                }
+            }
+            pump(&mut screen);
+            let running = cut == Cut::Same || restart;
+            let live = screen.status.live.as_ref().unwrap().goal.as_ref().unwrap();
+            assert_eq!(live.active(), running);
+            assert_eq!(screen.busy.is_some(), running);
+            match cut {
+                Cut::Idle => {
+                    paint(&mut screen, "paused", "");
+                    type_line(&mut screen, text);
+                    paint(&mut screen, "paused", text);
+                }
+                Cut::RepaintedIdle => paint(&mut screen, "paused", text),
+                Cut::RepaintedRestart => paint(&mut screen, "active", text),
+                _ => (),
+            }
+            assert!(!cancel.load(Ordering::Relaxed));
+            assert!(matches!(input.try_recv(), Err(mpsc::TryRecvError::Empty)));
+            let prior = screen.log.entries.len();
+            key(&mut screen, K::Enter);
+            let packet = input.try_recv().ok();
+            let cancelled = cancel.load(Ordering::Relaxed);
+            assert!(matches!(input.try_recv(), Err(mpsc::TryRecvError::Empty)));
+            assert!(
+                !screen
+                    .log
+                    .entries
+                    .iter()
+                    .any(|(_, e)| matches!(e, Entry::User(_)))
+            );
+
+            // Pause delivery after dequeue. A second lock holder changes only
+            // the parked objective, without advancing transcript generation.
+            let revision = before.unwrap_or_else(|| {
+                drop(window.take());
+                park(&mut owner)
+            });
+            if cut == Cut::PeerEdit {
+                let record = Record::load(&owner.dir).unwrap();
+                let mut peer =
+                    Session::open(&store, &settings, record, OpenMode::Resume, false).unwrap();
+                let goal = peer.goal.as_mut().unwrap();
+                assert!(goal.status == Status::Paused && goal.objective == "inspect alpha");
+                goal.edit("verify beta").unwrap();
+                peer.save_meta("idle").unwrap();
+            }
+            assert!(owner.reclaim().unwrap());
+            let path = owner.dir.0.join(".state/meta.json");
+            let saved = std::fs::read(&path).unwrap();
+            let refreshed = owner.refresh(&store, &settings, Some(revision)).unwrap();
+            assert_eq!(owner.meta("idle")["generation"], generation);
+            let current = owner.goal.as_mut().unwrap();
+            if cut == Cut::PeerEdit {
+                assert!(matches!(refreshed, Refresh::Reloaded));
+                assert_eq!(current.objective, "verify beta");
+            } else {
+                assert!(matches!(refreshed, Refresh::Current));
+                assert_eq!(current.objective, "inspect alpha");
+            }
+            assert!(current.status == Status::Paused);
+            let stale = matches!(cut, Cut::Parked | Cut::PeerEdit | Cut::Restarted);
+            let delivery = match packet.as_ref().map(|line| &line.origin) {
+                Some(Origin::GoalStop(_)) => "bound",
+                Some(Origin::Draft) => "draft",
+                Some(_) => "other",
+                None => "none",
+            };
+            let safe = if let Some(line) = packet {
+                assert!(screen.input.is_empty() && line.model_choice.is_none());
+                assert_eq!(line.local_text(), Some(text));
+                match &line.origin {
+                    Origin::GoalStop(request) => {
+                        let accepted = current.accept_stop(request, line.local_text());
+                        assert!(!current.accept_stop(request, line.local_text()));
+                        let original = retired
+                            .as_mut()
+                            .is_some_and(|a| a.accept_stop(request, line.local_text()));
+                        match cut {
+                            Cut::Same => accepted,
+                            Cut::Parked => accepted && original,
+                            Cut::PeerEdit | Cut::Restarted => !accepted && original,
+                            Cut::RepaintedRestart => accepted && !original,
+                            Cut::RepaintedIdle | Cut::Idle => false,
+                        }
+                    }
+                    Origin::Draft => matches!(cut, Cut::RepaintedIdle | Cut::Idle),
+                    _ => false,
+                }
+            } else {
+                // A visible local refusal is safe too; silence is not.
+                stale
+                    && screen.log.entries.iter().skip(prior).any(|(_, e)| match e {
+                        Entry::Note(s, _) | Entry::Branch(s, _) => {
+                            s.to_ascii_lowercase().contains("goal") && s.contains("again")
+                        }
+                        _ => false,
+                    })
+            };
+            assert!(std::fs::read(&path).unwrap() == saved);
+            if !safe || cancelled != matches!(cut, Cut::Same | Cut::RepaintedRestart) {
+                failures.push((text, cut, delivery, cancelled));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "unsafe goal delivery (command, cut, packet, cancelled): {failures:?}"
+    );
+}
+
+#[test]
+fn goal_edit_uses_only_a_displayed_badge() {
+    use ratatui::{Terminal, backend::TestBackend};
+    use std::time::Instant;
+
+    let home = tempfile::tempdir().unwrap();
+    let (_, mut session) = super::attachments::new_session(&Store(home.path().into()));
+    let mut goal = Goal::new(OBJECTIVE, None).unwrap();
+    goal.status = Status::Complete;
+    session.goal = Some(goal);
+    let mut screen = Screen::default();
+    screen.status.live = Some(Box::new(crate::console::Live::new(&session)));
+    let (tx, rx) = mpsc::channel();
+    let cancel = AtomicBool::new(false);
+    let mut mouse = Terminal::new(TestBackend::new(96, 24)).unwrap();
+    for (w, h, shown) in [
+        (96, 24, true),
+        (96, 5, false),
+        (20, 24, true),
+        (19, 24, false),
+        (11, 24, false),
+        (96, 24, true),
+    ] {
+        screen.set_input("/goal edit retry".into());
+        screen.menu_closed = true;
+        let visible = lines(&draw(&mut screen, w, h))
+            .iter()
+            .any(|line| line.starts_with("── Goal · complete "));
+        assert_eq!(visible, shown, "{w}x{h}");
+        // The hit test sees a wide layout even after a narrow draw.
+        screen.layout_frame(&mut mouse.get_frame(), Instant::now(), false);
+        assert!(screen.key(KeyEvent::new(K::Enter, M::NONE), &tx, &cancel));
+        let input = rx.try_recv().unwrap();
+        assert_eq!(input.local_text(), Some("/goal edit retry"));
+        assert_eq!(input.goal_complete.is_some(), shown);
+        if shown {
+            let current = session.goal.as_ref().unwrap();
+            let old = input.goal_complete.as_ref();
+            assert_eq!(current.completion(), old);
+            let loaded: Goal =
+                serde_json::from_value(serde_json::to_value(current).unwrap()).unwrap();
+            assert_ne!(loaded.completion(), old);
+            let mut later = current.clone();
+            later.status = Status::Paused;
+            later.start().unwrap();
+            later.status = Status::Complete;
+            assert_ne!(later.completion(), old);
+        }
+    }
+}
+
+#[test]
+fn goal_stop_ignores_offscreen_retargeting() {
+    use ratatui::{Terminal, backend::TestBackend};
+    use std::time::Instant;
+
+    let home = tempfile::tempdir().unwrap();
+    let (_, mut session) = super::attachments::new_session(&Store(home.path().into()));
+    let mut screen = Screen::default();
+    let (tx, rx) = mpsc::channel();
+    let cancel = AtomicBool::new(false);
+    let mut mouse = Terminal::new(TestBackend::new(96, 24)).unwrap();
+    let mut first = Goal::new(OBJECTIVE, None).unwrap();
+    first.start().unwrap();
+    session.goal = Some(first);
+    screen.status.live = Some(Box::new(crate::console::Live::new(&session)));
+    draw(&mut screen, 96, 24);
+    let mut second = Goal::new(OBJECTIVE, None).unwrap();
+    second.start().unwrap();
+    session.goal = Some(second);
+    screen.status.live = Some(Box::new(crate::console::Live::new(&session)));
+    assert!(screen.update(Update::Active(true)));
+    for height in [None, Some(5), Some(24)] {
+        screen.set_input("/goal clear".into());
+        screen.menu_closed = true;
+        if let Some(h) = height {
+            draw(&mut screen, 96, h);
+        }
+        screen.layout_frame(&mut mouse.get_frame(), Instant::now(), false);
+        assert!(screen.key(KeyEvent::new(K::Enter, M::NONE), &tx, &cancel));
+        assert!(screen.queued.lines().is_empty());
+        let bound = height == Some(24);
+        assert_eq!(cancel.load(Ordering::Relaxed), bound);
+        assert_eq!(session.goal.as_ref().unwrap().can_continue(), !bound);
+        if bound {
+            assert!(matches!(rx.try_recv().unwrap().origin, Origin::GoalStop(_)));
+        }
+        assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    }
+}
+
+#[test]
+fn completed_goal_survives_unchanged_inherited_settings() {
+    use crate::{
+        history::Record,
+        session::{OpenMode, Refresh},
+    };
+    use serde_json::json;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = Store(home.path().into());
+    let (_, mut first) = super::attachments::new_session(&store);
+    let mut goal = Goal::new(OBJECTIVE, None).unwrap();
+    goal.status = Status::Complete;
+    first.goal = Some(goal);
+    first.save_meta("idle").unwrap();
+    let dir = Store(first.dir.0.clone());
+    drop(first);
+    let settings = json!({"compaction":{"enabled":false}});
+    let record = Record::load(&dir).unwrap();
+    assert!(record.config.get("compaction").is_none());
+    let mut owner = Session::open(&store, &settings, record, OpenMode::Resume, false).unwrap();
+    let badge = owner.goal.as_ref().unwrap().completion().unwrap().clone();
+    for _ in 0..2 {
+        let before = owner.idle().unwrap();
+        assert!(owner.reclaim().unwrap());
+        assert!(matches!(
+            owner.refresh(&store, &settings, Some(before)).unwrap(),
+            Refresh::Current
+        ));
+        assert_eq!(owner.goal.as_ref().unwrap().completion(), Some(&badge));
+    }
+    let before = owner.idle().unwrap();
+    let path = dir.0.join("config.json");
+    let mut config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["compaction"] = json!({"enabled":true});
+    std::fs::write(path, config.to_string()).unwrap();
+    assert!(owner.reclaim().unwrap());
+    assert!(matches!(
+        owner.refresh(&store, &settings, Some(before)).unwrap(),
+        Refresh::Reloaded
+    ));
+    assert_ne!(owner.goal.as_ref().unwrap().completion(), Some(&badge));
 }

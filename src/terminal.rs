@@ -19,6 +19,8 @@ mod output;
 mod paste;
 mod paste_labels;
 mod picker;
+#[cfg(test)]
+mod prebusy;
 mod ruler;
 mod selection;
 #[cfg(test)]
@@ -593,6 +595,9 @@ pub(crate) struct Input {
     pub text: String,
     pub model_choice: Option<crate::setup::models::Choice>,
     pub origin: Origin,
+    // A direct composer draft carries the completion badge at Enter, not
+    // the status obtained by reloading the session after taking the lock.
+    pub goal_complete: Option<crate::goal::Completion>,
     /// A resolved message bypasses local commands, including on a later turn.
     /// Keep the original draft for withdrawal and recovery.
     pub expanded: Option<String>,
@@ -815,6 +820,9 @@ struct Screen {
     moving: bool,
     vi: vi::Vi,
     status: Status,
+    composer_visible: bool,
+    painted_run: Option<crate::goal::Run>,
+    painted_complete: Option<crate::goal::Completion>,
     theme: Theme,
     busy: Option<Instant>,
     activity: Activity,
@@ -1454,7 +1462,7 @@ impl Screen {
                             self.select_word = false;
                             // Recompute the copied text without briefly displaying
                             // a highlight that the next frame would remove.
-                            self.render(&mut term.get_frame(), Instant::now());
+                            self.layout_frame(&mut term.get_frame(), Instant::now(), false);
                             term.current_buffer_mut().reset();
                         }
                         if let Some(url) = self.release_link((m.row, m.column))

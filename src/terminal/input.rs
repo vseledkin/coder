@@ -1167,34 +1167,30 @@ impl Screen {
                     let local = expanded.is_none();
                     // Mutations go through the lock-owning driver, never the
                     // screen snapshot or the queue of provider-facing messages.
-                    if local
-                        && let Some(verb) = crate::goal::StopVerb::parse(&text)
-                        && let Some(goal) = self
-                            .status
-                            .live
-                            .as_ref()
-                            .and_then(|s| s.goal.as_ref())
-                            .filter(|g| g.active())
-                    {
-                        // Status may arrive before Active(true). Bind at Enter
-                        // in either order; cancellation still requires busy.
-                        let Some(request) = goal.stop_request(verb) else {
+                    if local && let Some(verb) = crate::goal::StopVerb::parse(&text) {
+                        let goal = self.status.live.as_ref().and_then(|s| s.goal.as_ref());
+                        // A status drain can race the last frame. Neither
+                        // retarget the stop nor downgrade it to an idle draft.
+                        if !self.composer_visible
+                            || goal.and_then(crate::goal::Goal::active_run)
+                                != self.painted_run.as_ref()
+                        {
                             self.notice(
                                 "Goal changed. Check /goal before submitting again.".into(),
                                 true,
                             );
                             return true;
-                        };
-                        if self.busy.is_some() {
-                            request.cancel_if_running(cancel);
                         }
-                        return tx
-                            .send(super::Input {
-                                text,
-                                origin: super::Origin::GoalStop(request),
-                                ..Default::default()
-                            })
-                            .is_ok();
+                        if let Some(request) = goal.and_then(|g| g.stop_request(verb)) {
+                            request.cancel_if_running(self.busy.map(|_| cancel));
+                            return tx
+                                .send(super::Input {
+                                    text,
+                                    origin: super::Origin::GoalStop(request),
+                                    ..Default::default()
+                                })
+                                .is_ok();
+                        }
                     }
                     if local && self.local(&text) {
                         return true;
@@ -1216,6 +1212,7 @@ impl Screen {
                             expanded,
                             model_choice: None,
                             origin: super::Origin::Queued,
+                            goal_complete: None,
                         });
                         return true;
                     } else if local && (text.starts_with('!') || crate::console::is_command(&text))
@@ -1239,6 +1236,7 @@ impl Screen {
                             expanded,
                             model_choice,
                             origin: super::Origin::Draft,
+                            goal_complete: self.painted_complete.clone(),
                         })
                         .is_ok();
                 }

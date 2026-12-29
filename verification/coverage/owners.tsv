@@ -14,7 +14,7 @@ foreground	src/session.rs::Session::finish_turn	Session	/goal	finish transcript 
 foreground	src/session.rs::Session::account	Session.meter	/goal	post usage to session and goal
 foreground	src/goal.rs::Goal::account	Session.goal	/goal	settle token budget
 foreground	src/goal.rs::Goal::start	Session.goal	/goal	activate goal and allocate a new local run
-foreground	src/agent.rs::continue_goal	Session.goal / Control	/goal	check continuation and append reminder
+foreground	src/agent.rs::continue_goal	Session.goal / Control	/goal	sample the local run veto and generic cancellation, check cost and append an admitted reminder
 foreground	src/goal.rs::Goal::continuation	Session.goal	/goal	advance turn
 foreground	src/agent.rs::deliver_queue	Control / Session	/goal	submit queued input or unreserve
 foreground	crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::invoke	Run	Coder Full adapter	route visits
@@ -85,7 +85,7 @@ foreground	src/terminal/draft.rs::Screen::restore_queue	Screen.input	/goal	resto
 foreground	src/session.rs::Session::open_locked	Session and pending tail	/goal resume	Distinguish task stores from reusable chats; recover usage before parking without acknowledging a later edit during billing
 foreground	src/session/shared.rs::Session::reclaim	Session.lock	/goal resume	refuse busy goal writer
 foreground	src/session/shared.rs::Session::idle	Session.lock	/goal resume	release before explicit retry
-foreground	src/session/shared.rs::Session::refresh	Session.record and meter	/goal resume	load current ledger under lock
+foreground	src/session/shared.rs::Session::refresh	Session.record and meter	/goal resume	compare effective compaction settings and load current ledger under lock
 adapter	src/sdk/bridge.rs::Bridge::call	SDK worker	Copilot inference	check worker identity and issue SDK request
 adapter	src/antigravity.rs::permission	external request options	delegated permission	answer one-shot request without persistent consent
 adapter	src/coderscope/terminal/link.rs::forward	observer link	Scope attach	forward frames and attempt reconnect
@@ -297,7 +297,7 @@ foreground	src/console.rs::Console < \'_ >::fresh	Session freshness predicate	Be
 foreground	src/console.rs::Console < \'_ >::login	Setup selection and current connection	Interactive login, provider choice or failed preflight	Compute freshness, delegate to sign-in with arguments or saved-provider picker, then apply the returned connection decision
 foreground	src/console.rs::Console < \'_ >::new_session	New interactive record and session store	New chat or removed-session recovery	Validate profile, create initially tool-free record carrying project, worktree, project-instruction choice and turn limit, then open as new
 foreground	src/console.rs::is_command	First input token	Console and terminal slash classification	Require slash then one or more lowercase ASCII letters, digits, hyphens or underscores in the first token; does not check registration
-foreground	src/console.rs::run	Console driver, selected session, cwd and control	CLI interactive or print startup	Resolve launch or resume route, optionally switch cwd, open session and run print turn or interactive selection loop; idle, reclaim and refresh before routing subsequent input; validate delayed stops before forwarding
+foreground	src/console.rs::run	Console driver, selected session, cwd and control	CLI interactive or print startup	Resolve launch or resume route, optionally switch cwd, open session and run print turn or interactive selection loop; idle, reclaim and refresh before routing subsequent input; validate delayed stops and carry pre-unlock completion through reclaim retries
 foreground	src/console/antigravity.rs::Active::select	Active external agent and model	Antigravity model change	Require connected agent and begin control, clear agent on selection error or update and display the new model on success
 foreground	src/console/antigravity.rs::Console < \'_ >::external	Console.external and parked native chat	Before local input dispatch	Validate choice, restrictions, revision and consent for external launch, disable local Bash, route supported drafts to agent and disconnect on failure; restore native settings and replay on confirmed return
 foreground	src/console/bash.rs::fingerprint	Session, cwd and connection identity	Saved Bash grant comparison or issuance	Read device and inode of session and working directories and hash them with session ID, cwd, route fields and connection ID; no permission mutation
@@ -984,7 +984,7 @@ adapter	src/terminal/input.rs::Screen::history	Recall position, parked draft and
 adapter	src/terminal/input.rs::Screen::insert	Draft insertion point	Text entry	Splice at cursor via tracked replacement, advance to grapheme boundary and reset choice and preferred column
 adapter	src/terminal/input.rs::Screen::insert_images	Draft attachments and path mentions	Recognized image paths	Read each file under limit, reject invalid bytes with notice, store valid images and insert quoted references
 adapter	src/terminal/input.rs::Screen::key	Voice interaction and key result	Screen key event	Mark manual input, dispatch with production image clipboard callback, align cursor and propagate loop decision
-adapter	src/terminal/input.rs::Screen::key_with_clipboard	Key modes, draft, cancel flag and outbound inputs	Decoded keyboard action	Route editing, suspension, editor, clipboard and local actions; validated Enter binds pause or clear to the displayed run and requests cancellation only when busy and still open, start manual work, queue busy drafts or send console input; submission errors flash
+adapter	src/terminal/input.rs::Screen::key_with_clipboard	Key modes, draft, cancel flag and outbound inputs	Decoded keyboard action	Route editing, suspension, editor, clipboard and local actions; validated Enter binds pause or clear to the displayed run and latches the open run veto, signals cancellation only when busy and carries the painted completion token on direct drafts, start manual work, queue busy drafts or send console input; submission errors flash
 adapter	src/terminal/input.rs::Screen::local	Local command handlers	Unexpanded submission	Dispatch voice, busy live command or copy, surfacing copy errors; return false for console routing otherwise
 adapter	src/terminal/input.rs::Screen::paste	Voice preview and draft paste state	Bracketed paste	Commit waiting spaces and normalize prompt to one line, otherwise try image insertion or clean text and mark large pastes
 adapter	src/terminal/input.rs::Screen::paste_image	Paste interpretation	Noncommand draft paste	Delegate recognized paths outside prompts to image insertion; recognition does not guarantee successful reads
@@ -1173,9 +1173,9 @@ adapter	src/terminal/view.rs::Screen::activity	Working panel rows	Busy frame	Sho
 adapter	src/terminal/view.rs::Screen::composer	Draft display and caret	Input layout	Wrap projected graphemes, style speech and shell mode, insert optional caret and hints and calculate cursor coordinates
 adapter	src/terminal/view.rs::Screen::conversation	Viewport, scroll anchor and copy rows	History frame	Lay out cached and partial rows, resolve jumps and search, update scroll and visible metadata and highlight hits
 adapter	src/terminal/view.rs::Screen::footer	Status line	Bottom panel	Prioritize confirmations, flash and voice then fit model, hints, shell, cache and cost labels
-adapter	src/terminal/view.rs::Screen::input_rule	Goal divider	Composer border	Style live goal status and fit cleaned objective when space permits without changing goal
+adapter	src/terminal/view.rs::Screen::input_rule	Goal divider	Composer border	Style the goal and report whether its completion badge fits; do not infer completion from a truncated title
 adapter	src/terminal/view.rs::Screen::menu	Menu rows and navigation	Completion frame	Page help or chooser, invoke potentially loading choices, close inactive model menus and clamp highlighted selection
-adapter	src/terminal/view.rs::Screen::render	Screen frame	Draw callback	Handle small or modal layouts, compose history and panels, overlay selection or voice setup and position cursor; backend flush separate
+adapter	src/terminal/view.rs::Screen::render	Screen frame	Draw callback	Invalidate old badge and run evidence before drawing a new frame; backend flush separate
 adapter	src/terminal/view.rs::ScrollAnchor::capture	ScrollAnchor snapshot	Scrolled viewport	Encode top row as banner or cached or live entry identity plus offset and scroll
 adapter	src/terminal/view.rs::ScrollAnchor::top	Restored viewport position	Reflow anchoring	Resolve saved identity with index fallback, clamp entry offset and compensate scroll difference
 adapter	src/terminal/voice.rs::<Settings as Default>::default	Voice settings defaults	Initial voice configuration	Default disabled with automatic language, submit enabled, terminal-sensitive cursor, double-space timing and default model sources
@@ -1954,6 +1954,13 @@ adapter	src/session/returned.rs::Session::recover_returned	Pending reply and wri
 foreground	src/goal.rs::Goal::accept_stop	Parked goal run	Driver after refresh	Require original allocation and verb on a nonactive, stopped goal and consume before attempted mutation
 foreground	src/goal.rs::Goal::stop_request	Live goal snapshot	Terminal Enter	Capture allocation and normalized verb only for an active goal with a live run
 foreground	src/goal.rs::Goal::cancel_window	Goal run gate	Before goal publication	Retain the original gate through turn execution even if the session reloads
-foreground	src/goal.rs::StopRequest::cancel_if_running	Run gate and cancellation flag	Busy local stop	Check and signal inside the same critical section as retirement; does not guarantee observation
+foreground	src/goal.rs::StopRequest::cancel_if_running	Run gate and cancellation flag	Local stop at Enter	Latch a veto on the matching open run and signal the global flag only when busy; retirement uses the same critical section
 foreground	src/goal.rs::<CancelWindow as Drop>::drop	Run gate	Goal driver exit	Close the original cancellation gate without consuming parked command identity
 foreground	src/goal.rs::StopVerb::parse	Local text	Goal command parsing	Recognize exact /goal prefix and a single ASCII case-insensitive pause or clear operand after trimming whitespace
+foreground	src/goal.rs::<Completion as PartialEq>::eq	Completion identity	Paid goal edit	Compare process-local allocations, not repeated objective text
+foreground	src/goal.rs::<Run as PartialEq>::eq	Run identity	Pause or clear	Compare original allocations through parking
+foreground	src/goal.rs::Goal::active_run	Goal run allocation	Goal display and submission	Expose the current allocation only on a live launch
+foreground	src/goal.rs::Goal::can_continue	Goal cancellation gate	Goal continuation	Sample matching open run without a latched veto
+foreground	src/goal.rs::Goal::completion	Completion evidence	Goal edit	Expose a badge token only for completed goals
+foreground	src/goal.rs::Run::gate	Run mutex	Stop, retirement and continuation	Serialize local veto sampling and flag writes with run retirement
+adapter	src/terminal/view.rs::Screen::layout_frame	Screen and goal badge	Composer draw or off-screen hit test	Compose the visible panels and record run and completion evidence only on real composer draws

@@ -513,6 +513,10 @@ core terminal::tests::goal::goal_stop_while_busy
 core terminal::tests::goal::idle_goal_commands_are_direct_drafts
 core terminal::tests::goal::active_goal_preserves_ordinary_drafts
 core terminal::tests::goal::goal_stop_closed_window
+core terminal::tests::goal::goal_stop_targets_the_painted_run
+core terminal::tests::goal::goal_stop_ignores_offscreen_retargeting
+core terminal::tests::goal::goal_edit_uses_only_a_displayed_badge
+core terminal::tests::goal::completed_goal_survives_unchanged_inherited_settings
 core goal::tests::busy_stop_targets_one_parked_run
 core goal::tests::busy_stop_rejects_same_text_and_new_run
 core terminal::tests::guides::documented_commands
@@ -688,6 +692,8 @@ core agent::tool_cut::goal::checkpoint::checkpoint_refresh checkpointRefresh
 core agent::tool_cut::goal::missing::missing_transcript missingTranscript
 core agent::tool_cut::returned::console_returned consoleReturned
 core agent::tool_cut::retarget::delayed_goal delayedGoal
+core agent::tool_cut::retarget::successive_stops successiveStops
+core terminal::prebusy::direct_stop_vetoes_continuation_before_busy prebusyGoal
 core session::returned::tests::reload_published_prefix
 core session::returned::tests::settings_before_reservation
 core session::returned::tests::refuse_changed_evidence
@@ -784,6 +790,8 @@ core antigravity::busy_pick busyPick
 core antigravity::failed_google_login_does_not_publish_credentials_or_models
 core antigravity::agent_only_rechecks_consent_and_never_falls_back_after_failure
 core goal::goal_lifecycle goalLifecycle
+core goal::idle_edit_requires_visible_completion_before_paid_restart idleGoalEdit
+core goal::plain_idle_edit_requires_review_after_peer_completion
 core goal::goal_blocker goalBlocker
 core goal::goal_confirmation goalConfirmation
 core goal::goal_window_unknown goalWindowUnknown

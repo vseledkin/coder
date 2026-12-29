@@ -396,6 +396,12 @@ pub fn run(
             } else {
                 crate::terminal::status(&session, &route, store);
             }
+            // Plain input has no composer frame: retain the pre-unlock
+            // status across reclaim retries rather than trusting a reload.
+            let mut was_complete = session
+                .goal
+                .as_ref()
+                .is_some_and(|g| g.status == crate::goal::Status::Complete);
             let input = if let Some(text) = first.take() {
                 crate::terminal::delivered(&text);
                 crate::terminal::Input::from(text)
@@ -500,6 +506,9 @@ pub fn run(
                         continue;
                     }
                 } else if matches!(refresh, Refresh::Reloaded) {
+                    // Even a completed goal can have been replaced since the
+                    // previous prompt. Reload is not approval for a paid edit.
+                    was_complete = false;
                     driver.hints = Default::default();
                     route = session.record.route.clone();
                     driver
@@ -573,7 +582,13 @@ pub fn run(
                     continue;
                 }
                 if is_command(line) {
-                    match driver.slash(&mut session, &mut route, &input, &mut setup_message) {
+                    match driver.slash(
+                        &mut session,
+                        &mut route,
+                        &input,
+                        &mut setup_message,
+                        was_complete,
+                    ) {
                         Ok(true) => break,
                         Err(e)
                             if session.requires_reopen()
@@ -889,12 +904,23 @@ impl Console<'_> {
         route: &mut Route,
         input: &crate::terminal::Input,
         notice: &mut Option<String>,
+        was_complete: bool,
     ) -> Result<bool> {
         let line = input.text.trim_end();
         let (cmd, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let args = args.trim();
         if cmd == "/goal" {
-            self.goal(s, route, input, args)?;
+            self.goal(
+                s,
+                route,
+                input,
+                args,
+                was_complete
+                    && (!crate::terminal::enabled()
+                        || input.goal_complete.as_ref().is_some_and(|token| {
+                            s.goal.as_ref().and_then(crate::goal::Goal::completion) == Some(token)
+                        })),
+            )?;
             return Ok(false);
         }
         if cmd == "/model-info" && args.is_empty() {

@@ -674,3 +674,18 @@ fn channel_sample() {
     }
     crate::receipts::observe("channelSample.json", &rows);
 }
+
+#[cfg(test)]
+impl Control {
+    pub(crate) fn prebusy_fixture(
+        guard: crate::terminal::Guard,
+        input: mpsc::Receiver<Input>,
+    ) -> Self {
+        Self {
+            interactive: true,
+            input: Some(input),
+            _screen: Some(guard),
+            ..Self::base(Arc::default())
+        }
+    }
+}

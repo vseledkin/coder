@@ -54,13 +54,15 @@ const CLEAR: &str = "/goal clear";
 const PAUSE: &str = "/goal pause";
 const TEXT: &str = "checked alpha";
 const WAIT: Duration = Duration::from_secs(12);
-const GATES: [&str; 3] = ["settled", "received", "refreshed"];
-const RULERS: [&str; 5] = [
+const GATES: [&str; 4] = ["settled", "received", "refreshed", "before-debit"];
+const RULERS: [&str; 7] = [
     "Goal · active · inspect alpha",
     "Goal · paused · inspect alpha",
     "Goal · usage limited · inspect alpha",
     "Goal · paused · verify beta",
     "Goal · usage limited · verify beta",
+    "Goal · complete · inspect alpha",
+    "Goal · budget limited · inspect alpha",
 ];
 
 fn goal(g: &Value) -> u8 {
@@ -77,6 +79,8 @@ fn goal(g: &Value) -> u8 {
         ("inspect alpha", "usage_limited") => 3,
         ("verify beta", "paused") => 4,
         ("verify beta", "usage_limited") => 5,
+        ("inspect alpha", "complete") => 6,
+        ("inspect alpha", "budget_limited") => 7,
         _ => panic!("unexpected objective or status"),
     }
 }
@@ -89,6 +93,8 @@ struct Arm {
     pause: bool,
     sent: bool,
     phase: u8,
+    joined: Option<u8>,
+    probe: Option<crate::goal::StopRequest>,
 }
 
 thread_local! {
@@ -96,6 +102,16 @@ thread_local! {
 }
 
 impl Arm {
+    // Probe a detached clone, never the dispatcher's actual run slot.
+    fn eligible(&self, s: &Session) -> u8 {
+        let Some(request) = &self.probe else { return 0 };
+        let verb = if self.phase == 1 { PAUSE } else { CLEAR };
+        s.goal
+            .clone()
+            .is_some_and(|mut g| g.accept_stop(request, Some(verb)))
+            .into()
+    }
+
     fn report(&mut self, event: u8, a: u8, b: u8) {
         self.pipe.write_all(&[event, a, b]).unwrap();
     }
@@ -140,13 +156,22 @@ pub(in crate::agent) fn answer(
             "input_tokens":100,
             "input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5}
         });
-        if !arm.pause {
+        if arm.joined.is_none() && !arm.pause {
             usage["output_tokens"] = json!(7);
         }
         let message = json!({
             "type":"message", "role":"assistant",
             "content":[{"type":"output_text","text":TEXT}]
         });
+        if let Some(case) = arm.joined {
+            usage["cost_usd"] = json!(0.01);
+            if case != MISSING_OUTPUT {
+                usage["output_tokens"] = json!(if case == EXHAUST { 80 } else { 79 });
+            }
+            let call = json!({"type":"function_call", "call_id":"finish", "name":"update_goal",
+                "arguments":json!({"status":"complete"}).to_string()});
+            return Some(json!({"status":"completed", "output":[message,call], "usage":usage}));
+        }
         Some(json!({"status":"completed", "output":[message], "usage":usage}))
     })
 }
@@ -154,6 +179,12 @@ pub(in crate::agent) fn answer(
 pub(in crate::agent) fn settled(c: &Control) {
     ARM.with_borrow_mut(|arm| {
         let Some(a) = arm else { return };
+        if a.joined.is_some() {
+            let cancel = c.cancelled.load(Ordering::Relaxed);
+            let empty = c.queue().unwrap().lines().is_empty();
+            a.hold(0, b'S', cancel.into(), empty.into());
+            return;
+        }
         assert!(a.sent && !c.cancelled.load(Ordering::Relaxed));
         a.hold(0, b'S', 0, 0);
         let cancel = c.cancelled.load(Ordering::Relaxed);
@@ -167,7 +198,7 @@ pub(in crate::agent) fn settled(c: &Control) {
 pub(crate) fn idle(s: &Session) {
     ARM.with_borrow_mut(|arm| {
         if let Some(a) = arm {
-            a.report(b'I', goal(&json!(s.goal)), 0);
+            a.report(b'I', goal(&json!(s.goal)), a.eligible(s));
         }
     })
 }
@@ -175,6 +206,19 @@ pub(crate) fn idle(s: &Session) {
 pub(crate) fn received(input: &Input) {
     ARM.with_borrow_mut(|arm| {
         let Some(a) = arm else { return };
+        if a.joined.is_some() && a.sent {
+            a.phase += 1;
+            match (&input.origin, input.local_text(), a.phase) {
+                (crate::terminal::Origin::GoalStop(request), Some(PAUSE), 1)
+                | (crate::terminal::Origin::GoalStop(request), Some(CLEAR), 2) => {
+                    a.probe = Some(request.clone());
+                    a.hold(usize::from(a.phase), b'D', a.phase, 0);
+                }
+                (crate::terminal::Origin::Draft, Some(CLEAR), 3) => a.probe = None,
+                _ => panic!("wrong successive stop or origin"),
+            }
+            return;
+        }
         if a.sent && a.phase == 0 {
             let verb = match input.local_text() {
                 Some(CLEAR) => 1,
@@ -190,6 +234,13 @@ pub(crate) fn received(input: &Input) {
 pub(crate) fn refreshed(s: &Session, refresh: &Refresh) {
     ARM.with_borrow_mut(|arm| {
         let Some(a) = arm else { return };
+        if a.joined.is_some() && a.sent {
+            assert!(matches!(refresh, Refresh::Current));
+            if a.probe.is_some() {
+                a.report(b'R', a.phase, a.eligible(s));
+            }
+            return;
+        }
         if a.phase == 1 {
             let code = match refresh {
                 Refresh::Current => 1,
@@ -209,7 +260,11 @@ fn worker(role: u8) {
             .skip(1)
             .eq(ARGS.map(std::ffi::OsString::from))
     );
-    let peer = role >= 4;
+    dispatch_worker(role, None);
+}
+
+fn dispatch_worker(role: u8, joined: Option<u8>) {
+    let peer = joined.is_none() && role >= 4;
     let mut args = vec![
         "coder",
         "--no-bash",
@@ -233,12 +288,18 @@ fn worker(role: u8) {
         pause: role & 2 != 0,
         sent: false,
         phase: 0,
+        joined,
+        probe: None,
     }));
     assert_eq!(
         crate::dispatch(crate::Cli::try_parse_from(args).unwrap()).unwrap(),
         ExitCode::SUCCESS
     );
     let a = ARM.take().unwrap();
+    if let Some(case) = joined {
+        assert!(a.sent && a.phase == if case == CONTENDED { 2 } else { 3 });
+        return;
+    }
     assert_eq!((a.sent, a.phase), if peer { (false, 0) } else { (true, 2) });
 }
 
@@ -255,6 +316,10 @@ struct Tty {
 
 impl Tty {
     fn open(root: &Path, role: u8) -> Self {
+        Self::launch(root, role, ARGS)
+    }
+
+    fn launch(root: &Path, role: u8, args: [&str; 3]) -> Self {
         let path = root.join(format!("events-{role}"));
         mkfifo(&path, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
         let events = File::options()
@@ -282,7 +347,7 @@ impl Tty {
         let flags = tcgetattr(&slave).unwrap().local_flags;
         let child = Process(
             Command::new(env::current_exe().unwrap())
-                .args(ARGS)
+                .args(args)
                 .process_group(0)
                 .current_dir(root)
                 .env_clear()
@@ -503,6 +568,10 @@ struct Image {
 
 impl Image {
     fn read(dir: &Path) -> Self {
+        Self::with_tools(dir, 0)
+    }
+
+    fn with_tools(dir: &Path, tools: u64) -> Self {
         let path = dir.join(META);
         let mut file = File::options()
             .read(true)
@@ -526,7 +595,7 @@ impl Image {
             m["transcript_sha"] == crate::session::hex(&Sha256::digest(&history))
                 && m["transcript_bytes"] == history.len()
         );
-        assert!(m["billing_receipt"].is_null() && m["tool_calls"] == 0 && m["bash_calls"] == 0);
+        assert!(m["billing_receipt"].is_null() && m["tool_calls"] == tools && m["bash_calls"] == 0);
         assert!(m["last_billing_id"].as_str().is_some_and(|s| !s.is_empty()));
         assert!(
             !dir.join(PENDING).try_exists().unwrap()
@@ -650,23 +719,27 @@ impl Image {
     }
 }
 
-fn exercise(case: u8) -> [u64; 32] {
-    let peer = case & 1 != 0;
-    let pause = case & 2 != 0;
-    let command = if pause { PAUSE } else { CLEAR };
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path();
+fn fixture(root: &Path) -> [File; 4] {
     fs::create_dir(root.join("empty-bin")).unwrap();
     let config = json!({
         "provider":"openai-responses", "api_base":BASE, "auth":"none", "model":"local",
         "stream":false, "session_titles":"off", "project_instructions":false
     });
     fs::write(root.join("config.json"), config.to_string()).unwrap();
-    let gates = GATES.map(|name| {
+    GATES.map(|name| {
         let gate = File::create_new(root.join(name)).unwrap();
         gate.lock().unwrap();
         gate
-    });
+    })
+}
+
+fn exercise(case: u8) -> [u64; 32] {
+    let peer = case & 1 != 0;
+    let pause = case & 2 != 0;
+    let command = if pause { PAUSE } else { CLEAR };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let gates = fixture(root);
     let mut a = Tty::open(root, case);
     a.ready(0);
     a.draft(START);
@@ -847,4 +920,293 @@ fn delayed_goal() {
         assert_eq!(&r[27..], &[1, 1, 1 + peer, 1, 1 + peer]);
     }
     crate::receipts::observe("delayedGoal.json", &rows);
+}
+
+// Same one-cent reply, goal room +1 / 0 / unknown, and two controls.
+const EXHAUST: u8 = 1;
+const MISSING_OUTPUT: u8 = 2;
+const EARLY: u8 = 3;
+const CONTENDED: u8 = 4;
+const STOP_ARGS: [&str; 3] = [
+    "--exact",
+    "agent::tool_cut::retarget::successive_stops",
+    "--nocapture",
+];
+
+pub(super) fn before_debit(point: u8) {
+    ARM.with_borrow_mut(|arm| {
+        let Some(a) = arm else { return };
+        let Some(case) = a.joined else { return };
+        let cut = if case == EARLY {
+            super::Reserved
+        } else {
+            super::Recorded
+        };
+        if point == cut as u8 {
+            assert!(a.sent && a.phase == 0);
+            a.hold(3, b'B', point, 0);
+        }
+    });
+}
+
+fn stop_case(case: u8) -> [u64; 21] {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let gates = fixture(root);
+    let mut t = Tty::launch(root, case, STOP_ARGS);
+    t.ready(0);
+    t.draft(START);
+    let [cut, _] = t.event(b'B');
+    let early = case == EARLY;
+    assert_eq!(
+        cut,
+        if early {
+            super::Reserved as u8
+        } else {
+            super::Recorded as u8
+        }
+    );
+    let blocked = case == CONTENDED;
+    let missing = case == MISSING_OUTPUT;
+    let tools = u64::from(!early);
+    let dir = Host::NativePrint.directory(root);
+    let mut lock = Lock::new(&dir);
+    let image = || Image::with_tools(&dir, tools);
+    lock.sample(&dir);
+    let p = read(&dir.join(PENDING));
+    let m = read(&dir.join(META));
+    assert!(goal(&m["thread_goal"]) == 1 && m["model_calls"] == 0);
+    assert!(p["generation"] == m["generation"] && p["tool_calls"] == tools);
+    let tail = p["tail"].as_array().unwrap();
+    assert!(tail.len() == 3 && tail[0]["content"][0]["text"] == TEXT);
+    assert!(tail[1]["name"] == "update_goal" && tail[1]["call_id"] == "finish");
+    assert!(tail[2]["type"] == "function_call_output" && tail[2]["call_id"] == "finish");
+    let args: Value = serde_json::from_str(tail[1]["arguments"].as_str().unwrap()).unwrap();
+    assert!(args == json!({"status":"complete"}));
+    let preview = if early {
+        assert!(tail[2]["output"] == super::MISSING);
+        0
+    } else {
+        let g: Value = serde_json::from_str(tail[2]["output"].as_str().unwrap()).unwrap();
+        goal(&g)
+    };
+    assert_eq!(p["usage"].get("output_tokens").is_none(), missing);
+    t.frame(busy);
+    for cmd in [PAUSE, CLEAR] {
+        t.send(cmd);
+        t.frame(|v| busy(v) && composer(v) == Some(cmd));
+        t.send("\r");
+    }
+    t.send("z");
+    t.frame(|v| busy(v) && composer(v) == Some("z") && !v.contains("take back"));
+    t.send("\x15");
+    t.frame(|v| busy(v) && v.contains("Write to the model"));
+    assert!(read(&dir.join(PENDING)) == p && read(&dir.join(META)) == m);
+    gates[3].unlock().unwrap();
+    let [cancel, empty] = t.event(b'S');
+    assert_eq!([cancel, empty], [1, 1]);
+    lock.sample(&dir);
+    let paid = image();
+    let order = if early {
+        "session user model_call assistant usage"
+    } else {
+        "session user model_call assistant tool_start tool_end usage"
+    };
+    assert!(
+        paid.log
+            .iter()
+            .map(|e| e["type"].as_str().unwrap())
+            .eq(order.split_whitespace())
+    );
+    let u = paid.log.last().unwrap();
+    assert!(u["billing_id"] == p["stamp"]["id"] && u["billing_id"] == paid.m["last_billing_id"]);
+    assert!(u["provider_cost_usd"] == 0.01 && u["cache_measured"] == true);
+    let output: u64 = match case {
+        EXHAUST => 80,
+        MISSING_OUTPUT => 0,
+        _ => 79,
+    };
+    for v in [u, &paid.m] {
+        assert!(v["turn"] == 1 && v["cost_known"] == true && v["cost_usd"] == 0.01);
+        assert!(
+            v["input_tokens"] == 100 && v["cached_tokens"] == 80 && v["cache_write_tokens"] == 5
+        );
+        assert!(v["usage_complete"] == !missing && v["output_tokens"] == output);
+    }
+    let g = &paid.m["thread_goal"];
+    let used = g["tokens_used"].as_u64().unwrap();
+    assert_eq!(used, if missing { 0 } else { 20 + output });
+    assert!(g["estimated"] == missing && paid.m["model_calls"] == 1);
+    let history: Value = serde_json::from_slice(&paid.history).unwrap();
+    assert!(history["items"].as_array().unwrap()[1..] == tail[..]);
+    let committed = paid.goal();
+    assert_eq!(
+        committed,
+        match case {
+            EXHAUST => 7,
+            MISSING_OUTPUT => 3,
+            EARLY => 1,
+            _ => 6,
+        }
+    );
+    assert_eq!(preview, if early { 0 } else { committed });
+    gates[0].unlock().unwrap();
+
+    // Pause is held after dequeue, before reclaim. Interrupt is a separate
+    // receipt; it parks Active only, never overwrites a committed ending.
+    let parked = t.event(b'I')[0];
+    assert_eq!(t.event(b'D'), [1, 0]);
+    lock.sample(&dir);
+    let before = image();
+    assert_eq!(parked, if early { 2 } else { committed });
+    assert_eq!(before.goal(), parked);
+    let [interrupt, result] = before.log.strip_prefix(paid.log.as_slice()).unwrap() else {
+        panic!("missing interrupted result")
+    };
+    let interrupted = interrupt["type"] == "interrupt"
+        && result["type"] == "result"
+        && result["status"] == "interrupted";
+    assert!(interrupted && result["usage"]["model_calls"] == 1 && before.m["status"] == "idle");
+    assert!(
+        before.m["last_billing_id"] == u["billing_id"]
+            && before.m["thread_goal"]["tokens_used"] == used
+    );
+    t.frame(|v| quiet(v) && ruler(v) == parked && v.contains("Interrupted"));
+    if blocked {
+        lock.file.try_lock().unwrap();
+    }
+    gates[1].unlock().unwrap();
+    // A failed reclaim loops directly to the second receive, with neither
+    // refresh nor another idle event. Keep the competing lease until then.
+    let pause_gate = if blocked {
+        0
+    } else {
+        let [phase, accepts] = t.event(b'R');
+        assert_eq!([phase, accepts], [1, 1]);
+        // Even a declined pause must no longer be eligible on the same goal.
+        let [live, again] = t.event(b'I');
+        assert_eq!(live, if missing { 2 } else { parked });
+        assert_eq!(again, 0);
+        accepts
+    };
+    assert_eq!(t.event(b'D'), [2, 0]);
+    let first = image();
+    let wrote = first.replaced(&before);
+    assert!(first.retained(&before));
+    assert_eq!(wrote, missing || early);
+    if wrote {
+        let mut expected = before.m["thread_goal"].clone();
+        expected["status"] = json!("paused");
+        assert!(first.m["thread_goal"] == expected);
+    } else {
+        assert!(first.fixed(&before));
+    }
+    let diagnostic = if blocked {
+        "Session in use. Goal command dropped"
+    } else if wrote {
+        "Goal paused. Use /goal resume"
+    } else {
+        "This goal has ended"
+    };
+    t.send("q");
+    t.frame(|v| {
+        quiet(v) && ruler(v) == first.goal() && v.contains(diagnostic) && composer(v) == Some("q")
+    });
+    t.send("\x15");
+    t.frame(|v| quiet(v) && v.contains("Ask anything"));
+    if blocked {
+        lock.file.unlock().unwrap();
+    }
+    lock.sample(&dir);
+    gates[2].unlock().unwrap();
+    let [phase, clear_gate] = t.event(b'R');
+    assert_eq!([phase, clear_gate], [2, u8::from(blocked)]);
+    let [second_live, again] = t.event(b'I');
+    assert_eq!(again, 0);
+    lock.sample(&dir);
+    let second = image();
+    assert_eq!(second_live, second.goal());
+    assert_eq!(second_live, if blocked { 0 } else { first.goal() });
+    assert!(if blocked {
+        second.replaced(&first) && second.retained(&first)
+    } else {
+        second.fixed(&first)
+    });
+    let message = if blocked {
+        "Goal cleared."
+    } else {
+        "Goal changed or no longer current"
+    };
+    t.frame(|v| quiet(v) && ruler(v) == second_live && v.contains(message));
+    // Only an explicit, fresh, unbound idle command can now clear a survivor.
+    let fresh = if second_live != 0 {
+        t.draft(CLEAR);
+        let [state, frame, notice] = t.outcome("k");
+        assert_eq!([state, frame, notice], [0, 0, 1]);
+        notice
+    } else {
+        0
+    };
+    t.join();
+    lock.sample(&dir);
+    assert_eq!(lock.digits, 221111);
+    let end = image();
+    assert!(end.goal() == 0 && end.retained(&before));
+    for k in [
+        "model_calls",
+        "cost_usd",
+        "cost_known",
+        "usage_complete",
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+    ] {
+        assert!(end.m[k] == paid.m[k] && end.m[k] == result["usage"][k]);
+    }
+    assert!(if blocked {
+        end.fixed(&second)
+    } else {
+        end.replaced(&second)
+    });
+    [
+        case.into(),
+        cut.into(),
+        preview.into(),
+        cancel.into(),
+        empty.into(),
+        committed.into(),
+        used,
+        u["usage_complete"].as_bool().unwrap().into(),
+        interrupted.into(),
+        parked.into(),
+        pause_gate.into(),
+        first.goal().into(),
+        wrote.into(),
+        clear_gate.into(),
+        second_live.into(),
+        second.replaced(&first).into(),
+        fresh.into(),
+        end.goal().into(),
+        events(&end.log, "usage").len() as u64,
+        (end.m["cost_usd"].as_f64().unwrap() * 100.0).round() as u64,
+        lock.digits,
+    ]
+}
+
+#[test]
+fn successive_stops() {
+    if let Ok(role) = env::var(CHILD) {
+        let case = role.parse::<u8>().unwrap();
+        assert!(case <= CONTENDED && env::var_os("CODER_TEST_RECEIPTS").is_none());
+        assert!(
+            env::args_os()
+                .skip(1)
+                .eq(STOP_ARGS.map(std::ffi::OsString::from))
+        );
+        dispatch_worker(case, Some(case));
+        return;
+    }
+    let rows = [0, EXHAUST, MISSING_OUTPUT, EARLY, CONTENDED].map(stop_case);
+    crate::receipts::observe("successiveStops.json", &rows);
 }

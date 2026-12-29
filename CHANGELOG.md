@@ -13,9 +13,11 @@
 
 ### See the current goal
 
-- The line above the input now names the goal's state and objective at every
-  terminal width, including while a menu is open. It used to be a footer hint
-  that disappeared next to a long model name, Bash or cost.
+- The goal has its own line above the input, even with the slash menu open.
+  Narrow windows show less detail.
+- Full-screen pause and clear no longer switch to a newer run between draw
+  and Enter. If a different terminal completes the goal, check `/goal`
+  before retrying an edit. Editing a completed goal can start paid work.
 - The footer always says `bash on`, in the same green as `voice on`, or
   `bash off`. The cache label is now `cache: 93%` and hides when it does not fit.
 

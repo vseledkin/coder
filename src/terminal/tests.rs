@@ -8,7 +8,7 @@ use crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
 use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, style::Modifier};
 use std::sync::{atomic::AtomicBool, mpsc};
 
-fn draw(screen: &mut Screen, w: u16, h: u16) -> Buffer {
+pub(super) fn draw(screen: &mut Screen, w: u16, h: u16) -> Buffer {
     // Existing layout snapshots inspect the settled view. Timing tests below
     // drive the same refresh and paint operations at explicit boundaries.
     let now = std::time::Instant::now();

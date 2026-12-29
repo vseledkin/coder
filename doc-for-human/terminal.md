@@ -20,18 +20,18 @@ open Sessions only. The command never sends a prompt or grants Bash access.
 
 ## Work toward a goal
 
-Set one objective for the current conversation. For example, in a chat with
-Bash already enabled:
+Set one objective for the current conversation. **Starting or resuming a goal
+can make multiple paid requests.** A goal never enables Bash. For example,
+in a chat with Bash already enabled:
 
 ```text
 /goal Reproduce the parser failure, fix it and run the parser tests.
 ```
 
-This starts work immediately and **can make multiple paid requests**. Coder
-continues after a progress reply until the model reports completion, a blocker
+This starts work immediately. Coder continues after a progress reply until the model reports completion, a blocker
 or a pause, you interrupt, or a limit is reached. The model is asked to verify
 the whole objective. A completion report is not independent proof of success.
-Review the results and file changes. A goal never enables Bash.
+Review the results and file changes.
 
 If Bash is enabled, the order of calls in one reply matters. A command
 before an accepted stop can run. Later commands in that reply are skipped;
@@ -47,9 +47,9 @@ before resuming; reopening the chat does not retry the refused command.
 |---|---|
 | `/goal` | Show the objective, status, active time and token usage locally, even during a full-screen reply. |
 | `/goal pause` | Pause the run. In full-screen chat, Esc or Ctrl+C also interrupts it. |
-| `/goal edit` | Edit the current objective. In plain mode use `/goal edit NEW OBJECTIVE`. Editing keeps usage; a paused goal stays paused. |
+| `/goal edit` | Open the editor (Esc cancels) or use `/goal edit NEW OBJECTIVE` in either mode. Usage and the budget stay with the goal. A paused goal stays paused. |
 | `/goal resume` | Explicitly continue a paused, blocked or usage-limited goal. |
-| `/goal clear` | Remove the current goal, not the chat history or file changes. |
+| `/goal clear` | Remove the goal, not earlier charges, chat history or file changes. |
 | `/goal --budget 20000 OBJECTIVE` | Start with a positive token budget. |
 
 In full-screen chat the line above the input shows the goal's state and the
@@ -66,6 +66,13 @@ and used 27 of 100 tokens. Check the test output before trusting that report.
 
 ![Example terminal output for /goal: complete, objective Check the parser tests, 27 of 100 tokens used](screenshots/goal.png)
 
+**Editing a completed goal restarts work and can cost money.** An inline
+edit can send images named in the command. If another terminal completed
+the goal, Coder may refuse your edit. At the idle prompt, check `/goal`.
+In full-screen chat, widen the window until you see `Goal · complete`.
+Submit again only if you intend to restart. In plain chat, send one line
+at a time and wait for the result.
+
 Replacing an unfinished goal asks for confirmation in full-screen chat. In
 plain mode clear it first. Reopening a session never starts work by itself;
 use `/goal resume`. A fork does not inherit an active run. A blocked run can
@@ -76,7 +83,9 @@ In full-screen chat, `/goal pause` and `/goal clear` target the active run
 shown when you press Enter. If another terminal edits that goal before
 Coder can apply the command, Coder drops it instead of changing the new
 objective. Check `/goal` and submit the command again if you still want it.
-Stopping a run does not undo work or charges already incurred.
+Wait for the result before sending another stop. `Interrupted` describes
+the turn, not necessarily the saved goal. An answer can still count and
+leave the goal complete or at its budget limit. Check `/goal` before retrying.
 
 If another terminal edits the goal while yours is idle, `/goal resume` uses
 the updated objective. A title change alone is fine. If the saved session ID

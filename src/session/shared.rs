@@ -128,7 +128,12 @@ impl Session {
             // A temporary --model can legitimately use a different window.
             && (self.run_options.model.is_some()
                 || saved["context_window"] == self.record.config["context_window"])
-            && ["progress_updates", "status_line", "compaction", "pricing_per_token"]
+            // Compare the same effective value that open_locked inherits.
+            // Otherwise a missing saved setting can force a reload on every
+            // Enter, invalidating even a newly drawn completion badge.
+            && saved.get("compaction").or_else(|| settings.get("compaction").filter(|v| !v.is_null()))
+                == self.record.config.get("compaction")
+            && ["progress_updates", "status_line", "pricing_per_token"]
             .iter()
             .all(|key| saved.get(key) == self.record.config.get(key))
         {

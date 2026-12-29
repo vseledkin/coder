@@ -27,6 +27,13 @@ Check the peer's objective **before** the fresh command. A stale clear and
 a fresh clear can produce the same final screen. Test cancellation separately
 with the old screen and the new run sharing one flag.
 
+Test Enter before the busy indicator (`terminal::prebusy::`) and between a
+status update and redraw. A mouse hit-test is not a draw. For two stops,
+`successive_stops` checks each write: a missed lock drops one command, but
+a refused pause can consume permission for both. For `idle_edit_requires`,
+compare plain and full-screen edits before and after peer completion. Check
+actual requests, image collection and billing, not just the final label.
+
 For a [refused goal launch](../verification/system.md#who-pays-when-a-goal-loses-permission-to-launch),
 run `sigil_tty_guard::goal_park` as well as `goal_prefix`. Check usage **before**
 reopen and after two reopens. A single lifetime charge can hide lost goal units.

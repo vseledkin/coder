@@ -59,6 +59,7 @@ impl Console<'_> {
         route: &Route,
         input: &Input,
         args: &str,
+        saw_completion: bool,
     ) -> Result<()> {
         let current = || {
             s.goal
@@ -93,12 +94,23 @@ impl Console<'_> {
             (None, "resume") if rest.is_empty() => current()?,
             (None, "edit") => {
                 let mut goal = current()?;
+                ensure!(
+                    !rest.is_empty() || terminal::enabled(),
+                    "Use /goal edit OBJECTIVE"
+                );
+                let restart = goal.status == Status::Complete;
+                ensure!(
+                    !restart || saw_completion,
+                    "Editing a completed goal starts a potentially paid turn. Check /goal and submit again to proceed. In full screen, widen the window until the complete label is visible."
+                );
                 let text = if rest.is_empty() {
-                    ensure!(terminal::enabled(), "Use /goal edit OBJECTIVE");
+                    let help = if restart {
+                        "Enter restarts the goal and may incur charges · Esc cancels"
+                    } else {
+                        "Enter saves · Esc cancels"
+                    };
                     let _questions = dialog::Questions;
-                    let Some(text) =
-                        dialog::text("Edit goal", "Enter saves · Esc cancels", &goal.objective)
-                    else {
+                    let Some(text) = dialog::text("Edit goal", help, &goal.objective) else {
                         return Ok(());
                     };
                     text

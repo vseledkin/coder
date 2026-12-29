@@ -813,6 +813,15 @@ fn deliver_queue(
     Ok(sent)
 }
 
+#[cfg(test)]
+pub(crate) fn prebusy_continue(
+    session: &mut Session,
+    route: &Route,
+    control: &Control,
+) -> Result<bool> {
+    continue_goal(session, route, control)
+}
+
 // Both interpreters call this only after finalizing the previous view and
 // checking their remaining turn allowance. Never consume a queued prompt.
 fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Result<bool> {
@@ -833,7 +842,19 @@ fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Res
         trace_mark(session, TracePoint::Declined, 0);
         return Ok(false);
     }
+    // Sample this allocation before checking generic cancellation. A busy
+    // stop must still report Interrupted; an earlier stop can only veto
+    // the next reminder because begin() reset the generic flag.
+    let permitted = session
+        .goal
+        .as_ref()
+        .is_some_and(crate::goal::Goal::can_continue);
     control.check()?;
+    if !permitted {
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Declined, 0);
+        return Ok(false);
+    }
     check_cost(session, control)?;
     let note = session
         .goal

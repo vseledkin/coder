@@ -85,15 +85,15 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 PINS = {
     'bench': '615b6db0947f753dd94916a96931054c0daf2c97591e6d6e22a3f5c78c139dc7',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
-    'external': '761593087d6c32968a81d84f1f721c749ad752d134edb96ffd8270f88d4cf07f',
+    'external': '85817cae56bd3fcc544cbfcc765ec5d03eebd1ab5a670262fa43515529018e45',
     'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
-    'native': '5db7d3771eb990533c857a635ff0f1fa6058d90d46e04a0e8b492c0c56c1ce92',
+    'native': 'c9f00e60b21c2c20503eaa12d819cae4ff7c68d0553dbd0d82f58bb5823802e4',
     'offline': '9df964c68afc953e7400306e06bb5525ad133f7df892d14725c30a4ee37bf0a5',
     'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
-    'route': '8d6ed4294e449e8c4b0adb8052494eee196817533ddd29e755e5d89e41e6f129',
-    'scope': 'c37e9d729565c22445f1115ca501c16e7eed9b1d837dd384083802940b32613f',
-    'sigil': '80e793fec3acd49686e5a69a35011a6803102ef99491d6f42428bcace72c211f',
-    'voice': 'cf4a6505f404baa059fa4296566640ac0ce83347d59e9a9ffb9f6481952486f1',
+    'route': '2743cbece0b7578b39593703e26754ae7ee301eada13cc35b2b94359a53df2d1',
+    'scope': 'effbacc51b84254127f4d1dce012de1dad9e8441cf5432c560543f48eae73388',
+    'sigil': '54a48d01504f9f59e4326578bd4a92ce077afb5edd94a2e772e3f03ce84f2e6b',
+    'voice': '521e85085da4936966dde593c6c44505f96129d932932355d3bfbb8222e8da11',
 }
 
 
@@ -346,7 +346,7 @@ def probes(lines):
         ('benchmarks/sigil_full.rs', 93, 'scripted_batch', 'overhead_observations', 'review drift: bench'),
         ('src/images.rs', 427, 'continue;', 'break;', 'review drift: native'),
         ('src/images.rs', 389, '== 0', '!= 0', 'review drift: native'),
-        ('src/console.rs', 974, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
+        ('src/console.rs', 1000, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
         ('src/coderscope.rs', 118, ' || ', ' && ', 'review drift: scope'),
         ('src/agent/planner.rs', 245, 'Self::Stopped', 'Self::Passed', 'review drift: offline'),
         ('src/maintenance.rs', 331, 'bin ==', 'bin !=', 'review drift: install'),
@@ -361,7 +361,7 @@ def probes(lines):
         ('crates/coder-scope/src/live.rs', 267, '< 4', '<= 4', 'review drift: scope'),
         ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),
         ('src/antigravity.rs', 269, 'end_turn', 'early_stop', 'review drift: external'),
-        ('src/agent.rs', 1250, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
+        ('src/agent.rs', 1271, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
         ('src/agent/loopback.rs', 657, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
          'review drift: external'),
@@ -397,8 +397,8 @@ def guide_block(lines, label):
 SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
 SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
-    'route.catalog': '1d18eabdab6bd06824f73b2cfcaa2e73b577fcc97c8e17136fc7d414e25ccd1f',
-    'scope.reconnect': 'e531b3fd6dcf85d7c9e7184de6f576005d0175d0fc081d73465f26e995f7e903',
+    'route.catalog': 'e5987eb5d7c80f3e4b8d5a08ef387e2025437f9177bf4822ddcb23bddf89117b',
+    'scope.reconnect': '893188ca4ac5a69db82e9f73f813621b4487ef8214d5e32c34a3191ced66031f',
     'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
 }
 
@@ -606,7 +606,7 @@ EDGE_RULES = {
                  'fresh-recovery>keep-pin-a>select-a>post-a>retry-503>same-recovery>select-a>post-a '
                  'later:new-chat>empty-pin>latched>strip>fresh-recovery>select-b>pin-b>post-b'),
     'image': ('route.catalog', 'route.gateway-image-limit', 'stream,options,image,status,step,credential,pin,recovery',
-              'src/transport.rs:925-947', 'src/agent.rs:1043-1055',
+              'src/transport.rs:925-947', 'src/agent.rs:1064-1076',
               'default:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
               'select-a>post-image>image-422>remove>save>discard>turn-limit '
               'changed:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
@@ -687,23 +687,23 @@ EDGE_RULES = {
 # Only these joins use supported parents. EDGE_RULES fixes the exact IDs.
 LOCAL_EDGES = {'acp-open', 'acp-refresh', 'return', 'run-mode', 'run-isolation', 'run-match'}
 EDGE_PINS = {
-    'consent': '1376788411db11a3b650cdf9d2122ce84cb625b4660d650ea721d76d57bd199c',
+    'consent': '2b66ad8bae4f78906c5552a16cd57ec50fcd9eeae5e46a0be52a83b502d8e7a3',
     'phase': '35aeb2a73b190e94fa6bcb6ae61b9352af8aa03b30d94c4f5d01caf205758ad5',
-    'pressure': 'd86585b0892eb19a1c3e4b6ab428d6751bfa92750bdc24c393597b76d1cb6d18',
+    'pressure': 'fa947369cddea0949f218e46881139208cb78bfb4bc4aaf3870898a7813bd061',
     'discovery': '8f772df49cfdecd16f2a7fd14859729fd6bfd5a4602674e237ac5444e408870b',
     'deployment': '4fea75114bcf30951ce3b2df67a12a3cadd0a82085a97ec14cea1ce06fc4ecfc',
     'identity': '9bbcd789e2c657783eb058dc26d058207fa278e40a874e308cffd1a966ae13dd',
-    'image': '5813823ce8d75aa418e6290dd5e5f74f29e7cba03000226e763882336d3e00f9',
+    'image': '5290117b23da776c7150600cf0d5664a5c8ea197e247e8dd5f5c0af30cf42f7e',
     'acp-open': 'b0acdf4107413d9c95de03e8163cab189cea4326e7908cca13b61621af78c7af',
     'acp-refresh': 'ab67d3eeb6464b3b143051d17d7b24587ef68870f448274f51900065f51de69d',
-    'return': 'b34a07f8eaef467e5297ee5474ed46e73b331c5694004f30fb19aae12cdbad5d',
+    'return': 'aca984f3c7e6ed9ae3e9cad8f9eb4f48f7bfc04f2a692c0a1af86a0d43299c36',
     'run-mode': 'ae7acbc522bbd61342169c937d79d28a13ac55a8ac57930a890a23b1bc20c847',
     'run-isolation': '61619e8c44952b0523544ce9a24adf3c8da7b17e2596f5a1fd69225a5715cc8c',
     'run-match': 'f4b56b06d757dd154eb0dc149aa0abf773b8a0c13ad7f1ea41171f3a92131970',
-    'scope-handoff': '07be73af03435f82a61979b62e301cab3cccdcffcf8a111b447a6224d49991ea',
+    'scope-handoff': '20b12ec61e60d96f31913986a940022d8f39edca65c9d0216ac46cfb428cb503',
     'scope-overlap': '409256d8feb73f190d701d65e3d43be609d501cb53470ac96a3f50dde290d03d',
-    'scope-order': 'dc89ed8b4fd395469b983f6e849def334fa62ea7736707f3e2deb49f0679871b',
-    'scope-restart': '22724c90717288d6c17f0592c6f21c745d68f9c23b743f5fb5e4b4f2d7a4d9d5',
+    'scope-order': 'a8b0ef0f89db2117ca4c81c79af19c73e80765b376a947fab2f16859f9441f1a',
+    'scope-restart': 'e2204cd13d013ef48380414c19fe0d6671f34c88aeb84d6bbea6ceab4fc043e6',
 }
 
 
@@ -823,7 +823,7 @@ def edge_probes(lines, profiles):
         trial[i] = trial[i].replace(old, new)
         reject(trial, reason + ': ' + edge)
     changes = [('phase', 'src/antigravity.rs', 246, 'false', 'true'),
-               ('image', 'src/agent.rs', 1048, '== 400', '!= 400'),
+               ('image', 'src/agent.rs', 1069, '== 400', '!= 400'),
                ('acp-open', 'src/acp.rs', 155, '!p.accepts_editor_mcp()', 'p.accepts_editor_mcp()'),
                ('acp-open', 'src/sdk/google.rs', 62, 'cfg!(feature = "vertex")', 'true'),
                ('acp-refresh', 'src/config.rs', 594, 'expected.select_model(&next.model);', ''),

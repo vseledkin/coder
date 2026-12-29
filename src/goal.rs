@@ -35,30 +35,57 @@ impl StopVerb {
     }
 }
 
+// This allocation, not the objective or saved status, identifies a launch.
+#[derive(Debug, Default)]
+struct Gate {
+    retired: bool,
+    veto: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Run(Arc<Mutex<Gate>>);
+
+impl PartialEq for Run {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Run {
+    fn gate(&self) -> std::sync::MutexGuard<'_, Gate> {
+        self.0.lock().expect("goal cancellation gate poisoned")
+    }
+}
+
 /// An active goal screen may request one local mutation of this particular run.
 /// Neither saved text nor a reloaded goal can recreate the allocation.
 #[derive(Clone)]
 pub(crate) struct StopRequest {
-    run: Arc<Mutex<bool>>,
+    run: Run,
     command: StopVerb,
 }
 
 // A retired run still identifies its parked goal but cannot interrupt a
 // later turn. Serialize the check AND store with the driver's retirement.
 impl StopRequest {
-    pub(crate) fn cancel_if_running(&self, cancel: &AtomicBool) {
-        let open = self.run.lock().expect("goal cancellation gate poisoned");
-        if *open {
-            cancel.store(true, Ordering::Relaxed);
+    pub(crate) fn cancel_if_running(&self, busy: Option<&AtomicBool>) {
+        let mut gate = self.run.gate();
+        if !gate.retired {
+            // Before Active(true) there is no safe global flag to set and
+            // begin() can still reset it. Keep a veto on this run instead.
+            gate.veto = true;
+            if let Some(cancel) = busy {
+                cancel.store(true, Ordering::Relaxed);
+            }
         }
     }
 }
 
-pub(crate) struct CancelWindow(Arc<Mutex<bool>>);
+pub(crate) struct CancelWindow(Run);
 
 impl Drop for CancelWindow {
     fn drop(&mut self) {
-        *self.0.lock().expect("goal cancellation gate poisoned") = false;
+        self.0.gate().retired = true;
     }
 }
 
@@ -86,8 +113,22 @@ impl Status {
     }
 }
 
+// An edit can restart paid work. Only a clone of this particular
+// completion can authorize a full-screen restart; a peer reload or
+// another launch (even with identical text) has a new allocation.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Completion(Arc<()>);
+
+impl PartialEq for Completion {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Goal {
+    #[serde(skip)]
+    completion: Completion,
     pub(crate) objective: String,
     pub(crate) status: Status,
     token_budget: Option<u64>,
@@ -99,7 +140,7 @@ pub(crate) struct Goal {
     started: Option<Instant>,
     // Retained through settlement and parking for delivery after idle unlock.
     #[serde(skip)]
-    run: Option<Arc<Mutex<bool>>>,
+    run: Option<Run>,
     #[serde(skip)]
     turn: u32,
     #[serde(skip)]
@@ -109,6 +150,7 @@ pub(crate) struct Goal {
 impl Goal {
     pub(crate) fn new(objective: &str, budget: Option<u64>) -> Result<Self> {
         let mut goal = Self {
+            completion: Completion::default(),
             objective: String::new(),
             status: Status::Paused,
             token_budget: budget,
@@ -148,7 +190,8 @@ impl Goal {
         );
         self.status = Status::Active;
         self.started = Some(Instant::now());
-        self.run = Some(Arc::new(Mutex::new(true)));
+        self.run = Some(Run::default());
+        self.completion = Completion::default();
         self.turn = 1;
         self.requested = None;
         Ok(())
@@ -162,12 +205,24 @@ impl Goal {
         self.run.clone().map(CancelWindow)
     }
 
+    pub(crate) fn completion(&self) -> Option<&Completion> {
+        (self.status == Status::Complete).then_some(&self.completion)
+    }
+
+    pub(crate) fn active_run(&self) -> Option<&Run> {
+        self.run.as_ref().filter(|_| self.active())
+    }
+
+    pub(crate) fn can_continue(&self) -> bool {
+        self.active_run().is_some_and(|run| {
+            let gate = run.gate();
+            !gate.retired && !gate.veto
+        })
+    }
+
     pub(crate) fn stop_request(&self, command: StopVerb) -> Option<StopRequest> {
-        if !self.active() {
-            return None;
-        }
         Some(StopRequest {
-            run: self.run.clone()?,
+            run: self.active_run()?.clone(),
             command,
         })
     }
@@ -177,10 +232,7 @@ impl Goal {
         if self.started.is_some()
             || self.status == Status::Active
             || local.and_then(StopVerb::parse) != Some(request.command)
-            || !self
-                .run
-                .as_ref()
-                .is_some_and(|r| Arc::ptr_eq(r, &request.run))
+            || self.run.as_ref() != Some(&request.run)
         {
             return false;
         }

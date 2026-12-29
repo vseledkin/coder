@@ -1097,6 +1097,65 @@ stores with retirement under one run-local mutex. They do not guarantee that
 a stop arrives before a send, that work observes the flag, or that the whole
 terminal implements the model under every interleaving.
 
+### From a displayed goal to a writer decision
+
+Three decisions happen at different times: which run Enter addresses,
+whether another reminder may be saved, and which command the writer may
+apply after reacquiring the session. The first answer can still cost money.
+
+* [LeasedMail](Coder/System/LeasedMail.lean) reserves the head already
+  present at reclaim. [ScreenDecision.decision](Coder/System/ScreenDecision.lean)
+  matches the exact optional post and verdict to the one-command driver
+  and the audited lifecycle after filtering the raw history. `silent`
+  distinguishes no post from a writer refusal. Direct commands at this
+  layer have already passed command classification and consent checks.
+* [Occurrence.delivery](Coder/System/Occurrence.lean) identifies the exact
+  Enter **and** its last draw by matching earlier puts with all earlier
+  pops. In `Witness.identical`, two pauses carry identical data. A lock
+  miss drops the first; the saved pause must come from the second draw.
+  In contrast, a delivered but refused pause consumes the run's permission.
+  [Successive.twins](Coder/System/Successive.lean) and `successive_stops`
+  compare five native PTY schedules, including exact budget exhaustion and
+  missing output. Compare both command decisions and writes **before** a
+  fresh clear. Equal final charges and an empty goal do not distinguish them.
+* [DriverVersion.settlement](Coder/System/DriverVersion.lean) ties a posted
+  reply to the authorized dispatch and the command supplying its objective
+  and budget, even across equal-text edits. This uses a normalized reply.
+  [PhysicalClose](Coder/System/PhysicalClose.lean) separately checks when
+  stamped attempts justify closing a turn; an intermediate tool answer
+  is not enough. This does not derive every normalized reply from the wire.
+* [ContinueCut](Coder/System/ContinueCut.lean) enforces the run-local veto
+  on subsequent logical issues, not the initial request or settlement.
+  `direct_stop_vetoes_continuation_before_busy` checks both verbs at six
+  cuts against `prebusyGoal`. A pre-busy stop survives the cancellation
+  flag reset. A busy stop still reports `Interrupted`. A retired stop does
+  neither to a new run. The fixture injects a settled reply and checks the
+  saved reminder and journal, not a second HTTP request. This is a sample,
+  not atomic exclusion of sends, tool work or retries.
+
+### When an edit would start paid work
+
+A paused goal can be edited locally. Editing a completed goal launches a
+new run. [EditReview.authorized](Coder/System/EditReview.lean) requires
+pre-unlock completion, no reload, spending approval and persistence. For a
+composer draft, the last displayed badge must fit and belong to the same
+allocation. A mouse layout isn't a draw. A hidden frame invalidates the
+badge. The Rust token is process-local: clones share it; launching or
+reloading creates a new one. A missing saved compaction setting uses its
+inherited value for the refresh comparison, avoiding perpetual reload.
+
+[EditReplay](Coder/System/EditReplay.lean) compares four two-writer PTY
+schedules on each engine (`idleGoalEdit`): peer pause, reviewed completion,
+stale completion and retry after contention. Only the reviewed restart
+sends another request, with 46 of 100 units left. A separate plain-input
+test checks both missing and present image references: an initially stale
+edit must neither report a missing image nor reach the local server; a
+fresh edit after review sends the image. Plain chat checks the status at
+the prompt, not when bytes were typed. These models assume fresh token
+allocation, supplied lock and reload outcomes and a serialized writer.
+They do not prove human attention, approval of pre-buffered input, a
+visible dialog hint at every height or general session reconciliation.
+
 ### Who pays when a goal loses permission to launch?
 
 A tool refusal does not undo the model reply. In a borrowed Sigil terminal,

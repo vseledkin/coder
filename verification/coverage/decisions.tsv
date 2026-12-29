@@ -4020,6 +4020,18 @@ Coder.System.Continuation.seed	L3	theorem	integration	Derive both opening replay
 Coder.System.Continuation.single_user	L0	theorem	integration	Count the unique submission tag in that encoding.
 Coder.System.Continuation.text	L0	definition	integration	Filter supplied IDs into ordered text parts.
 Coder.System.Continuation.tools	L1	definition	integration	Apply the local active/no-shell offer rule.
+Coder.System.ContinueCut.Demo.answer	L2	definition	integration	Delay the indicator and settle one supplied reply..
+Coder.System.ContinueCut.Demo.contrast	L3	theorem	integration	Contrast identical paid first turns with distinct continuation permissions..
+Coder.System.ContinueCut.Demo.live	L2	definition	integration	Start and draw a live goal before its busy indicator..
+Coder.System.ContinueCut.Demo.stopped	L2	definition	integration	Insert a pause before the first busy update..
+Coder.System.ContinueCut.denied	L3	theorem	integration	A vetoed subsequent dispatch changes nothing, even with other permission..
+Coder.System.ContinueCut.forward	L2	definition	integration	Enforce the veto only at logical continuations, not initial sends or payments..
+Coder.System.ContinueCut.necessary	L3	theorem	integration	Every additional dispatch requires a current active run, permission and no veto..
+Coder.System.ContinueCut.passed	L3	definition	integration	Compute the ordered actions passing the continuation check..
+Coder.System.ContinueCut.pays	L3	theorem	integration	Never suppress a returned receipt because a stop has arrived..
+Coder.System.ContinueCut.project	L3	theorem	integration	Derive monitored execution from the veto history on forwarded events..
+Coder.System.ContinueCut.run	L3	definition	integration	Execute the unfiltered schedule with continuation checks..
+Coder.System.ContinueCut.step	L3	definition	integration	Make a denied continuation stutter at the full terminal and writer boundary..
 Coder.System.Coupled.EffectAllowed	L2	predicate	integration	Synchronize two interfaces while distinguishing transition checks and effect permission.
 Coder.System.Coupled.Event	L1	type	integration	Types for one host and a channel with a fixed synchronization scheme.
 Coder.System.Coupled.Granted	L1	predicate	integration	Optional local movement and permission, or initial host with empty channel.
@@ -4280,6 +4292,79 @@ Coder.System.DrawOrder.race	L2	theorem	integration	Separate a dropped stream fro
 Coder.System.DrawOrder.run	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
 Coder.System.DrawOrder.step	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
 Coder.System.DrawOrder.update	L2	definition	integration	Apply the projected control to the designated tap without stepping the host.
+Coder.System.DriverPrefix.IssueSource	L3	invariant	integration	Bind a settlement to its unique admitted raw issue and the unchanged pending lifecycle state at every intervening cut.
+Coder.System.DriverPrefix.LaunchSource	L3	invariant	integration	Bind the successful direct command to the reported turn and foreground objective continuity through every raw cut.
+Coder.System.DriverPrefix.Local	L0	definition	integration	Specialize the lifecycle event type to normalized session receipts.
+Coder.System.DriverPrefix.Sent	L3	predicate	integration	Define an issue candidate only by the observed successful verdict and the resulting writer key.
+Coder.System.DriverPrefix.Witness.answer	L1	definition	integration	Supply the normalized example reply with missing output usage for the issued turn.
+Coder.System.DriverPrefix.Witness.contrast	L3	theorem	integration	Distinguish a guard-permitted resume from driver exclusion and check the trace of absent, accepted and refused events.
+Coder.System.DriverPrefix.Witness.noise	L1	definition	integration	List blocked reentry, denied issue, repeated issue attempts, stale receipt, interruption and pending park attempt.
+Coder.System.DriverPrefix.Witness.opening	L1	definition	integration	List the initial writer acquisition and direct launch in the existing driver example.
+Coder.System.DriverPrefix.Witness.positive	L3	theorem	integration	Reach a settled driver row after repeated issue attempts and certify its unique source, launch and single debit.
+Coder.System.DriverPrefix.Witness.refusal	L3	theorem	integration	Distinguish premature delivery, wrong verb, failed save and successful pause at the slot and writer boundary.
+Coder.System.DriverPrefix.append	L3	theorem	integration	Split driver inputs, writer proposals and authorized events at one common intermediate frame.
+Coder.System.DriverPrefix.command_ready	L3	theorem	integration	Prove that every emitted command has a ready driver, including management delivered through a packet.
+Coder.System.DriverPrefix.cut	L3	theorem	integration	Locate one action at an arbitrary split in all four streams with the suffix starting at its real successor.
+Coder.System.DriverPrefix.delivery	L3	theorem	integration	Recover the queued packet, ready state, admitted verb, actual command verdict and consumed slot from a delivery post.
+Coder.System.DriverPrefix.distinct	L3	theorem	integration	Exclude equal projected prefixes at distinct emitting positions in one raw driver history despite silent actions.
+Coder.System.DriverPrefix.emitted	L3	definition	integration	Retain absence of a driver post or its lifecycle event gated by the pre-action spending book.
+Coder.System.DriverPrefix.excluded	L3	theorem	integration	Show busy direct commands and packet deliveries leave two silent rows but no lifecycle events or frame changes.
+Coder.System.DriverPrefix.forwarded	L3	theorem	integration	Recover the exact accounted successor, gated event and verdict from a driver submission.
+Coder.System.DriverPrefix.guarded	L3	theorem	integration	Prove the full event word satisfies the foreground guard by preserving driver soundness.
+Coder.System.DriverPrefix.history	L3	theorem	integration	Discharge driver soundness from initialization for any raw prefix, yielding guarded execution and exact bill.
+Coder.System.DriverPrefix.issue_source	L3	theorem	integration	Lift logical issue provenance and interval equality to raw actions and recover permission from the pre-issue meter.
+Coder.System.DriverPrefix.issuing	L3	theorem	integration	Invert a projected dispatch to the precise issue action, busy phase, empty mail and gated permission.
+Coder.System.DriverPrefix.lift	L3	theorem	integration	Lift a specified lifecycle occurrence to a raw driver split with exact projected prefix and suffix.
+Coder.System.DriverPrefix.observed	L3	theorem	integration	Match the actual guarded verdict and successor to the routed accounted proposal at an emitting action.
+Coder.System.DriverPrefix.paid	L3	theorem	integration	Invert the observed settled verdict to a raw reply, matching lifecycle acceptance and a single booked debit.
+Coder.System.DriverPrefix.permitted	L3	theorem	integration	Derive the foreground guard on each emitted event from driver soundness and quietness at readiness.
+Coder.System.DriverPrefix.plans	L3	definition	integration	Use the existing writer script on the input sequence selected by the parked driver.
+Coder.System.DriverPrefix.plans_cons	L3	theorem	integration	Decompose the proposal stream at the first raw action using its actual successor frame.
+Coder.System.DriverPrefix.posted	L3	theorem	integration	Prove the driver posts only inputs admitted by the underlying writer route, including delayed verbs.
+Coder.System.DriverPrefix.projection	L3	theorem	integration	Identify the unchanged screened word, guarded endpoint and ledger fold over credited replies for sound frames.
+Coder.System.DriverPrefix.provenance	L3	theorem	integration	Derive both raw launch and raw issue sources from logical acceptance at an initialized driver prefix.
+Coder.System.DriverPrefix.rejected	L3	theorem	integration	Prove posted refusals and inspection preserve the accounted book while retaining the lifecycle event and result.
+Coder.System.DriverPrefix.request	L2	definition	integration	Map direct work or a tagged verb to the proposal carried by an actual writer post.
+Coder.System.DriverPrefix.retained	L3	theorem	integration	Recover the complete action word and exact accounted event projection from the same observed rows.
+Coder.System.DriverPrefix.rows	L3	definition	integration	Record the raw action, optional authorized event and optional result for every parked driver step.
+Coder.System.DriverPrefix.sent_iff	L3	theorem	integration	Equate successful raw issue candidates with emitted enabled dispatches and the logical send predicate.
+Coder.System.DriverPrefix.settled	L3	theorem	integration	Obtain the actual reply row, exact paid call, unique issue and launch continuity from only the driver settlement verdict.
+Coder.System.DriverPrefix.silent	L3	theorem	integration	When the route posts nothing the entire writer is unchanged and both event and verdict are absent.
+Coder.System.DriverPrefix.starting	L3	theorem	integration	Recover the original direct launch, ungated checks, admission, busy transition and newly minted run identity.
+Coder.System.DriverPrefix.state_at	L3	theorem	integration	Identify the guarded logical walk at a projected prefix with the actual parked writer lifecycle state.
+Coder.System.DriverPrefix.stop_row	L3	theorem	integration	Join the actual delayed command row to capture, park, release, reacquisition and permanent exclusion after delivery.
+Coder.System.DriverPrefix.unique_sent	L3	theorem	integration	Transfer logical dispatch uniqueness to equality of the entire competing raw action splits.
+Coder.System.DriverPrefix.verdict	L3	definition	integration	Distinguish no submission from the actual result of the accounted proposal.
+Coder.System.DriverPrefix.word	L3	definition	integration	Project the parked action history through the actual writer proposals and accounted authorization.
+Coder.System.DriverPrefix.word_cons	L3	theorem	integration	Decompose the authorized event stream without dropping any posted refusal.
+Coder.System.DriverVersion.Defines	L1	predicate	integration	Distinguish a replacement supplying a token budget from an edit inheriting the previous goal budget.
+Coder.System.DriverVersion.Source	L3	invariant	integration	Bind one present revision to a unique committed raw command and preserve owner, revision, objective and budget at every cut through observation.
+Coder.System.DriverVersion.StopSource	L3	invariant	integration	Bind the captured and admitted delayed verb to the same version and budget, including consumption and permanent replay exclusion.
+Coder.System.DriverVersion.Witness.after	L1	definition	integration	Schedule the reply, park, release and current reacquisition before delivery.
+Coder.System.DriverVersion.Witness.answer	L1	definition	integration	Supply the synthetic progress receipt for the resumed turn.
+Coder.System.DriverVersion.Witness.both	L3	theorem	integration	Identify the second equal edit at settlement and clear, exclude the previous revision and wrong budget, and verify actual removal.
+Coder.System.DriverVersion.Witness.clear	L1	definition	integration	Deliver the retained clear with default checks.
+Coder.System.DriverVersion.Witness.edited	L3	theorem	integration	Show that the second identical edit commits a new revision despite preserving the entire goal value.
+Coder.System.DriverVersion.Witness.first	L1	definition	integration	Schedule acquisition, creation, parking and the first of two identical edits.
+Coder.System.DriverVersion.Witness.nextRun	L1	definition	integration	Schedule a failed edit, resume, issue and captured clear after the second successful edit.
+Coder.System.DriverVersion.Witness.packet	L1	definition	integration	Represent the clear captured before usage changes during settlement.
+Coder.System.DriverVersion.Witness.pre	L1	definition	integration	Assemble the raw prefix before the matching reply.
+Coder.System.DriverVersion.Witness.ready	L1	definition	integration	Describe a paused driver ready for a same-text edit at a supplied revision.
+Coder.System.DriverVersion.Witness.resumed	L3	theorem	integration	Reach the second run on the third revision despite a failed intervening edit.
+Coder.System.DriverVersion.Witness.same	L1	definition	integration	Use an edit whose text equals the original replacement text.
+Coder.System.DriverVersion.Witness.waiting	L1	definition	integration	Describe the resumed pending turn with the captured clear in the mailbox.
+Coder.System.DriverVersion.Writes	L3	predicate	integration	Identify a committed revision at a raw driver action by its actual posted writer input, without testing the resulting label.
+Coder.System.DriverVersion.captured	L3	theorem	integration	Relate the sampled goal to the later driver view using the retained identity and revision stability, not just matching text.
+Coder.System.DriverVersion.common	L3	theorem	integration	Reconcile same-revision observations in one raw word to the identical command occurrence, label and budget.
+Coder.System.DriverVersion.defines	L1	theorem	integration	Invert the installed present goal to recover the defining text label and budget from the local command.
+Coder.System.DriverVersion.direct	L3	theorem	integration	Recover the ready direct action, persistence and successful verdict from a raw revision write installing a present goal.
+Coder.System.DriverVersion.eligible	L3	theorem	integration	From readiness, the actual queued packet and writer admission derive the matching delivery verdict and stop certificate.
+Coder.System.DriverVersion.frame	L3	theorem	integration	Transfer view stability under unchanged revision to a raw action interval from any frame.
+Coder.System.DriverVersion.settlement	L3	theorem	integration	Recover the actual reply, launch, unique issue, unique defining revision and recorded debit from the same raw settlement position.
+Coder.System.DriverVersion.source	L3	theorem	integration	Lift a writer origin to the defining raw driver occurrence with stability even through silent actions.
+Coder.System.DriverVersion.source_iff	L3	theorem	integration	Characterize the certificate exactly by the current revision and present objective and budget in any initialized driver prefix.
+Coder.System.DriverVersion.stop	L3	theorem	integration	Derive the two source observations, original interrupt and retirement from a posted delayed verdict even when persistence fails.
+Coder.System.DriverVersion.unique	L3	theorem	integration	Lift writer uniqueness to equality of whole raw splits, including actions that post nothing.
 Coder.System.EditDebit.Before	L2	predicate	integration	Characterize interruption states before merging an already completed tool pair.
 Coder.System.EditDebit.Opened	L1	type	integration	Distinguish visible merged transcript, backup, rollback permission and the recovered meter.
 Coder.System.EditDebit.Point	L1	type	integration	Split repeated interruption at debit, usage log and receipt cleanup.
@@ -5217,6 +5302,35 @@ Coder.System.Hierarchy.readInventory	L1	definition	second	Reads and parses one t
 Coder.System.Hierarchy.root	L1	definition	second	Path-classification rule for CLI modules and workspace members, not a Rust-to-Lean correspondence claim.
 Coder.System.Hierarchy.rustOwners	L0	definition	second	Expands source-root labels into pairs. Ownership validation is elsewhere.
 Coder.System.Hierarchy.words	L0	definition	second	Tokenizes a space-separated roster, filtering empty fragments.
+Coder.System.IdleEdit.Pending	L2	type	integration	Track the submitted draft and completion observation separately from peer state..
+Coder.System.IdleEdit.Replay.attempt	L3	definition	integration	Compare guarded and unrestricted edits including a possible third turn..
+Coder.System.IdleEdit.Replay.contrast	L3	theorem	integration	Reach both peer outcomes and distinguish local, paid and refused edits..
+Coder.System.IdleEdit.Replay.display	L2	definition	integration	Choose the status inspected before Enter for each schedule..
+Coder.System.IdleEdit.Replay.inspect	L2	definition	integration	Observe completion by a local goal inspection..
+Coder.System.IdleEdit.Replay.prior	L2	definition	integration	Build two serial launches with measured replies and distinct supplied quotes..
+Coder.System.IdleEdit.Replay.restored	L3	definition	integration	Interleave a lock miss after the peer dispatch but before its reply..
+Coder.System.IdleEdit.Replay.restored_unseen	L3	theorem	integration	The saved draft carries no completion evidence after the lock miss..
+Coder.System.IdleEdit.Replay.row	L4	definition	integration	Project two-writer effects with supplied native and graph journal widths..
+Coder.System.IdleEdit.Replay.snapshot	L1	definition	integration	Encode the goal identity, status, budget, progress, calls and spending..
+Coder.System.IdleEdit.Replay.state	L2	definition	integration	Execute the peer histories on one accounted session..
+Coder.System.IdleEdit.Review.Frame	L1	type	integration	Distinguish the mouse layout from real hidden or composer draws..
+Coder.System.IdleEdit.Review.approved	L2	definition	integration	Join pre-unlock completion to the refresh result and optional Enter evidence..
+Coder.System.IdleEdit.Review.authorized	L3	theorem	integration	Link a paid edit to persistence, spending admission and prior review, including the last composer draw when applicable..
+Coder.System.IdleEdit.Review.changed	L3	theorem	integration	Even a completed replacement cannot inherit restart permission on reload..
+Coder.System.IdleEdit.Review.paint	L1	definition	integration	Keep completion only on a sufficiently wide real composer frame..
+Coder.System.IdleEdit.Review.replaced	L3	theorem	integration	An earlier completion token cannot authorize a paid edit, even if refresh now reports current..
+Coder.System.IdleEdit.Review.visible	L2	theorem	integration	Locate the last visible complete badge and exclude subsequent hidden frames..
+Coder.System.IdleEdit.applyEdit	L3	definition	integration	Route an authorized edit through the accounted lifecycle..
+Coder.System.IdleEdit.complete	L1	definition	integration	Test completion on the supplied serialized writer..
+Coder.System.IdleEdit.failed	L3	theorem	integration	A lock miss posts nothing and preserves the pending edit..
+Coder.System.IdleEdit.launch	L3	theorem	integration	A paid edit requires prior completion evidence, spending approval and persistence..
+Coder.System.IdleEdit.peer	L3	definition	integration	Advance the writer without refreshing another terminal's submission..
+Coder.System.IdleEdit.preserve	L3	theorem	integration	Preserve goal and spending coherence when applying the edit guard..
+Coder.System.IdleEdit.proposal	L2	definition	integration	Reject an unseen change from a local edit to a paid command..
+Coder.System.IdleEdit.reclaim	L2	definition	integration	Require the lease before classifying the proposed edit on the renewed writer..
+Coder.System.IdleEdit.refusal	L3	theorem	integration	An unseen completed goal cannot be modified or dispatched by the edit..
+Coder.System.IdleEdit.resubmitted	L3	theorem	integration	Retrying after arbitrary peer actions does not supply missing completion evidence..
+Coder.System.IdleEdit.submit	L3	definition	integration	Keep pending state on a failed claim and consume a routed draft..
 Coder.System.Image.Pending	L1	type	confirmed	Defines the recovery record carrying generation, stamp, usage and billing evidence without the live goal update.
 Coder.System.Image.capture	L0	definition	second	Direct field projection to a pending record, omitting the requested update. Sufficiency and recovery are separate claims.
 Coder.System.Image.closed	L2	theorem	confirmed	A settled recovery disk is a fixed point of loading even an arbitrary replacement pending record.
@@ -5428,6 +5542,20 @@ Coder.System.Lease.serial	L3	theorem	writer	Shows current-holder writes agree wi
 Coder.System.Lease.snapshot	L0	definition	mixed	Encodes saved calls, usage, scaled cost, model count and supplied exits.
 Coder.System.Lease.system	L3	definition	writer	Ties epoch-checked publication to the session restart transition.
 Coder.System.Lease.witnesses	L4	theorem	writer	Model restart and contention histories with spending and controller outcomes for the named session profile.
+Coder.System.LeasedMail.Action	L2	type	integration	Separate input, publication and lock outcomes from driver and reply events..
+Coder.System.LeasedMail.State	L2	type	integration	Combine a published snapshot and FIFO with the lease phase and a head reservation..
+Coder.System.LeasedMail.action	L2	definition	integration	Map each driver event to the parked driver; omit terminal events..
+Coder.System.LeasedMail.cut	L3	definition	integration	Compute the one-command phase transition independently from the mailbox..
+Coder.System.LeasedMail.frame	L2	definition	integration	Project only the reserved head into the one-command writer view..
+Coder.System.LeasedMail.history	L3	theorem	integration	Derive serialized driver safety, FIFO conservation, unique receipts and exact billing together..
+Coder.System.LeasedMail.offer	L3	definition	integration	Offer only operations admitted by the lease phase to the mailbox machine..
+Coder.System.LeasedMail.preserve	L3	theorem	integration	Preserve driver soundness without assuming mailbox head stability on arrival..
+Coder.System.LeasedMail.project	L3	theorem	integration	Show exact mailbox agreement through arbitrary lease and terminal attempts..
+Coder.System.LeasedMail.run	L3	definition	integration	Execute all attempts including rejected operations..
+Coder.System.LeasedMail.same_writer	L3	theorem	integration	Prove each operation leaves the same writer as the parked driver decision..
+Coder.System.LeasedMail.start	L2	definition	integration	Initialize an unlocked driver with no publication or queued packets..
+Coder.System.LeasedMail.step	L3	definition	integration	Join writer, mailbox and reservation updates at one raw event..
+Coder.System.LeasedMail.stream	L3	definition	integration	Project the ordered operations seen by the mailbox..
 Coder.System.LeaveChallenge.changed	L3	theorem	integration	Challenges stale cached text, changed revision, forced reload and a different session identity.
 Coder.System.LeaveChallenge.choose	L2	definition	integration	Supplies three successful validations around explicit Leave and restored console settings.
 Coder.System.LeaveChallenge.cuts	L3	theorem	integration	Separates pre-replay vetoes from late target, argument and credential failures.
@@ -5948,6 +6076,44 @@ Coder.System.Observe.shown_bound	L2	theorem	mixed	Derives source and reader curs
 Coder.System.Observe.stop	L1	definition	mixed	One local shutdown update seals the link and closes the reader.
 Coder.System.Observe.sync	L3	definition	mixed	Carries producer retention loss into the stream snapshot reader.
 Coder.System.Observe.sync_safe	L2	theorem	mixed	Only needs snapshot acceptance or prior prefix for accuracy, independent of the loss bit.
+Coder.System.Occurrence.Source	L3	invariant	integration	Identify the head by its exact Enter and last draw, equating the entire preceding put sequence with the previous pops.
+Coder.System.Occurrence.Witness.active	L1	definition	integration	Describe the active mailbox checkpoint with a variable indicator, queue, paint and veto.
+Coder.System.Occurrence.Witness.between	L3	theorem	integration	Reach the second paint boundary with the first pause queued and the indicator now set.
+Coder.System.Occurrence.Witness.dropped	L3	theorem	integration	Attribute the failed reclaim to the first Enter, preserving the writer and one identical queued copy.
+Coder.System.Occurrence.Witness.first	L1	definition	integration	Schedule acquisition, launch and publication before the first draw.
+Coder.System.Occurrence.Witness.identical	L3	theorem	integration	Prove the saved pause consumes the second copy and only its draw and Enter can supply the posted stop.
+Coder.System.Occurrence.Witness.live	L1	definition	integration	Describe the synthetic launched writer and its stop authority.
+Coder.System.Occurrence.Witness.miss	L1	definition	integration	Supply a failed acquisition for the first copy.
+Coder.System.Occurrence.Witness.opening	L3	theorem	integration	Reach the first paint boundary with no previous puts or pops.
+Coder.System.Occurrence.Witness.park	L1	definition	integration	Park and release the writer without an outstanding dispatch.
+Coder.System.Occurrence.Witness.parked	L1	definition	integration	Describe the parked checkpoint with retained authority and optional head reservation.
+Coder.System.Occurrence.Witness.pause	L1	definition	integration	Use one canonical pause key event for both submissions.
+Coder.System.Occurrence.Witness.queued	L1	definition	integration	Append the second draw and identical pause before parking and release.
+Coder.System.Occurrence.Witness.ready	L1	definition	integration	Assemble the prefix before the second copy is delivered.
+Coder.System.Occurrence.Witness.reclaimed	L3	theorem	integration	Reserve the remaining pause with two recorded puts and one prior pop.
+Coder.System.Occurrence.Witness.released	L3	theorem	integration	Reach the unlocked writer with two equal packets and no removal.
+Coder.System.Occurrence.Witness.retry	L1	definition	integration	Follow the failed acquisition with current reacquisition for the remaining copy.
+Coder.System.Occurrence.Witness.second	L1	definition	integration	Schedule the first draw and pause followed by an indicator change before the next draw.
+Coder.System.Occurrence.Witness.take	L1	definition	integration	Deliver the reserved pause with successful checks.
+Coder.System.Occurrence.append	L3	theorem	integration	Split packet observations with the suffix evaluated from the real continuation successor.
+Coder.System.Occurrence.delivery	L3	theorem	integration	Bind a posted stop to the indexed Enter and draw while retaining the lease, revision origin, slot consumption, bill and replay results.
+Coder.System.Occurrence.distinct	L3	theorem	integration	Prove equal observation rank in one word forces the same raw emitting position, event and packet.
+Coder.System.Occurrence.enter	L3	theorem	integration	Invert a real enqueue into the matching key event, painted identity and mailbox capture even if the packet is already present.
+Coder.System.Occurrence.exact_enter	L3	theorem	integration	Exclude any competing raw enqueue at the prior-pop rank without assuming the same value, verb or paint.
+Coder.System.Occurrence.fifo	L3	theorem	integration	Transfer the initialized FIFO identity to arbitrary raw continuation prefixes, preserving duplicate copies.
+Coder.System.Occurrence.head	L3	theorem	integration	Produce an occurrence certificate for the actual pending head at any initialized continuation cut.
+Coder.System.Occurrence.head_iff	L3	theorem	integration	Characterize head presence exactly by existence of a raw occurrence certificate.
+Coder.System.Occurrence.index	L3	theorem	integration	Recover the packet at the prior-pop index and the whole queue suffix from all later puts.
+Coder.System.Occurrence.last_draw	L0	theorem	integration	Prove uniqueness of the split at the final draw marker by list decomposition.
+Coder.System.Occurrence.later	L3	theorem	integration	Require a strictly later raw Enter for any later head following a pop, even for identical packets.
+Coder.System.Occurrence.locate	L3	theorem	integration	Lift a particular projected packet split to a raw emitting event with the exact prior and later observations.
+Coder.System.Occurrence.observe	L3	definition	integration	Read the optional packet from the actual continuation, paint and lease gates on a raw event.
+Coder.System.Occurrence.project	L3	theorem	integration	Equate the raw observation trace to the existing gated mailbox collection for any packet selector.
+Coder.System.Occurrence.removal	L3	theorem	integration	Identify every real pop including failed reclaim, preserving the exact tail and accounting for one removal.
+Coder.System.Occurrence.run_append	L2	theorem	integration	Split a continuation history at its actual intermediate state.
+Coder.System.Occurrence.strict	L3	theorem	integration	Prove an emitting step increases the observation count through every continuation suffix.
+Coder.System.Occurrence.trace	L3	definition	integration	Collect observations in raw order while advancing the existing continuation state at every event.
+Coder.System.Occurrence.unique	L3	theorem	integration	Force equality of both the draw and Enter splits for any two head certificates at one raw cut.
 Coder.System.OfferLease.attempt	L3	definition	integration	Blocks the return path before the Leave guard if reconfiguring the newly reloaded route fails.
 Coder.System.OfferLease.disconnected	L3	theorem	integration	Demonstrates actual offer loss, refused early configuration, Keep and successful changed-revision return.
 Coder.System.OfferLease.joined	L4	theorem	integration	Derives permission-loop validity, ready lock evidence, ledger view, inference items, consent and independent timeline for split negotiation.
@@ -6170,6 +6336,20 @@ Coder.System.PaidVeto.reply	L1	definition	integration	Builds a coherent answer f
 Coder.System.PaidVeto.row	L4	definition	integration	Projects the fixed schedule to private visits, sampled checks, dispatch counts and published goal and billing observations.
 Coder.System.PaidVeto.signals	L1	definition	integration	Enumerates the pending input and cancellation occurrences for one test cut.
 Coder.System.PaidVeto.text	L0	definition	integration	Supplies the measured text reply with the pre-existing three-cent bill and quote.
+Coder.System.PaintGuard.Event	L2	type	integration	Distinguish actual composer draws from status updates and driver operations..
+Coder.System.PaintGuard.State	L2	type	integration	Pair the leased driver with the active token at the last composer draw..
+Coder.System.PaintGuard.allow	L2	definition	integration	Remove draws and refused stops from the driver stream..
+Coder.System.PaintGuard.captured	L2	theorem	integration	Both stop verbs agree on the projected live run identity..
+Coder.System.PaintGuard.changed	L2	theorem	integration	A mismatched stop neither posts nor changes the driver or painted token..
+Coder.System.PaintGuard.consent	L3	theorem	integration	Link queued stops to an actual matching draw with no intervening redraw..
+Coder.System.PaintGuard.last_draw	L3	theorem	integration	Locate the final composer draw supplying a remembered token, or the initial value..
+Coder.System.PaintGuard.project	L3	theorem	integration	Relate writer executions before and after hiding purely visual events..
+Coder.System.PaintGuard.reject	L2	definition	integration	Refuse stops crossing a displayed to live token change, including disappearance..
+Coder.System.PaintGuard.run	L3	definition	integration	Fold draws and classified terminal inputs in order..
+Coder.System.PaintGuard.start	L2	definition	integration	Begin without a displayed run or writer authority..
+Coder.System.PaintGuard.step	L3	definition	integration	Update the display only on draws, forwarding other permitted actions..
+Coder.System.PaintGuard.stream	L3	definition	integration	Extract accepted driver inputs in order, including driver-level refusals..
+Coder.System.PaintGuard.target	L2	definition	integration	Project the live token which would bind a canonical stop..
 Coder.System.PairAudit.Record	L3	invariant	integration	Track exact writer labels and the guards already passed at each point of a joined prefix.
 Coder.System.PairAudit.Reserved	L3	predicate	integration	Keep separate reachable evidence for dispatch and for the fresh scope sample used at reservation.
 Coder.System.PairAudit.Sent	L3	predicate	integration	Keep separate reachable evidence for dispatch and for the fresh scope sample used at reservation.
@@ -6742,6 +6922,39 @@ Coder.System.Physical.safe	L3	theorem	mixed	Uses legal exchange payment to prove
 Coder.System.Physical.serials	L2	theorem	mixed	Derives consecutive stamp numbering from callback acceptance and counter increments without needing exchange legality.
 Coder.System.Physical.stamp	L0	definition	mixed	Pairs the turn key with the incremented bill count.
 Coder.System.Physical.stopped	L2	theorem	mixed	Tracks the local closure rule when the goal ceases to be active across physical transitions.
+Coder.System.PhysicalClose.Witness.contrast	L3	theorem	integration	Compares premature singleton settlement allowed by the logical protocol with its physical non-closure on the same paid attempt.
+Coder.System.PhysicalClose.Witness.done	L2	definition	integration	Computes the closed physical state reached by the final text response.
+Coder.System.PhysicalClose.Witness.first	L0	definition	integration	Sets the first physical phase to owed in a concrete state literal.
+Coder.System.PhysicalClose.Witness.full	L2	theorem	integration	Realizes the physical trace including a repeated stamp and a foreign callback before the closing post.
+Coder.System.PhysicalClose.Witness.goal	L1	definition	integration	Instantiates the first turn and initial units of the example objective.
+Coder.System.PhysicalClose.Witness.initial	L1	definition	integration	Builds the initial physical state from the held goal and meter for the example.
+Coder.System.PhysicalClose.Witness.mid	L2	definition	integration	Computes the first paid response and the next physical phase after an early blocked tool call.
+Coder.System.PhysicalClose.Witness.one	L0	definition	integration	Reads the first example turn and serial as a physical stamp.
+Coder.System.PhysicalClose.Witness.other	L0	definition	integration	Changes only the owner of the second stamp, leaving its serial intact.
+Coder.System.PhysicalClose.Witness.positive	L3	theorem	integration	Exercises the bridge on two posted exchanges, two refusals and exactly one retired logical turn.
+Coder.System.PhysicalClose.Witness.prefix_path	L2	theorem	integration	Realizes the two raw physical events of the short prefix.
+Coder.System.PhysicalClose.Witness.prior	L1	definition	integration	Lists the second request and two refused callbacks following the first payment.
+Coder.System.PhysicalClose.Witness.ready	L3	theorem	integration	Checks initial lifecycle and lifetime accounting validity and absence of pending debt after the example launch.
+Coder.System.PhysicalClose.Witness.second	L0	definition	integration	Sets the concrete second physical phase to owed.
+Coder.System.PhysicalClose.Witness.short	L1	definition	integration	Lists the initial physical request and the paid early block attempt.
+Coder.System.PhysicalClose.Witness.start	L3	definition	integration	Uses the accounted launch of the existing protocol example as the pre-dispatch book.
+Coder.System.PhysicalClose.Witness.two	L0	definition	integration	Reads the next serial from the paid physical prefix without changing the logical turn.
+Coder.System.PhysicalClose.bridge	L3	theorem	integration	Connects a physically closing callback to the protocol trace, unique stamp sequence, retired turn and full physical accounting.
+Coder.System.PhysicalClose.classify	L3	theorem	integration	Relates an actual callback and complete attempt log to the held logical key and the exact settled-segment closure condition.
+Coder.System.PhysicalClose.cut	L2	theorem	integration	Splits physical execution at an arbitrary raw attempt boundary without dropping refusal events.
+Coder.System.PhysicalClose.final_iff	L2	theorem	integration	Characterizes physical closure by an empty tool list or an inactive goal after payment.
+Coder.System.PhysicalClose.held	L3	definition	integration	Runs a logical dispatch through the accounted goal and its spending gate to initialize the physical turn.
+Coder.System.PhysicalClose.intermediate	L2	theorem	integration	A later payment forces each earlier physical post to leave an active tool response ready for another attempt.
+Coder.System.PhysicalClose.joint	L3	theorem	integration	Identifies the entire measured logical successor with the staged multi-exchange successor, including the lifetime meter.
+Coder.System.PhysicalClose.label	L2	definition	integration	Aggregates measured goal units and the last tool decision while preserving every physical charge and the supplied turn key.
+Coder.System.PhysicalClose.no_earlier	L3	theorem	integration	Uses a later physical payment to exclude premature settled-turn certification without assuming measurement completeness.
+Coder.System.PhysicalClose.post_cut	L2	theorem	integration	Recovers the original callback, stamp, owed pre-state and record successor from a post in a physical attempt history.
+Coder.System.PhysicalClose.posted	L1	definition	integration	Selects the key only from a protocol reply label carrying a settled verdict.
+Coder.System.PhysicalClose.premature	L3	theorem	integration	Excludes any delivered segment for the same paid prefix and active final tool packet, even with other refused attempts.
+Coder.System.PhysicalClose.project	L3	theorem	integration	Maps a measured delivered segment to the actual protocol send and settlement steps on the same accounted book.
+Coder.System.PhysicalClose.sealed	L2	theorem	integration	Every attempted suffix from a closed physical state consists solely of refusals and leaves the state unchanged.
+Coder.System.PhysicalClose.series	L3	theorem	integration	Projects consecutive measured delivered segments to protocol steps with the same final book, turn order and physical debits.
+Coder.System.PhysicalClose.wrong_stamp	L1	theorem	integration	A single mismatched callback is refused without changing the physical state.
 Coder.System.PickLock.Decision	L2	type	integration	Distinguish busy and recoverable refusal from failure and keyed validation.
 Coder.System.PickLock.acquired	L3	theorem	integration	Readiness requires exact lock identity and assigns the next lease epoch.
 Coder.System.PickLock.claim	L2	definition	integration	Consult writer contention before testing the path and refreshing the local session.
@@ -7631,6 +7844,45 @@ Coder.System.ReturnReplay.opening	L2	definition	integration	Chooses the healthy 
 Coder.System.ReturnReplay.request	L2	definition	integration	Combines the selected native row with three eligibility samples and the model argument.
 Coder.System.ReturnReplay.row	L3	definition	integration	Predicts the receipt with explicit successful local I/O and same-profile persistence assumptions.
 Coder.System.ReturnReplay.target	L1	definition	integration	Encodes the same or alternate native model on the common profile.
+Coder.System.RevisionSource.Installs	L1	predicate	integration	Specify the goal installed by a revising verb, including inherited edit usage, a relaunched completed edit, fresh replacement and absence on clear.
+Coder.System.RevisionSource.Origin	L3	invariant	integration	Bind a revision to its unique raw installation in the whole word with owner, objective and budget at each cut up to observation.
+Coder.System.RevisionSource.Witness.base	L3	theorem	integration	Reach the paused writer after lock refusal and successful edits back to identical text.
+Coder.System.RevisionSource.Witness.completed_edit	L3	theorem	integration	Show a completed equal-text edit advances run and revision while inheriting charged units and budget.
+Coder.System.RevisionSource.Witness.create	L1	definition	integration	Construct a synthetic creation request with a supplied goal budget.
+Coder.System.RevisionSource.Witness.edit	L1	definition	integration	Construct an edit with a selectable persistence result.
+Coder.System.RevisionSource.Witness.equal_text	L3	theorem	integration	Identify the exact repeated edit at its raw position and reject both a prior revision with equal text and an incorrect budget.
+Coder.System.RevisionSource.Witness.gap	L1	definition	integration	List a failed save, restart, issue, busy clear and inspection between revision write and reply.
+Coder.System.RevisionSource.Witness.issued	L1	definition	integration	Specify the expected pending state and live slot for the resumed example.
+Coder.System.RevisionSource.Witness.lead	L1	definition	integration	List creation, parking, failed delivery and repeated edits including restored text.
+Coder.System.RevisionSource.Witness.paid	L1	definition	integration	Supply a normalized completion input for the resumed synthetic run.
+Coder.System.RevisionSource.Witness.parked	L1	definition	integration	Describe the expected paused writer at a specified example revision.
+Coder.System.RevisionSource.Witness.tombstones	L3	theorem	integration	Check delayed and repeated direct clear, replay refusal, recreation under another budget and absence of an initial defining write.
+Coder.System.RevisionSource.Witness.waiting	L3	theorem	integration	Reach pending debt after another identical edit, a failed edit, resume and attempted management.
+Coder.System.RevisionSource.Writes	L3	predicate	integration	Identify a committed revision occurrence by its nonzero authorized contribution and resulting revision without testing its suffix.
+Coder.System.RevisionSource.admitted	L3	theorem	integration	Locate the defining revision before admitted delayed management consumes the slot, without presuming a successful save.
+Coder.System.RevisionSource.committed	L3	theorem	integration	Recover the routed proposal, authorized revising command, persistence, actual verdict and installed goal of a revision write.
+Coder.System.RevisionSource.contribution	L1	definition	integration	Count a single lifecycle command only if its verdict commits and its verb revises.
+Coder.System.RevisionSource.count	L3	definition	integration	Count committed revision writes in the raw input order using the existing writer at each prefix.
+Coder.System.RevisionSource.delta	L3	definition	integration	Compute the revision contribution from the actual driver route and accounted authorization, including dropped deliveries.
+Coder.System.RevisionSource.fixed	L2	theorem	integration	An unchanged revision across lifecycle transitions preserves both the objective label and token budget.
+Coder.System.RevisionSource.history	L3	theorem	integration	Distinguish initial absence from a uniquely sourced revision and identify the owner and exact commit count at every raw cut.
+Coder.System.RevisionSource.inspection	L3	theorem	integration	Relate a shown goal to its pre-inspection revision source or initial absence, even when inspection occurs during pending debt.
+Coder.System.RevisionSource.install	L1	theorem	integration	Derive persistence, absence of pending debt and the exact installation from the local command verdict.
+Coder.System.RevisionSource.interval	L3	theorem	integration	At every cut of an unchanged-revision interval preserve objective and budget and rule out intervening committed writes.
+Coder.System.RevisionSource.later	L3	theorem	integration	Exclude another write of the same revision after any intervening writer inputs.
+Coder.System.RevisionSource.locate	L3	theorem	integration	Find a raw input split defining each revision strictly above the opening revision and through the final revision.
+Coder.System.RevisionSource.origin	L3	theorem	integration	Derive the unique installation and retained view for any positive revision at the current writer prefix.
+Coder.System.RevisionSource.origin_iff	L3	theorem	integration	Rule out certificates for zero, superseded revisions and wrong objective or budget by characterizing the current observation.
+Coder.System.RevisionSource.resumed	L3	theorem	integration	Recover the original revision source across a successful resume that increments the run and retains budget and usage.
+Coder.System.RevisionSource.settlement	L3	theorem	integration	Bind a settled reply to the unique writer of its revision and to the objective and budget preserved by settlement.
+Coder.System.RevisionSource.single	L3	theorem	integration	Show that one writer transition increases the revision by exactly the contribution of its authorized command.
+Coder.System.RevisionSource.slot_goal	L3	theorem	integration	Trace a retained run slot to an actual successful start and use revision stability to recover a present goal.
+Coder.System.RevisionSource.stable	L3	theorem	integration	Lift joint objective and budget preservation through an arbitrary writer history of unchanged revision.
+Coder.System.RevisionSource.tally	L3	theorem	integration	Relate the terminal revision to the initial revision and verdict-based count for any raw driver history.
+Coder.System.RevisionSource.unique	L3	theorem	integration	Prove equality of the full input splits of competing committed writers for a revision, including identical command values.
+Coder.System.RevisionSource.valid	L3	theorem	integration	Recover the initialized writer and ledger invariant at an arbitrary input prefix via Goal history.
+Coder.System.RevisionSource.view	L0	definition	integration	Pair the current objective label and optional token budget without conflating an unbudgeted goal with absence.
+Coder.System.RevisionSource.writes_iff	L3	theorem	integration	Characterize revision writers by the predecessor revision, actual submitted command and accounted verdict independently of its resulting goal.
 Coder.System.Revoke.Allowed	L1	predicate	mixed	Effect-specific precondition on latch, phase and history, not an invariant.
 Coder.System.Revoke.Effect	L1	type	mixed	Local relay output describes silence, launch or counted replay.
 Coder.System.Revoke.Input	L1	type	mixed	Input alphabet for a single relay including pairing outcome.
@@ -7842,6 +8094,20 @@ Coder.System.RouteWriter.report	L1	definition	integration	Projects private marks
 Coder.System.RouteWriter.session	L3	definition	integration	Projects the sampled session from the writer plan and its single source history.
 Coder.System.RouteWriter.stopped	L3	theorem	integration	Excludes writer issue from every halted private node regardless of log, authority or stop reason.
 Coder.System.RouteWriter.window	L3	theorem	integration	Obtains the initial private window from reachable paid foreground authority, launch ticket and successful opening.
+Coder.System.RunVeto.State	L2	type	integration	Add a run-specific veto without changing queued delivery ownership..
+Coder.System.RunVeto.current	L3	theorem	integration	A matching stop denies further continuation without mutating the writer..
+Coder.System.RunVeto.fresh	L2	definition	integration	Test foreground ownership with a present writer allocation..
+Coder.System.RunVeto.history	L3	theorem	integration	Preserve FIFO order and unique owner-scoped accounting through veto tracking..
+Coder.System.RunVeto.key	L2	definition	integration	Select the current writer slot independently of the painted token..
+Coder.System.RunVeto.mismatch	L3	theorem	integration	A stop racing a status change cannot even raise a veto..
+Coder.System.RunVeto.permits	L2	definition	integration	Combine the run veto with active status and other supplied permission..
+Coder.System.RunVeto.project	L3	theorem	integration	Erase veto instrumentation without changing the drawn driver trace..
+Coder.System.RunVeto.reset	L3	theorem	integration	Rotation clears an earlier cancellation rather than carrying it to the new run..
+Coder.System.RunVeto.retained	L3	theorem	integration	The veto survives every suffix that retains the same slot at all cuts..
+Coder.System.RunVeto.run	L3	definition	integration	Fold the integrated display and veto history..
+Coder.System.RunVeto.signal	L2	definition	integration	Require a forwarded classified stop and matching live allocation before vetoing..
+Coder.System.RunVeto.start	L2	definition	integration	Initialize the display and driver with no stop requested..
+Coder.System.RunVeto.step	L3	definition	integration	Accumulate vetoes until the writer identity changes..
 Coder.System.RuntimeCut.action	L1	definition	integration	Select adapter action for an observed visit.
 Coder.System.RuntimeCut.blocks	L2	definition	integration	Group the mixed interpreter route into root and nested visit blocks.
 Coder.System.RuntimeCut.boundary	L2	theorem	integration	Prove exact first refused site and admitted prefix for any allowance.
@@ -7961,12 +8227,28 @@ Coder.System.SaveReturn.recovered	L1	definition	integration	Distinguish installe
 Coder.System.SaveReturn.result	L1	definition	integration	Distinguish installed metadata, checkpoint recovery and caller knowledge.
 Coder.System.SaveReturn.returned	L4	theorem	integration	Reachable producer outputs and controlled consumption during a busy writer history.
 Coder.System.SaveReturn.row	L3	definition	integration	Joint predictions of return, contending lease, live and durable evidence and two opens.
+Coder.System.ScreenDecision.admitted	L3	definition	integration	Compose continuation gating and frame checks into the raw action filter..
+Coder.System.ScreenDecision.agreement	L3	theorem	integration	Establish posting agreement after paint and continuation checks..
+Coder.System.ScreenDecision.decision	L3	theorem	integration	At each posted occurrence derive the identical driver result, pre-state authorization and audited lifecycle transition..
+Coder.System.ScreenDecision.driver	L3	definition	integration	Select the corresponding driver action before the writer steps..
+Coder.System.ScreenDecision.match_post	L3	theorem	integration	Compare the exact optional command on both projections rather than only writer state..
+Coder.System.ScreenDecision.post	L3	definition	integration	Determine the optional writer input using the FIFO channel and lease decision..
+Coder.System.ScreenDecision.silent	L3	theorem	integration	A suppressed input leaves the writer unchanged and produces no verdict..
+Coder.System.ScreenDecision.verdict	L3	definition	integration	Retain the writer decision when present, including command refusals..
+Coder.System.ScreenDecision.writer	L3	theorem	integration	Prove that applying the projected post computes exactly the next writer..
 Coder.System.ScreenReplay.edits	L0	definition	integration	Submit one text line and optionally take it back before settlement.
 Coder.System.ScreenReplay.paid	L1	definition	integration	Construct the common paid state with its actual source edits.
 Coder.System.ScreenReplay.plan	L1	definition	integration	Provide the same two priced progress replies for both queue paths.
 Coder.System.ScreenReplay.profile	L1	definition	integration	Adapt the paired profile to a 54-unit allowance and a dollar admission cap.
 Coder.System.ScreenReplay.row	L4	definition	integration	Observe which turn owns the second reply and how it changes both totals.
 Coder.System.ScreenReplay.witness	L4	theorem	integration	Reach both Sigil cuts and compare the two controllers on queued versus withdrawn input.
+Coder.System.ScreenSource.added	L2	theorem	integration	Identify the local source of a newly present packet..
+Coder.System.ScreenSource.delivery	L3	theorem	integration	Derive last draw, queued verb, acquired head, unique revision, billing frame and single use together..
+Coder.System.ScreenSource.drawn	L3	theorem	integration	Locate the last draw in a history that also includes refused continuations..
+Coder.System.ScreenSource.pressed	L3	theorem	integration	Link an entering packet to a matching last painted token and actual verb..
+Coder.System.ScreenSource.typed	L3	theorem	integration	Locate the packet-producing Enter in the raw history before observation..
+Coder.System.ScreenSource.writer	L3	theorem	integration	Relate the raw composer history to its exact projected writer..
+Coder.System.ScreenSource.writerTrace	L3	definition	integration	Extract issued writer inputs after continuation, draw, lease and mailbox checks..
 Coder.System.SecondWriter.Allowed	L3	predicate	integration	Joint pre-action obligation checks writer, lineage guard and exact send records without granting future permission.
 Coder.System.SecondWriter.Bound	L3	invariant	integration	At the held stage writer evidence, exact visits, delivery order, fresh allocation and one posted debit agree.
 Coder.System.SecondWriter.Continued	L2	predicate	integration	Requires a host execution and exact ticket agreement on the same delivery window, not a global invariant.
@@ -8173,6 +8455,30 @@ Coder.System.Selective.singleton	L0	definition	mixed	Literal singleton batch con
 Coder.System.Selective.system	L3	definition	mixed	Combines selective transitions and validity with the projected slice permission interface.
 Coder.System.Selective.target	L2	definition	mixed	Computes normal posted state or interrupted job and image for the two reservation exit paths.
 Coder.System.Selective.view	L0	definition	mixed	Selects the first component of the reservation observation.
+Coder.System.SentHistory.Constant	L2	invariant	integration	Requires one unchanged lifecycle state at every cut of an interval including both endpoints.
+Coder.System.SentHistory.Issued	L1	predicate	integration	Tests success and full successor key at a single send without conditions on later events.
+Coder.System.SentHistory.Source	L2	invariant	integration	Binds a settlement to its unique earlier successful send, the pending interval, a retained objective and key retirement.
+Coder.System.SentHistory.Witness.completion	L2	theorem	integration	Reaches a terminal settlement under both semantics while retaining the exact matching issue and rejecting stale deliveries.
+Coder.System.SentHistory.Witness.false_candidate	L2	theorem	integration	Separates an actual issue from a busy dispatch with the same pending bit and visible key in a reachable prefix.
+Coder.System.SentHistory.Witness.lead	L1	definition	integration	Fixed command and dispatch attempts include a premature offer of the eventual completion.
+Coder.System.SentHistory.Witness.noise	L1	definition	integration	Constructs the busy retry, rejected management operations and four isolated reply-coordinate mismatches.
+Coder.System.SentHistory.Witness.suffix	L1	definition	integration	Builds duplicate delivery and same-objective recreation attempts following a completion.
+Coder.System.SentHistory.append_walk	L2	theorem	integration	Splits either execution at an arbitrary raw prefix and resumes at its resulting state.
+Coder.System.SentHistory.cons_walk	L2	theorem	integration	Separates the first attempted transition from the remainder of either execution.
+Coder.System.SentHistory.continuity	L2	theorem	integration	Maintains revision, run and objective at every guarded prefix and credited receive ending in any settlement.
+Coder.System.SentHistory.credited_source	L2	theorem	integration	Locates a credited reply in the unfiltered foreground word and supplies its original dispatch proof.
+Coder.System.SentHistory.dispatch_objective	L1	theorem	integration	A single send preserves the optional objective even when advancing the issued turn.
+Coder.System.SentHistory.dispatch_walk	L1	theorem	integration	One dispatch under either semantics has the ordinary send successor, whether successful or refused.
+Coder.System.SentHistory.foreground	L2	theorem	integration	Finds the successful launch and counts credited predecessors for the same guarded reply that has unique dispatch provenance.
+Coder.System.SentHistory.later	L2	theorem	integration	Excludes reuse of an issued key by a successful send after any intervening lifecycle history.
+Coder.System.SentHistory.pending_step	L1	theorem	integration	Classifies a single pending lifecycle successor as an unchanged debt or an actual successful dispatch.
+Coder.System.SentHistory.pending_walk	L1	theorem	integration	Extends the single-step debt classification to a command refused by the foreground guard.
+Coder.System.SentHistory.progress	L2	theorem	integration	Carries validity and monotone lifecycle coordinates through an arbitrary attempted history.
+Coder.System.SentHistory.settled_position	L2	theorem	integration	Recovers the actual reply and unique send from a settled verdict at any attempted event position.
+Coder.System.SentHistory.source	L2	theorem	integration	Derives the full dispatch and interval invariant from an initialized execution and a successful receive.
+Coder.System.SentHistory.trace_back	L2	theorem	integration	Traces an outstanding turn through arbitrary stutters to the send that created it or to an inherited pending state.
+Coder.System.SentHistory.unique_dispatch	L2	theorem	integration	Identifies equal raw prefix, dispatch argument and suffix for two successful sends of one key in a single word.
+Coder.System.SentHistory.walk	L2	definition	integration	Selects bare or guarded lifecycle execution over the same unfiltered attempt word.
 Coder.System.SeriesExit.accounting	L3	theorem	integration	Links final-block payment, outstanding visit and ordered cumulative accounting.
 Coder.System.SeriesExit.contrast	L3	theorem	integration	Constructs equal live pending histories with identical launches and inputs but different receipt custody.
 Coder.System.SeriesExit.draft	L3	theorem	integration	Routes the paid draft once and keeps ordinary usage off the goal.
@@ -8411,6 +8717,13 @@ Coder.System.SubjectTrail.last	L2	theorem	integration	Extracts the selection at 
 Coder.System.SubjectTrail.lineage	L3	theorem	integration	Recovers the earlier registration guard and resulting publication that explain current selection, unless inherited continuously.
 Coder.System.SubjectTrail.suffix	L2	theorem	integration	Finds the latest eligible publication with a continuous selected suffix or establishes continuity from initialization.
 Coder.System.SubjectTrail.writes	L2	definition	integration	Recognizes credential publication even for a grant with no usable plan scope.
+Coder.System.Successive.code	L2	definition	integration	Encode absent, active and terminal goal observations..
+Coder.System.Successive.deliver	L3	definition	integration	Distinguish failed reclaim, eligible delivery and actual save..
+Coder.System.Successive.entered	L2	definition	integration	Queue pause then clear during an outstanding logical request..
+Coder.System.Successive.paid	L3	definition	integration	Settle the reply despite two queued commands..
+Coder.System.Successive.receipt	L1	definition	integration	Supply a one-cent reply with a completion or interrupted tool update..
+Coder.System.Successive.row	L3	definition	integration	Predict the paid, parked and successive command effects for a supplied lock schedule..
+Coder.System.Successive.twins	L3	theorem	integration	Equal totals hide whether a declined pause consumed permission before clear..
 Coder.System.SummaryAttempts.Accounted	L3	invariant	confirmed	Maintains the repaired durable boundary for one stamp, reconciling retry class, log, meter delta and unknown spending.
 Coder.System.SummaryAttempts.Cut	L0	type	second	Names four interruption positions but does not encode the transitions taken at them.
 Coder.System.SummaryAttempts.Disk	L1	type	second	State container for summary metadata, receipts and counters. The type does not enforce any accounting relationship.
@@ -8850,6 +9163,11 @@ Coder.System.Veto.late	L3	theorem	integration	Combine denied spending, private d
 Coder.System.Veto.nextPost	L3	definition	integration	Advance the reminded session with a second progress response and supplied charge.
 Coder.System.Veto.observation	L4	definition	integration	Derive the two live Full decision windows from the visit schedule, posted ledger and callback outcome.
 Coder.System.Veto.witness	L4	theorem	integration	Realize a successful first reminder and a second active but exact-cap decision with a spare turn.
+Coder.System.VetoReplay.again	L2	definition	integration	Resume a parked goal without repainting the earlier run..
+Coder.System.VetoReplay.answer	L1	definition	integration	Supply one quoted answer with measured cache reads and a nonterminal goal..
+Coder.System.VetoReplay.distinct	L3	theorem	integration	Separate same-label resumed and current runs at busy and pre-busy Enter..
+Coder.System.VetoReplay.pay	L2	definition	integration	Apply a busy indicator and settle one normalized answer..
+Coder.System.VetoReplay.row	L3	definition	integration	Predict cancellation, reminder, goal usage and eventual packet eligibility at six cuts..
 Coder.System.VisitBook.Balance	L3	invariant	integration	Relate pending obligations, ordered dispatch and debit lists, tickets, spending and goal usage across cuts.
 Coder.System.VisitBook.Balance.append	L2	theorem	integration	Compose two exact balance equations at a shared intermediate session.
 Coder.System.VisitBook.Trace	L2	predicate	integration	Keep complete session events over a finite segment.
@@ -9694,6 +10012,7 @@ Coder.heartbeatDeadlines	L1	definition	uniform	Computes the last qualifying pack
 Coder.heartbeatRecovery	L1	definition	uniform	Selects the next retry layer from a supplied failure cause and availability flags.
 Coder.historyGuard	L1	definition	uniform	Tests candidate histories for slot equality and retained subsequences, repeating the same check for each label.
 Coder.hookLists	L1	definition	uniform	Enumerates the local gate and observation rules over ternary hook lists without running commands.
+Coder.idleGoalEdit	L4	definition	integration	Compare four overlapping edit schedules for each of two controllers..
 Coder.ignoredPaths	L1	definition	uniform	Applies path collision and removal guards to paired names without performing a workspace merge.
 Coder.imageMentions	L1	definition	uniform	Counts pre-resolved file endings accepted by the path boundary rule, not file discovery.
 Coder.imageOwners	L2	definition	uniform	Tracks visible attachment numbers across appends, rewind and explicit file handoff.
@@ -9744,6 +10063,7 @@ Coder.pickerActions	L1	definition	uniform	Maps busy and confirmation flags to on
 Coder.pickerScope	L1	definition	uniform	Filters supplied results by connection and login revision including pending and empty listings.
 Coder.playback	L2	definition	uniform	Follows pair selection across starts, candidate outputs and boundary marks with differing identifiers.
 Coder.policyReplay	L2	definition	uniform	Exports the two-exchange policy results without executing a CLI profile.
+Coder.prebusyGoal	L4	definition	integration	Compare both stop verbs on supplied synthetic continuation schedules..
 Coder.preferences	L2	definition	uniform	Follows temporary overrides through one or two submissions and subsequent unflagged resume.
 Coder.previewHold	L2	definition	uniform	Runs timed preview opening, retention and closing across changing content and terminal heights.
 Coder.priceCompaction	L1	definition	uniform	Exercises configured trigger selection at the computed input limit and one token above it.
@@ -9889,6 +10209,7 @@ Coder.staleGoalSession	L4	definition	integration	Observe both terminal controlle
 Coder.startup	L2	definition	uniform	Carries the busy or invalid opening verdict or successful admission into the startup disk and diagnostic effects.
 Coder.steering	L2	definition	uniform	Follows send, acknowledgment and continuation histories into retained batches and returned queue items.
 Coder.streamCache	L2	definition	uniform	Tracks reuse and invalidation across content growth, width and rendering identity changes.
+Coder.successiveStops	L4	definition	integration	Compare five native two-stop histories across payment and lease boundaries..
 Coder.summaryAdmission	L3	definition	uniform	Maps transport outcomes into compaction effects and checks spending and retry eligibility separately.
 Coder.summaryAttempts	L4	definition	confirmed	Exports the fixed retry and recovery journeys for reported, uncertain and outstanding summary outcomes.
 Coder.summaryCases	L0	definition	uniform	Constructs fixed lists of proposed summary parts without running any accounting or settlement rule.

@@ -7003,3 +7003,473 @@ fn goal_retry_screen() {
     }
     design::observe("goalRetryScreen.json", &rows);
 }
+
+#[test]
+fn idle_edit_requires_visible_completion_before_paid_restart() {
+    use std::os::unix::fs::MetadataExt;
+    use std::time::Instant;
+    use terminal::Terminal;
+
+    const EDIT: &str = "/goal edit verify beta";
+    const PAUSED: &str = "── Goal · paused · inspect alpha";
+    const COMPLETE: &str = "── Goal · complete · inspect alpha";
+    const LOCAL: &str = "── Goal · paused · verify beta";
+    const DONE: &str = "── Goal · complete · verify beta";
+
+    // Do not mistake a command echo in the transcript for editable text.
+    fn composer(t: &mut Terminal, badge: &str, text: &str) {
+        let line = format!("› {text}");
+        t.wait_reclaim_frame(|view| {
+            view.lines()
+                .zip(view.lines().skip(1))
+                .any(|(rule, input)| rule.contains(badge) && input.trim() == line)
+        });
+    }
+
+    fn open(f: &Fixture, graph: bool, id: Option<&str>) -> Terminal {
+        let mut args = vec!["--max-cost-usd", "1.00"];
+        if graph {
+            args.extend(["--session-program", GRAPH]);
+        } else {
+            args.extend(["--context-policy", "full"]);
+        }
+        if let Some(id) = id {
+            args.extend(["--resume", id]);
+        }
+        let mut t = Terminal::sized(f, &args, 36, 128);
+        t.wait_reclaim_frame(|v| {
+            v.contains("Ask anything") && id.is_none_or(|_| v.contains(PAUSED))
+        });
+        t
+    }
+
+    fn settle(t: &mut Terminal, req: Request, id: &str, status: &str, cents: u64, badge: &str) {
+        t.wait_reclaim_frame(|v| v.contains("esc to interrupt"));
+        let mut answer = update(id, status);
+        answer["usage"]["cost_usd"] = json!(cents as f64 / 100.0);
+        reply(req, 200, answer);
+        t.wait_reclaim_frame(|v| {
+            v.contains(badge) && !v.contains("esc to interrupt") && v.contains("? for shortcuts")
+        });
+    }
+
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        // Same two prior charges and same draft bytes. Only case 1 issues
+        // the edit *after* the editor itself has displayed completion.
+        for case in 0..4_u64 {
+            let paused = case == 0;
+            let fresh = case == 1;
+            let denied = case == 3;
+            let f = setup();
+            let mut wire = Vec::new();
+            // On failure hold the request until both CLI children are gone;
+            // dropping it earlier lets tiny_http synthesize a retryable 500.
+            let unexpected: Request;
+            let mut editor = open(&f, graph, None);
+            editor.send("/goal --budget 100 inspect alpha\r");
+            let (seed, _, _) = lifecycle_request(&f, &mut wire, &[], 1, 0, 100, false);
+            let dir = session(&f);
+            let path = dir.join(".state/session.lock");
+            let lock = fs::File::open(&path).unwrap();
+            let held = || {
+                let pin = lock.metadata().unwrap();
+                let now = fs::symlink_metadata(&path).unwrap();
+                assert!(now.is_file() && (pin.dev(), pin.ino()) == (now.dev(), now.ino()));
+                lease_held(&lock)
+            };
+            // Call only after a causal frame, never racing a pending reclaim.
+            // A timeout fails; a quiet socket alone does not prove release.
+            let release = || {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    if let Some(req) = f.server.try_recv().unwrap() {
+                        return Some(req);
+                    }
+                    if !held() {
+                        return f.server.try_recv().unwrap();
+                    }
+                    assert!(Instant::now() < deadline, "editor never released lease");
+                    std::thread::yield_now();
+                }
+            };
+            assert!(held());
+            settle(&mut editor, seed, "seed", "paused", 1, PAUSED);
+            assert!(!held());
+            assert_eq!(lifecycle_snapshot(&metadata(&f)), [1, 2, 27, 100, 1, 1]);
+            if !fresh {
+                editor.send(EDIT);
+                composer(&mut editor, PAUSED, EDIT);
+            }
+            let id = dir.file_name().unwrap().to_str().unwrap();
+            let mut peer = open(&f, graph, Some(id));
+            let prefix = lifecycle_input(lifecycle_items(&f));
+            peer.send("/goal resume\r");
+            let (resume, _, _) = lifecycle_request(&f, &mut wire, &prefix, 1, 27, 100, false);
+            assert!(held());
+            if denied {
+                let before = pending_goal_log(&f);
+                editor.send("\r");
+                editor.wait_reclaim_frame(|v| v.contains("Session already in use"));
+                editor.send("x");
+                composer(&mut editor, PAUSED, &format!("{EDIT}x"));
+                editor.send("\x7f");
+                composer(&mut editor, PAUSED, EDIT);
+                assert!(
+                    held()
+                        && pending_goal_log(&f) == before
+                        && f.server.try_recv().unwrap().is_none()
+                );
+            }
+            if paused {
+                settle(&mut peer, resume, "peer", "paused", 2, PAUSED);
+            } else {
+                settle(&mut peer, resume, "peer", "complete", 2, COMPLETE);
+            }
+            assert!(!held());
+            let saved = metadata(&f);
+            let prior = lifecycle_snapshot(&saved);
+            assert_eq!(prior, [1, if paused { 2 } else { 3 }, 54, 100, 2, 3]);
+            let committed = pending_goal_log(&f);
+            goal_ledger(&f, &committed, &saved);
+            let history = lifecycle_items(&f);
+            let messages = fs::read(dir.join("messages.json")).unwrap();
+            let unchanged = || {
+                pending_goal_log(&f) == committed
+                    && lifecycle_items(&f) == history
+                    && fs::read(dir.join("messages.json")).unwrap() == messages
+            };
+            if fresh {
+                editor.send("/goal\r");
+                editor.wait_reclaim_frame(|v| {
+                    v.contains(COMPLETE)
+                        && v.contains("Objective: inspect alpha")
+                        && v.contains("Tokens used: 54 / 100")
+                });
+                assert!(release().is_none());
+                editor.send(EDIT);
+                composer(&mut editor, COMPLETE, EDIT);
+            } else {
+                // A fresh keystroke after the peer's unlock, not an old frame.
+                editor.send("y");
+                composer(&mut editor, PAUSED, &format!("{EDIT}y"));
+                editor.send("\x7f");
+                composer(&mut editor, PAUSED, EDIT);
+            }
+            assert!(!held() && unchanged() && f.server.try_recv().unwrap().is_none());
+            let start = wire.len();
+            editor.send("\r");
+            let room = if fresh {
+                let prefix = lifecycle_input(history.clone());
+                let (req, left, _) = lifecycle_request(&f, &mut wire, &prefix, 2, 54, 100, false);
+                assert!(held());
+                settle(&mut editor, req, "edited", "complete", 3, DONE);
+                left
+            } else {
+                // Only probe after seeing a *changed* ruler. Before reclaim
+                // our own try_lock could prevent the very edit under test.
+                editor.wait_reclaim_frame(|v| {
+                    v.contains(if paused { LOCAL } else { COMPLETE })
+                        || v.contains("── Goal · active · verify beta")
+                        || v.contains("esc to interrupt")
+                });
+                if let Some(req) = release() {
+                    unexpected = req;
+                    let post = unexpected.method() == &tiny_http::Method::Post
+                        && unexpected.url() == "/responses";
+                    panic!(
+                        "unreviewed edit reached provider: graph={graph} case={case} responses_post={post}"
+                    );
+                }
+                assert!(unchanged());
+                0
+            };
+            assert!(!held() && f.server.try_recv().unwrap().is_none());
+            // A guard can restore the draft. Never submit it a second time.
+            editor.send("\x15/quit");
+            composer(
+                &mut editor,
+                if fresh {
+                    DONE
+                } else if paused {
+                    LOCAL
+                } else {
+                    COMPLETE
+                },
+                "/quit",
+            );
+            editor.send("\r");
+            assert!(editor.wait_exit().0.success());
+            peer.finish();
+            assert!(!held() && f.server.try_recv().unwrap().is_none());
+            let meta = metadata(&f);
+            let log = pending_goal_log(&f);
+            goal_ledger(&f, &log, &meta);
+            for event in log.iter().filter(|e| e["type"] == "usage") {
+                assert!(event["cache_measured"] == true && event["usage_complete"] == true);
+            }
+            let added = log.strip_prefix(committed.as_slice()).unwrap();
+            let after = lifecycle_snapshot(&meta);
+            assert!(meta["session_id"] == saved["session_id"] && meta["status"] == "idle");
+            assert!(!dir.join(".state/pending.json").try_exists().unwrap());
+            let same_bill = meta["last_billing_id"] == saved["last_billing_id"];
+            assert_eq!(same_bill, !fresh);
+            if fresh {
+                goal_order(
+                    added,
+                    graph,
+                    "user model_call tool_start tool_end usage sigil_graph result",
+                );
+                assert!(
+                    added[0]["recall_text"] == EDIT && added.last().unwrap()["status"] == "done"
+                );
+                let prompt = &wire[start]["input"][history.len()]["content"][0]["text"];
+                assert!(added[0]["text"] == *prompt);
+                let items = lifecycle_items(&f);
+                assert!(items.starts_with(&history) && items.len() == history.len() + 3);
+                assert_eq!(after, [2, 3, 81, 100, 3, 6]);
+            } else {
+                assert!(unchanged());
+                let mut expected = saved["thread_goal"].clone();
+                if paused {
+                    expected["objective"] = json!("verify beta");
+                }
+                assert!(meta["thread_goal"] == expected);
+                assert_eq!(after, if paused { [2, 2, 54, 100, 2, 3] } else { prior });
+            }
+            let mut row = vec![graph.into(), case];
+            row.extend(prior);
+            row.extend([
+                (wire.len() - start) as u64,
+                room,
+                added.len() as u64,
+                same_bill.into(),
+            ]);
+            row.extend(after);
+            rows.push(row);
+        }
+    }
+    design::observe("idleGoalEdit.json", &rows);
+}
+
+#[test]
+fn plain_idle_edit_requires_review_after_peer_completion() {
+    use nix::poll::{PollFd, PollFlags, poll};
+    use std::{io::Read, os::fd::AsFd, os::unix::fs::MetadataExt, time::Instant};
+    use wait_timeout::ChildExt;
+
+    struct Run(Child);
+    impl Drop for Run {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    impl Run {
+        fn finish(mut self) {
+            let status = self
+                .0
+                .wait_timeout(Duration::from_secs(6))
+                .unwrap()
+                .expect("plain child stalled");
+            assert!(status.success());
+        }
+    }
+
+    // Both output descriptors share one private pipe. Submit only one line
+    // at a time: the next unterminated prompt fences the driver's idle unlock.
+    fn prompt(f: &Fixture, owner: &mut Run, reader: &mut std::io::PipeReader) -> String {
+        const MARK: &[u8] = b"coder> ";
+        let deadline = Instant::now() + Duration::from_secs(6);
+        let mut bytes = Vec::<u8>::new();
+        loop {
+            if let Some(unexpected) = f.server.try_recv().unwrap() {
+                // Don't let tiny_http's drop reply trigger a retry.
+                let post = unexpected.method() == &tiny_http::Method::Post
+                    && unexpected.url() == "/responses";
+                let _ = owner.0.kill();
+                let _ = owner.0.wait();
+                drop(unexpected);
+                panic!("unexpected request before plain prompt: responses_post={post}");
+            }
+            if let Some(output) = bytes.strip_suffix(MARK) {
+                return String::from_utf8_lossy(output).into_owned();
+            }
+            assert!(Instant::now() < deadline, "missing plain prompt");
+            if poll(&mut [PollFd::new(reader.as_fd(), PollFlags::POLLIN)], 50u16).unwrap() != 0 {
+                let mut buf = [0; 4096];
+                let n = reader.read(&mut buf).unwrap();
+                assert_ne!(n, 0, "plain child exited before prompt");
+                bytes.extend_from_slice(&buf[..n]);
+            }
+        }
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    const NAME: &str = "probe.png";
+    let objective = format!("verify beta @{NAME}");
+    let edit = format!("/goal\t  EdIt  {objective}");
+    for present in [false, true] {
+        let f = setup();
+        let source = f.home.path().join(NAME);
+        if present {
+            fs::write(&source, PNG).unwrap();
+        }
+        let (mut output, writer) = std::io::pipe().unwrap();
+        let mut owner = Run(f
+            .cmd(&["--plain", "--context-policy", "full", "--no-bash"])
+            .stdin(Stdio::piped())
+            .stdout(writer.try_clone().unwrap())
+            .stderr(writer)
+            .spawn()
+            .unwrap());
+        let mut stdin = owner.0.stdin.take().unwrap();
+        prompt(&f, &mut owner, &mut output);
+        let dir = session(&f);
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        let lock = fs::File::open(dir.join(".state/session.lock")).unwrap();
+        let initial = metadata(&f);
+        assert!(
+            initial["thread_goal"].is_null() && initial["model_calls"] == 0 && !lease_held(&lock)
+        );
+        // The edit bytes precede the peer. The line terminator does not.
+        stdin.write_all(edit.as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        let peer = Run(plain(
+            &f,
+            &["--resume", id, "--context-policy", "full", "--no-bash"],
+            "/goal --budget 100 inspect alpha",
+        ));
+        let mut first = f.request("/responses");
+        assert!(first.method() == &tiny_http::Method::Post && lease_held(&lock));
+        let packet = body(&mut first);
+        goal_wire_owner(&first, &packet, &initial);
+        assert!(packet["input"].as_array().unwrap().len() == 1);
+        assert!(
+            packet["input"][0]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("Pursue this session goal: inspect alpha\n")
+        );
+        let mut done = update("peer", "complete");
+        done["usage"]["cost_usd"] = json!(0.01);
+        reply(first, 200, done);
+        peer.finish();
+        assert!(!lease_held(&lock) && f.server.try_recv().unwrap().is_none());
+        let saved = metadata(&f);
+        assert_eq!(lifecycle_snapshot(&saved), [1, 3, 27, 100, 1, 1]);
+        let log = pending_goal_log(&f);
+        goal_order(
+            &log,
+            false,
+            "session session user model_call tool_start tool_end usage result",
+        );
+        goal_ledger(&f, &log, &saved);
+        let history = lifecycle_input(lifecycle_items(&f));
+        let meta_path = dir.join(".state/meta.json");
+        let pin = fs::File::open(&meta_path).unwrap();
+        let files = || {
+            [
+                ".state/meta.json",
+                "transcript.json",
+                "messages.json",
+                "log/journal.jsonl",
+            ]
+            .map(|name| fs::read(dir.join(name)).unwrap())
+        };
+        let committed = files();
+        let unchanged = || {
+            assert!(!lease_held(&lock) && files() == committed);
+            assert!(
+                pin.metadata().unwrap().ino() == fs::symlink_metadata(&meta_path).unwrap().ino()
+            );
+            assert!(
+                ["images", ".state/pending.json", ".state/checkpoint.json"]
+                    .iter()
+                    .all(|name| !dir.join(name).try_exists().unwrap())
+            );
+            assert!(f.server.try_recv().unwrap().is_none());
+        };
+        unchanged();
+        assert_eq!(source.try_exists().unwrap(), present);
+        writeln!(stdin).unwrap();
+        let refusal = prompt(&f, &mut owner, &mut output);
+        // A missing explicit reference would name the probe in the attachment
+        // error, even though it would also avoid a POST. Require an earlier stop.
+        assert!(!refusal.trim().is_empty(), "no feedback on stale edit");
+        assert!(
+            !refusal.contains(NAME),
+            "stale edit surfaced the attachment probe: present={present}"
+        );
+        unchanged();
+        writeln!(stdin, "/goal").unwrap();
+        let review = prompt(&f, &mut owner, &mut output);
+        assert!(
+            review.contains("Goal · complete")
+                && review.contains("Objective: inspect alpha")
+                && review.contains("Tokens used: 27 / 100")
+        );
+        unchanged();
+
+        // Positive control: same live editor, identical bytes, now reviewed.
+        if !present {
+            fs::write(&source, PNG).unwrap();
+        }
+        writeln!(stdin, "{edit}").unwrap();
+        let mut next = f.request("/responses");
+        assert!(next.method() == &tiny_http::Method::Post && lease_held(&lock));
+        let fresh = body(&mut next);
+        goal_wire_owner(&next, &fresh, &saved);
+        let Some([user]) = fresh["input"]
+            .as_array()
+            .unwrap()
+            .strip_prefix(history.as_slice())
+        else {
+            panic!("expected only one fresh goal prompt")
+        };
+        let content = user["content"].as_array().unwrap();
+        assert!(user["role"] == "user" && content.len() == 2);
+        let text = content[0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with(&format!("Pursue this session goal: {objective}\n"))
+                && text.ends_with("Token budget: 100; remaining: 73.")
+        );
+        assert!(
+            content[1]["type"] == "input_image"
+                && content[1]["image_url"] == "data:image/png;base64,iVBORw0KGgo="
+        );
+        let mut done = update("fresh", "complete");
+        done["usage"]["cost_usd"] = json!(0.02);
+        reply(next, 200, done);
+        prompt(&f, &mut owner, &mut output);
+        writeln!(stdin, "/quit").unwrap();
+        drop(stdin);
+        owner.finish();
+        assert!(!lease_held(&lock) && f.server.try_recv().unwrap().is_none());
+        let end = metadata(&f);
+        let goal = &end["thread_goal"];
+        assert!(
+            goal["status"] == "complete"
+                && goal["objective"] == objective
+                && goal["token_budget"] == 100
+                && goal["tokens_used"] == 54
+        );
+        assert!(end["model_calls"] == 2 && end["images"] == 1 && end["cost_usd"] == 0.03);
+        let journal = pending_goal_log(&f);
+        goal_ledger(&f, &journal, &end);
+        let added = journal.strip_prefix(log.as_slice()).unwrap();
+        goal_order(
+            added,
+            false,
+            "user model_call tool_start tool_end usage result",
+        );
+        assert!(
+            added[0]["images"] == 1 && added[0]["recall_text"] == edit && added[0]["text"] == text
+        );
+        let images = fs::read_dir(dir.join("images"))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(images.len() == 1 && fs::read(images[0].path()).unwrap() == PNG);
+    }
+}

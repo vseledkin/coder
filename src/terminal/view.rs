@@ -420,7 +420,7 @@ impl Screen {
     ///
     /// The footer yields its hints to prices and menus. This row is always
     /// drawn, so a run that can keep spending never becomes invisible.
-    fn input_rule(&self, w: usize) -> Row {
+    fn input_rule(&self, w: usize) -> (Row, bool) {
         // Two leading strokes, a space on each side and one closing stroke.
         const FRAME: usize = 5;
         const SEPARATOR: &str = " · ";
@@ -430,7 +430,7 @@ impl Screen {
         let p = self.theme;
         let color = if self.shell_mode() { p.shell } else { p.rule };
         let Some(goal) = self.status.live.as_ref().and_then(|s| s.goal.as_ref()) else {
-            return Row::from("─".repeat(w)).fg(color);
+            return (Row::from("─".repeat(w)).fg(color), false);
         };
         let accent = match goal.status {
             Status::Active => p.accent,
@@ -440,7 +440,8 @@ impl Screen {
         let room = w.saturating_sub(FRAME);
         let mut title = format!("Goal{SEPARATOR}{}", goal.status.label());
         let mut left = room.saturating_sub(title.width() + SEPARATOR.width());
-        if title.width() > room {
+        let fits = title.width() <= room;
+        if !fits {
             // An objective in place of the state would read as the state.
             title = "Goal".into();
             left = 0;
@@ -455,7 +456,7 @@ impl Screen {
         }
         row.push_span(" ".fg(color));
         row.push_span("─".repeat(w.saturating_sub(row.width())).fg(color));
-        row
+        (row, fits && goal.status == Status::Complete)
     }
 
     fn footer(&self, w: usize, found: usize, compact: bool) -> Row {
@@ -835,6 +836,13 @@ impl Screen {
     }
 
     pub(super) fn render(&mut self, f: &mut Frame<'_>, now: Instant) {
+        self.composer_visible = false;
+        self.painted_complete = None;
+        self.painted_run = None;
+        self.layout_frame(f, now, true);
+    }
+
+    pub(super) fn layout_frame(&mut self, f: &mut Frame<'_>, now: Instant, paint: bool) {
         self.copy_rows.clear();
         let area = f.area();
         let (w, h) = (area.width as usize, area.height as usize);
@@ -894,7 +902,8 @@ impl Screen {
         } else {
             self.theme.rule
         });
-        f.render_widget(self.input_rule(w), top);
+        let (title, complete) = self.input_rule(w);
+        f.render_widget(title, top);
         f.render_widget(rule, bottom);
         f.render_widget(
             Paragraph::new(
@@ -920,6 +929,17 @@ impl Screen {
         if self.voice.setup_open() {
             self.voice.render_setup(f, self.theme, now);
             return;
+        }
+        // A mouse hit-test rebuilds layout off-screen. Only a composer
+        // frame submitted to the terminal can change the displayed run.
+        if paint && top.height != 0 && input.height != 0 {
+            self.composer_visible = true;
+            let goal = self.status.live.as_ref().and_then(|s| s.goal.as_ref());
+            self.painted_run = goal.and_then(crate::goal::Goal::active_run).cloned();
+            self.painted_complete = goal
+                .filter(|_| complete)
+                .and_then(crate::goal::Goal::completion)
+                .cloned();
         }
         if caret == Cursor::Native {
             f.set_cursor_position(Position::new(

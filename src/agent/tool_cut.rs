@@ -64,6 +64,7 @@ pub(crate) fn boundary(point: Cut) {
     }
     goal::mixed::after_boundary(point);
     returned::boundary(point);
+    retarget::before_debit(point);
     super::loopback::foreground::billing_cut(point);
 }
 
