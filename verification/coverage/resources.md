@@ -12,7 +12,7 @@ UTF-8, header, literal tabs, one resource partition per line. Split list fields 
 
 [Joint edges](joint.tsv) pairs individual producer decisions with downstream effects or refusals. Each row specifies the model hypotheses, theorem(s), exact Rust test and receipt, and residual gap. [The checker](boundaries.py) requires the declarations and ordered receipt owner to belong to that resource and pins the reviewed associations. Membership does not prove that two projections agree. For example, `providerSwitch` changes credentials **between** requests, not in a retry, and `sigilEditorHook` joins a refusal to a skipped write, not arbitrary subprocess behavior. The editor's busy control does not establish terminal writer epochs.
 
-These 47 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Nine still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed, evidence and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
+These 48 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Eight still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
 
 The [Full foreground observer](../system.md#full-visits-host-actions-and-wire-attempts) joins runtime starts and exits to the returned report and maps logical sends to physical requests. A saved reminder, not just a queue visit, precedes the next request. The 503 case is a counterexample to equating visit, logical ticket and physical attempt serials.
 
@@ -21,6 +21,8 @@ The [Full foreground observer](../system.md#full-visits-host-actions-and-wire-at
 [Mixed recovery](../system.md#ordinary-progress-before-a-reserved-completion) adds five paired edges: reply, tail, stamp, receipt and journal. A held second POST establishes the prefix before the loss. A second loss after receipt repair leaves two ordered usage IDs but no second transcript merge yet.
 
 [Pending billing](../system.md#pending-model-charges-across-a-settings-change) joins the tool checkpoint to recovery under changed settings and the next live charge. Separate the preserved tariff cases from the edited legacy controls. The current model label alone cannot reconstruct the first price.
+
+[Test receipt custody](../system.md#test-receipt-custody) joins a proposal to the registration check, exclusive creation and preservation of previous bytes. It does **not** certify the truth of a test observation or authenticate a thread.
 
 ## Joint witnesses to inspect
 
@@ -48,8 +50,13 @@ Lean filenames below are relative to `verification/Coder/System/`. The `witnesse
 
 ## Cycles requiring joint induction
 
+The 52 resources have **150 direct dependencies**. Mutual reachability gives a group of 37 (112 internal links), the `credential ↔ route` pair, and 13 singletons. A singleton can still affect another group. The larger group includes authority and the writer because `lease` covers refreshing session data, not just OS exclusion, and `authority` includes goal-dependent grants, not just base rights. For example, `owners → lease → consent → authority → shell → tail → stamp → receipt → owners` crosses both boundaries. Checking a descriptor does not refresh a meter.
+
 Use finite event prefixes, including refusals, errors, interrupt and reopen. Establish initial ownership independently, then prove each step's permission from the **prior** state and preserve all projections in the successor. These are overlapping obligations, not a decomposition into independent proofs.
 
+* `queue → stream → queue`: a failed or interrupted steer can return reserved input. An acknowledgement alone is not a journal append. Track slot order and dependent text through disconnect and settlement. Do not splice this onto a pursuing goal that disables steering.
+* `draft → voice → draft`: separate a speech region from later manual edits and reject stale events after a composer change. Auto-submit must still pass the normal input checks.
+* `input → snapshot → context → input` and `snapshot → batch → shell → snapshot`: check which workspace and turn produced the point. Restoring files and truncating chat are separate operations. A missing checkpoint does not necessarily prevent a tool from running. Rewind need not refund usage or reverse a command.
 * `permit → attempt → reply → counts → units → view → reminder → permit`, plus `visit ↔ delivery`: conserve issued = settled + outstanding in the modeled run; prove fresh owner, finalized view and remaining allowance before another send. Abandonment is not a synthetic post. Interpreter refinement and retry correspondence remain open.
 * `draft → queue → reminder → permit → attempt → cancel → draft`: carry editor, queued, accepted and restored ownership together. Include the publication boundary and a user arrival between poll and dispatch. A reserved reply remains chargeable despite cancellation.
 * `batch ↔ tail`, `tail → stamp → receipt → journal → owners → admission → permit → attempt → reply → batch`: preserve durable prefix, original pricing, one posting per owed stamp and peer noninterference. Include interruption during repair; never infer command rollback from missing output.

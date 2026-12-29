@@ -569,6 +569,14 @@ These are the boundaries of the claim, not extra axioms added to Lean. Each row 
 | A6 | No fairness, clock or service availability assumption for safety; those are needed for eventual progress | A call can stay pending. Only bounded admission is claimed. Model deadlines, subprocess termination and scheduler progress in 08.3. |
 | A7 | A reported completion is a status update, not acceptance of the work | `Goal.settle` and the CLI tests check status precedence. Independent task evidence and semantic blocker recognition remain outside this proof (07.2). |
 
+## Test receipt custody
+
+A test receipt is evidence for a replay, not a session charge. [ReceiptWriter](Coder/System/ReceiptWriter.lean) models the test-only [recorder](../src/receipts.rs): disabled capture skips serialization; a nonempty thread name, alphabetic stem and literal `core` line authorize an offer. Serialization precedes exclusive creation. The first claim prevents another writer from replacing it, even before the first write finishes. `history` preserves claims and `safe` traces occupied slots back to authorized proposals in a fresh directory.
+
+[Custody](Coder/System/Custody.lean) composes that history with a table of unique stems. `provenance` assumes the exact projection of the raw plan, a fresh isolated root, and a completed successful write. It recovers a matching authorized proposal and preserves the bytes through every modeled suffix. [Suite](Suite.lean) checks exact and ASCII case-insensitive uniqueness, runs the modeled registration check on every selected pair, then checks the filenames. `no_alias` proves the stronger uniqueness check implies exact uniqueness. These checks do not prove parser equivalence. `names_insufficient` exhibits a strictly truncated file that blocks retry. That failure is modeled, not an injected Rust write fault.
+
+[RecorderReplay](Coder/System/RecorderReplay.lean) predicts 16 rows (`recorderFidelity`) from an isolated plan and pre-existing file. [The Rust test](../tests/cli/design.rs) checks actual byte sequences, error kinds, serialization counts and directory changes; a child tests disabled capture. A different thread with the registered **name** succeeds. A foreign name targeting an existing file fails before serialization, while an authorized duplicate serializes and leaves the original bytes intact. The callers are serialized. This does not authenticate execution, prove JSON semantics, cover hostile directory edits or establish OS durability. The model assumes distinct names resolve to distinct files and exclusive creation works.
+
 ## Reproducing the first checks
 
 From the repository root with the pinned tools available under mise:

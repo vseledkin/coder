@@ -738,3 +738,4 @@ core agent::tool_cut::goal::mixed::mixed_recovery mixedRecovery
 core delivery::full_activation_limit fullActivationLimit
 core delivery::delivery_failure_sites deliveryFailureSites
 core pairs::pending_billing_basis pendingBillingBasis
+core design::recorder_fidelity recorderFidelity

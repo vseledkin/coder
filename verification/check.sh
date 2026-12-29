@@ -1224,6 +1224,21 @@ reject_changed_observation pendingBillingBasis 'charging ordinary writes as plai
 reject_changed_observation pendingBillingBasis 'retaining a pending debit after the first quiet open' 's/\[6,1,0,1,1,1,0,/[6,1,0,1,1,1,1,/'
 reject_changed_observation pendingBillingBasis 'inheriting the old scope on a later open' 's/\[7,1,2,1,3,2,0,4,1,2,1,1,1,0,2,2,/[7,1,2,1,3,2,0,4,1,2,1,1,1,0,2,1,/'
 reject_changed_observation pendingBillingBasis 'losing the final estimated subtotal' 's/\[7,1,2,1,4,2,0,4,1,2,2,12,2,0,2,2,2,2,12000,800,1200,1100,10000,1,1,165400,/[7,1,2,1,4,2,0,4,1,2,2,12,2,0,2,2,2,2,12000,800,1200,1100,10000,1,1,33400,/'
+reject_changed_observation recorderFidelity 'serializing before checking registration' 's/\[0,0,1,0,1,/[0,0,1,1,1,/'
+reject_changed_observation recorderFidelity 'accepting a missing suffix' 's/\[2,0,1,0,1,/[2,0,0,0,1,/'
+reject_changed_observation recorderFidelity 'permitting an empty stem' 's/\[4,0,1,0,1,/[4,0,0,0,1,/'
+reject_changed_observation recorderFidelity 'permitting a numeric suffix in the stem' 's/\[5,0,1,0,1,/[5,0,0,0,1,/'
+reject_changed_observation recorderFidelity 'normalizing whitespace in the owner line' 's/\[6,0,1,0,1,/[6,0,0,0,1,/'
+reject_changed_observation recorderFidelity 'letting an unnamed thread claim a file' 's/\[7,2,1,0,1,/[7,2,0,0,1,/'
+reject_changed_observation recorderFidelity 'losing the initial sample' 's/\[8,0,0,1,1,2,0,1,0,1,/[8,0,0,1,1,2,0,1,0,0,/'
+reject_changed_observation recorderFidelity 'rejecting an authorized duplicate before serialization' 's/\[9,0,2,1,2,/[9,0,2,0,2,/'
+reject_changed_observation recorderFidelity 'overwriting a previously claimed payload' 's/\[9,0,2,1,2,2,1,1,/[9,0,2,1,2,2,1,2,/'
+reject_changed_observation recorderFidelity 'checking existence before owner validation' 's/\[10,1,1,0,2,/[10,1,2,0,2,/'
+reject_changed_observation recorderFidelity 'suppressing a separately registered writer' 's/\[11,1,0,1,2,/[11,1,1,1,2,/'
+reject_changed_observation recorderFidelity 'confusing textual ownership with thread identity' 's/\[12,3,0,1,3,/[12,3,1,1,3,/'
+reject_changed_observation recorderFidelity 'changing a pre-existing byte sequence' 's/\[13,0,2,1,4,4,3,3,/[13,0,2,1,4,4,3,2,/'
+reject_changed_observation recorderFidelity 'reporting a missing directory as occupied' 's/\[14,0,3,1,4,/[14,0,2,1,4,/'
+reject_changed_observation recorderFidelity 'serializing when observation is disabled' 's/\[15,4,4,0,0,/[15,4,4,1,0,/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

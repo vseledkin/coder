@@ -2,6 +2,7 @@
    and fresh results. A passing Rust assertion is evidence from the runner,
    distinct from the kernel-checked semantic replay in Replay.lean. -/
 import Std
+import Coder.System.Custody
 
 structure Case where
   name : String
@@ -63,6 +64,15 @@ def main (args : List String) : IO Unit := do
   | _ => throw (IO.userError "Unknown reference mode")
   let observations := cases.filterMap (·.observation)
   unless observations.eraseDups == observations do throw (IO.userError "Duplicate receipt name")
+  -- The writer uses exact plan lines, not normalized test identifiers.
+  -- Reject case-only aliases even when running on a case-sensitive volume.
+  unless Coder.System.Custody.distinct observations do
+    throw (IO.userError "Case-insensitive receipt collision")
+  let plan := Coder.System.ReceiptWriter.lines (include_str "rust-tests.txt")
+  for c in cases do
+    if let some id := c.observation then
+      unless Coder.System.ReceiptWriter.registered plan c.name (id ++ ".json") do
+        throw (IO.userError s!"Receipt writer does not recognize {c.name} {id}")
   let receipts := (← root.readDir).toList.map (·.fileName) |>.filter (·.endsWith ".json")
   exactNames "Rust observation files" (observations.map (· ++ ".json")) receipts
   IO.FS.writeFile (root / "observations") (String.intercalate "\n" observations ++ "\n")

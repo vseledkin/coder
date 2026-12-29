@@ -251,8 +251,29 @@ def probe(e, trust, graph, joint, expected):
         ('unknown profile', 'reply', 'profiles', 'sigil.absent'),
         ('reviewed pins', 'queue', 'depends', '-'),
         ('reviewed pins', 'view', 'creates', 'src/goal.rs::Goal::new'),
-        ('reviewed pins', 'evidence', None, None),
+        ('unknown joint resource', 'evidence', None, None),
     ]
+    # Test individual feedback paths, including redundant paths that do
+    # not change the strongly connected components when removed alone.
+    for consumer, additions in {
+        'input': 'queue;stream;admission;lease;credential',
+        'attempt': 'stream',
+        'reply': 'stream',
+        'batch': 'snapshot',
+        'view': 'stream;snapshot',
+        'queue': 'stream',
+        'draft': 'voice;snapshot;admission;lease;credential',
+        'lease': 'owners;route',
+        'authority': 'objective',
+        'snapshot': 'input',
+        'context': 'snapshot;reminder',
+        'stream': 'objective;route',
+    }.items():
+        deps = graph[consumer]['depends'].split(';')
+        for producer in additions.split(';'):
+            require(producer in deps, f'missing producer: {producer} → {consumer}')
+            without = ';'.join(d for d in deps if d != producer)
+            graph_mutations.append(('reviewed pins', consumer, 'depends', without))
     edge = 'editor identity → tool dispatch'
     joint_mutations = [
         ('unknown joint resource', edge, 'resource', 'absent'),
