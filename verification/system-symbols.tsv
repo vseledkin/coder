@@ -2241,35 +2241,37 @@ src/terminal/view.rs::ScrollAnchor::capture	-	f301479498199fe6172064f2c353b25882
 src/terminal/view.rs::ScrollAnchor::top	-	44b4c3941ea1c59c797812b1973af822ecc9d2d1dd5493e341cae0df98fb3b38
 src/terminal/voice.rs::<Helper as Drop>::drop	-	7f27e50736b0e295886470acf173a5c123c1e2a776b9c678510546331feff9d0
 src/terminal/voice.rs::<Settings as Default>::default	-	0a8fe7bc1264d49113a8ed420cd01827319993a0e40529a312992ae54923e3f7
-src/terminal/voice.rs::Helper::send	-	1381b2b2c7d3402b7eb1c490c64ca9edb61d7d362f1a83229001f08f10c44895
-src/terminal/voice.rs::Helper::spawn	-	29854e72f3a38501a2678d9322677d0097579ad8300ac78f234bf97e5cf3b395
+src/terminal/voice.rs::Helper::send	cfg (test)	426fb6a0a1f361609eaa51dd306971a5f01e2326a36442750f497c4012ad5d29
+src/terminal/voice.rs::Helper::spawn	-	333a1213c4dd0a947378fd5accfe66da64c269ff29855eb90ab4395e65eb2349
 src/terminal/voice.rs::Screen::commit_space_preview	-	ce499b0b990b0b688c427d7b633b30884ea36708997cee2f0dd4267800c77630
 src/terminal/voice.rs::Screen::expire_spaces	-	8f601f8238bb1bb0379f53c002b709b079e1adfda7c225d8b4c0595fcae1b1d1
-src/terminal/voice.rs::Screen::poll_voice	-	606df08a171d37f4b5ce8f67e672e1a32d8518b20d874d539780a0af9f890a4b
-src/terminal/voice.rs::Screen::resolve_pair	-	828f03e90e66e86febb4297edbd87fef6696d682c9930a9ef65734ec89ed780b
+src/terminal/voice.rs::Screen::poll_voice	-	5242806b82982d104c7e8bd493ea0b1a4fc7b4e277aac99b27e0de148004c45b
+src/terminal/voice.rs::Screen::resolve_pair	-	8ed7ad1302077fc619a17910bfb4ae97b3021dd249dfdc6c1a74030f92b2af99
 src/terminal/voice.rs::Screen::save_voice_enabled	-	9f43ac77cde3506a82d363e3c0217857aa38eed7dc18676b081c974c25464d37
 src/terminal/voice.rs::Screen::space_tap	-	ac5a10c7fcd80f23b774852eecf347317eea36f09d5b799dfd77abe127938c92
-src/terminal/voice.rs::Screen::voice_close	-	19c2edd220054dd4e2d1e21d3fb1e85809e78e923d36c761333d9ff6de87ae6b
+src/terminal/voice.rs::Screen::voice_busy	-	a01c55af31d8a3e402739016ca1012bb51c0587f532b27a1b9f29d0692a0a048
+src/terminal/voice.rs::Screen::voice_close	-	57ead34386475cc8622e911815666089c541079386d9bef6c09f8a3239f63f84
 src/terminal/voice.rs::Screen::voice_command	-	f13b13d4b50518377a2b5a48de69f43a0fb95c6cf9c951ccb297d749f6624598
 src/terminal/voice.rs::Screen::voice_config	-	5b4ea15692f3e092155e8fcb6e2078f6b2e5f463f7ec185424592f21e3c5f18a
-src/terminal/voice.rs::Screen::voice_detach	-	af709337bad554954f334a2523e714ded47c077bbcbb37a25d65c25f9c9f325a
+src/terminal/voice.rs::Screen::voice_detach	-	5d32654fdcfc6348966311b3d489cb75764bd693c4e077d31fcbdd40a82ccc58
 src/terminal/voice.rs::Screen::voice_download	-	2c4a7f9b88c4e93eb7033d297896abd97ab8551b7ac55eb98a421bbff2abd56d
-src/terminal/voice.rs::Screen::voice_event	-	dcbf7b5fa3262b6f26fff9995dc6712ddeebb750e2d635930c746c9af9b30ae1
-src/terminal/voice.rs::Screen::voice_final	-	718fc1d19925e1693c9ec3e92ca863a84bb3c26a728d61aecbd28787b138fead
-src/terminal/voice.rs::Screen::voice_footer	-	3ce7e43963705c97a9ea293bb39ebb5803f81c8b3b05b2785c1d09f9a4db02a5
+src/terminal/voice.rs::Screen::voice_event	-	899b1c5e45d27e6d5e75fa288b26e1cb992ac0e9f27c18b9ac9785575b636801
+src/terminal/voice.rs::Screen::voice_final	-	6d6e7a5984b058e99f603e13f06a44dd5dbb9742a07740fc0dd1ff7a010fdb8c
+src/terminal/voice.rs::Screen::voice_footer	-	d1e64ee061ea1cc0a443aef0c5746fe77974884bb0eb3a9b636a675c1f0f9391
 src/terminal/voice.rs::Screen::voice_hint	-	62362fc03ab6a62793f92dcbdf5d9157aa77a18a6a7c088e8911d3fc0ce0cc2d
 src/terminal/voice.rs::Screen::voice_home	-	451710f3f9e02e873b9024b34643e347ab4bed51a44639d4117dffda0ec51534
-src/terminal/voice.rs::Screen::voice_key	-	25392ec27fc7a2413ee83116297cef6d7632daa3c9f52b909421ba11a2770764
-src/terminal/voice.rs::Screen::voice_load	-	0e77ceec999a04a27082e24c2259eaf32fad6cb155d2a51310f2d1263cf8f0a1
-src/terminal/voice.rs::Screen::voice_off	-	56a2253fbfbbe5dd5f186b0e066f5ae3f88b1c151d08cd57aba97ca6073aa061
-src/terminal/voice.rs::Screen::voice_on	-	aa7043c697f68be5a72b0aa98174d023e701bed8a9dfd9836282fdd9253db27d
-src/terminal/voice.rs::Screen::voice_require_models	-	a964da1c5f460477159fa9dfc63b2a5879b886c2535ac9ee1df58482a81b3edb
+src/terminal/voice.rs::Screen::voice_key	-	d10ed71626fc6f2ba131b94abaa9f012d3d47ec37d592d58a4f6535ae43ff82b
+src/terminal/voice.rs::Screen::voice_off	-	bafee83123aeb499014b565fc43322026e4fd486b745c2bbf20f041fe6df1776
+src/terminal/voice.rs::Screen::voice_on	-	5c31bcfd157ef482804c59e1d09fd957a59083a135b9d216eae7f50978ef81ee
+src/terminal/voice.rs::Screen::voice_ready	-	e192c305f475cb20ec5d504e7f6c91ecdd5e447af593b896e00c829ca3e1334d
+src/terminal/voice.rs::Screen::voice_recording	-	ea4460099dd4e5b153714d9dcca34c01639fb73c14d88d5b56326a6a8678fcb1
+src/terminal/voice.rs::Screen::voice_require_models	-	9e76860d1578301037cdec1a5ec9043270d6ad5dd35df4f618e7e9c1ab934d8b
 src/terminal/voice.rs::Screen::voice_restore	-	a125c240f305e8802f59e3f9184f1a5bea2261d0ebff8f0df56a9f516319c72f
-src/terminal/voice.rs::Screen::voice_send	-	4c97d1b3261012253282d3285e1f6f93d6a8611e36ac8f195455d4a451f8aed1
+src/terminal/voice.rs::Screen::voice_send	cfg (test)	91e4f2c204c709fc1907d48c533fc5781c72e947cb14e9228ee3e2893d4b30d9
 src/terminal/voice.rs::Screen::voice_spawn	-	99c1104d6a94dc1e2fba8086119fe64647697a143936bdf0dc3e8748774980ae
-src/terminal/voice.rs::Screen::voice_start	-	54c28535807c663dcad03ef655dd01b2c26a26ebaa2c5389f2b4d531d71167aa
+src/terminal/voice.rs::Screen::voice_start	-	34635bf76bf7b738b5b722d56e5c2506f29455307e1d5b91fb6d46cd6c657e2d
 src/terminal/voice.rs::Screen::voice_status	-	a1d15208feeae5316122332e252cfd08d9df3ebd4d6b7e749ed73a7e1f51c37c
-src/terminal/voice.rs::Screen::voice_stop	-	a93bc2d54b384d4b0c2b752e3086861162cb1dceeb5c5e02377d8bba388fb1ff
+src/terminal/voice.rs::Screen::voice_stop	-	035ac52c384bec016cd87e70582e918ed4046584afacf41cc839345aa694e8ad
 src/terminal/voice.rs::Settings::command_config	-	6f72b58680a0fcd6a81a8e0076449ab18b936df2143d164ac32b5082dc2e16cb
 src/terminal/voice.rs::Settings::from_config	-	f0c9508b0ddd9726d6d1e630b0ca035934fc998385ef103bcfa75bfec82595a1
 src/terminal/voice.rs::Settings::model	-	ba9235354f2dca3ac0ef6dc6776e47663c74eb87a284bdd1043c7f26f126116c
@@ -2282,6 +2284,7 @@ src/terminal/voice.rs::Voice::reset_recording	-	56ed32bbecd680ad6747edba6fb2d4d2
 src/terminal/voice.rs::Voice::space_preview	-	c1d99fdbaf3c70d7abfaf18ffec65a3d52ab25398c189bace71686861abb8625
 src/terminal/voice.rs::animation_tick	-	b3fd864c18be658ce572d1994ff0b83ddac3ccff776686af80e5977d5c34889b
 src/terminal/voice.rs::bar	-	5bdd21b6e2bc331741494f5c2e5db59f7c0c5210c95e690e7a667de1358ea053
+src/terminal/voice.rs::diagnostics	-	1c648a2683f5cab503ef233b4e26cbcaca930b058f5b66fa8c9a8138753fb5dc
 src/terminal/voice.rs::helper_path	-	3d0776e6faac5bed64de1cc20c86c28187c17acc905dccc6e1e411df740e26b2
 src/terminal/voice.rs::isolator_path	-	35fb67e818d8bb22bada9c34c26baf1bcc4c73916fef82ee38fccb1c288bc8ce
 src/terminal/voice.rs::loudness	-	1fd79a327c48545a53263ec39826c84a86afcbcfbeb0d202bb160f18c5b02bb3
@@ -2301,7 +2304,7 @@ src/terminal/voice.rs::tests::key	cfg (test)	06cb1d10804177bf9e7fb4dbebbe9d600a2
 src/terminal/voice.rs::tests::levels_map_to_bars	cfg (test);test	f8b968f5c8eaadbc0d33b5c27ff7da5efc75381828752ee40c34a7556a612bcb
 src/terminal/voice.rs::tests::live_edits_survive_revisions_and_finish	cfg (test);test	a1425437605d86a6f9ef2057b54ee7d9744df6560ad1d18874ce13e24daa4181
 src/terminal/voice.rs::tests::local_controls_keep_live_text_and_reject_late_submission	cfg (test);test	a89118f5f3fb39fe93241f81c9103742bafeaef7db216736a730702f3404e338
-src/terminal/voice.rs::tests::local_frontend_and_unprompted_start	cfg (test);test	7083703caa7a7ad12b5c01ccabcc607022434819965253e4f1a104ed4ba7b950
+src/terminal/voice.rs::tests::local_frontend_and_unprompted_start	cfg (test);test	90663e0dbc3804e711d5ea813644e7279a29b269f8514a44743f758219753e63
 src/terminal/voice.rs::tests::model_path_defaults_to_coder_home	cfg (test);test	b47147392b0a37492bf6e184f438799fcfd60bd8c56949bac2194c90c93fe8b8
 src/terminal/voice.rs::tests::mute_suspends_both_triggers_without_restarting_the_helper	cfg (test);test	a0518a012703658411b3b3d50d204f619581e8a0dca1dff7e1c180d08c52ae18
 src/terminal/voice.rs::tests::pending_double_space_does_not_cross_cancel_paste_or_draft_change	cfg (test);test	8d1a46f7e53cdc767d5e070f8481b0049873b4e0e064591cb6bb7f35ff400426
@@ -2328,6 +2331,14 @@ src/terminal/voice.rs::tests::voice_cursor_wraps_as_one_unit_and_restores_editin
 src/terminal/voice.rs::tests::voice_off_stays_local_even_with_a_stray_space	cfg (test);test	04c9231a360187c0ffce8fc835df86101b76735afa469185d3fce829393eb401
 src/terminal/voice.rs::tests::voice_option_hint_is_dim_and_display_only	cfg (test);test	845f321ac0e74f3b410104e0a8701b8610bba25a26122c7a20da04e3b86b7c37
 src/terminal/voice.rs::tests::wait_for	cfg (test)	12364c328cce2b2e80f6d9287e63e8a2d10000f5d8d269f5b7867af9c6b10e29
+src/terminal/voice/client.rs::<Recording as Drop>::drop	-	118198a7f78fd87a1153131ad5432739c77a352b80eb5ed20ca96d212a45afe2
+src/terminal/voice/client.rs::Recording::attach	-	f13314b1e6892dca3972b5e4815fb34a9db23abf77e44f684c30fad900f3825d
+src/terminal/voice/client.rs::Recording::start	-	bb3d92ec1f8457d0ef85946e73266cd4b3fd4f581ba3c2645931295a058e2ec4
+src/terminal/voice/client.rs::Recording::stop	-	244c716389c95aacc93c19bef0c146a3f0cb9115f1ca7e87cfe61e81cbca2e8b
+src/terminal/voice/client.rs::connect	-	6bf670eb1578d020f8433e6dfd28e84c19d911a9748e087beba8fc6c7ab69310
+src/terminal/voice/client.rs::launch	-	f34c5687c1ced37f44a56ab4f6bc778cc644bc433637b1402cecd406f24a314f
+src/terminal/voice/client.rs::receive	-	8f481a6e0ed8b3aef5f64fda3823e86ea1707c74b4e02f6a17d4b9f0406c344c
+src/terminal/voice/client.rs::request	-	91621750570635c2af8edf34cd88b70f2fe0140a0965927a87e8f629980eea0b
 src/terminal/voice/live.rs::Screen::end_speech	-	f511b08e5bbb7facfc6c3a27dbdc4b65571ee53b202cad8a54453bff0ba5b6f4
 src/terminal/voice/live.rs::Screen::voice_revision	-	13dc3fa26683db67c1095185e224d4b0552fd6e9ece4eaa9ece19e7007aeccca
 src/terminal/voice/live.rs::Screen::voice_rewind	-	023345b75c01c54b32e00f45a479d31f6fe0da41b44242ad0c3b586a73f81da4
@@ -2344,6 +2355,11 @@ src/terminal/voice/setup.rs::Voice::render_setup	-	111d30b67cc64c6330a85057dab2f
 src/terminal/voice/setup.rs::Voice::setup_open	-	ef35d48cc80cfd60d54a1a6700eade15db360990f43d42f6456ca59d4eaee580
 src/terminal/voice/setup.rs::button	-	28e3913bbd029432cdca21a5f2269c4b8b0cd932964e5a5efdc27b6e731d58e5
 src/terminal/voice/setup.rs::meter	-	811582f5117833c4b81f4bc8b8723cef639d9773b7463d2f1ab36f879f1d4e1c
+src/terminal/voice/shared_tests.rs::busy_survives_immediate_peer_exit	test	6906b145df82ba9e5b65d0fc25638fbf4c68908ea40fbdb625511ee73ad28f2d
+src/terminal/voice/shared_tests.rs::shared_handoff	test	6dceb865febcca269a3d05809eea994d33dde01aeed65630f63367e89100b50d
+src/terminal/voice/shared_tests.rs::stale_event_and_loading_cancel	test	60d8b83a91a30e3e6d28ffb797470635ffa4ceec76853ed9e3d3fe17ae952fac
+src/terminal/voice/shared_tests.rs::until	-	17b0f1c28872d1cc47615481a28ceee30db52587c48da7d8bffb27a12b63e0e9
+src/terminal/voice/shared_tests.rs::worker	test	995b5d15da6c9e6fc77e935002e26227dc338541d4aa8995d4de6249193152ca
 src/terminal/vt.rs::Reader::decode	-	b161c34fd80334a4b703a6ea776de302ed90f56e6c94a3c9077b91649defa1f1
 src/terminal/vt.rs::Reader::poll	-	1e4cd48f533951482dd4fa13396b37ff09af5de00adefb149ce191a159dc9614
 src/terminal/vt.rs::background	-	a0bbb7e1ff66ba3feaac35a3407bc154133ab3d835f18401d25b776e6a1c0434
@@ -2593,6 +2609,10 @@ voice/src/commands.rs::before_command	-	9a5bba92df604bc9de7f3555d0fe7228cf4fa26e
 voice/src/commands.rs::normalize	-	744d97f276ceca73d9974f76efcb93c5bd176a241f6d053b3c618b257e3ccba9
 voice/src/commands.rs::parse_action	-	1b81a58c6cd7f05b50c74c9f1916cc97c47b9603dba3460cdd9dcd9e4ed60d11
 voice/src/commands.rs::scan	-	ec44669ea0484ebc8963bc5d1582682877e14328616c9f786e796ec7e6dd1280
+voice/src/daemon.rs::asset	-	893d3784f20e754aaa6e372f559c6ba863e8feb376b17b98733dae3095b5e9c9
+voice/src/daemon.rs::capture	-	9e389e2ded059f76c918707c9c008a534996f952ac98a9ddbb15f5ed5787b02b
+voice/src/daemon.rs::record	-	426c0adc28156a4dc6419fa991666c3941ca606d170f18075933d0542ec1b7e8
+voice/src/daemon.rs::run	-	8edf3ee32c2970495faee129e0492031f233545c70fb198b2da48edfee97aa68
 voice/src/dictation.rs::<Settings as Default>::default	-	2042f9017578293e30e367fd6b140c364c03078a422c74be587f02a0a50f6aab
 voice/src/dictation.rs::Dictation::commit	-	419fad7a14ee36780b63472a60112a33f25e0c549cff8e5dcc6b8c5a11c8b10c
 voice/src/dictation.rs::Dictation::finalize	-	5bf43676232badc892bab5ad5172d961059948add640c8afb44a862de2413e8e
@@ -2629,16 +2649,18 @@ voice/src/dictation.rs::tests::stop_word_said_right_before_release	cfg (test);te
 voice/src/dictation.rs::tests::voice_off_ends_capture_without_submitting	cfg (test);test	242a2f57dc5f298b2d2862cf8dd57b0cc6d4de279dc2169d1d7e7618d157d718
 voice/src/dictation.rs::trait Engine::transcribe	-	7facffd7eb67880bfbc4aee6622e62f20850883f382c7b5bc480b66453bcd743
 voice/src/download.rs::digest	-	5fcc8bd1c39de865cf307d827e7cbcd7b03e4f67c23e3670f65c2432b165015d
-voice/src/download.rs::fetch	-	c92af8836cc0e38efb63e633498929bffb87826054dfff5c4a7cbd20be584c87
+voice/src/download.rs::fetch	-	8fb3ef490f8abfc18bbd09843330416504af3d8286309c9c051c4a74b5409efa
 voice/src/download.rs::fetch_one	-	f03196623ece5f9f0b18ae4ef514d53e43b883f4e61aedab85d08a98a20f0bf0
 voice/src/download.rs::hash	-	fd8d2eaaae97415a72507e1b60c56e2634f28704b862eef79703422fa6aaf65e
 voice/src/download.rs::sha256	-	59fa967fdfe6b5634515d31df8c376a303f4bbf91a80b61e63680c852f2d636e
 voice/src/download.rs::tests::hashes_files	cfg (test);test	5798529be7896ad5625262eecbf0545a05cd3129d3b82cadb5d58ec108d8a8f8
 voice/src/download.rs::tests::repair_only_replaces_the_installed_file_after_verification	cfg (test);test	43899eb6551cfcdff279975e74fe601087fafa1b5c4f33e861f1110c3d2a6acf
 voice/src/engine.rs::<Whisper as Engine>::transcribe	-	54d622a0051e9af522e1aaf1c82fb9c10a980d616964853395c24a60454815ef
-voice/src/engine.rs::Whisper::load	-	300ab9893b75ef2b6b7df0c0ab7b46e261641d1afbdacb81e81dce5a2dd9417e
+voice/src/engine.rs::Whisper::load	-	650b9b5b5065c8afbc279ce7efd2745c21c49b48a1b2a8eca699a8a79eb94694
+voice/src/engine.rs::Whisper::reset	-	4107edf37244959d5e5b9d92036c36f9f4fbea2a1790aee470897d5945ba54eb
+voice/src/engine.rs::Whisper::set_language	-	06bb1b69fc9d65ee2f43b4f75d054beb406cd4a2a3a0080a16c7b4a9bf518c4d
 voice/src/engine.rs::parameters	-	5aabc027de30019ea6583033b23678205ac2447bbd713ee8a998dc8639622369
-voice/src/engine.rs::tests::automatic_decode_matches_two_pass_baseline	cfg (test);test	c53eb418db3519944243499ac1da4e8dde255d22e0a56de5d2ebc88de059cd71
+voice/src/engine.rs::tests::automatic_decode_matches_two_pass_baseline	cfg (test);test	0cced1620fc06743aceff11c6a8885ed1aa69da24efac3a2c342d13f60b274b4
 voice/src/engine.rs::tests::segments	cfg (test)	960a6bd07740bf28e3ae0e18dac4b4529b2b850e75cf1de66e0691d505faa0ae
 voice/src/isolation.rs::<Stream as Default>::default	-	15ed9cdbc7d81e205debbe997b22340990dde5bd8de31d3cde96d6fb23d23a59
 voice/src/isolation.rs::Capture::interval	-	c1ec975f989327efd1ecafd244c7efe8f8d9c2f3d3d6c2e0092300294494504a
@@ -2675,19 +2697,24 @@ voice/src/isolation/graph.rs::Network::run	-	0a1c0d7c621f42c240345397e17a79d2499
 voice/src/isolation/graph.rs::upload	-	3191d98959969ea8a54ff06d5b46d6ad1b4d7188bcdb7337af6f590a243a8279
 voice/src/isolation/weights.rs::Weights < \'a >::parse	-	665b7ece6cf0794045ff1411d1a902ed951993802eb8afa7ee4d727b78dd0e6d
 voice/src/isolation/weights.rs::Weights < \'a >::read	-	38dec045c5825ef33c91354487e707c7500a62c82f7849e6dfc4ef76f001c4e0
+voice/src/link.rs::authenticate	-	df84816167c0f39096bc408d0e0565d926bd7ff7f01015d9cde407e325a1fa31
+voice/src/link.rs::endpoint	-	582b88e5bacae955167ae22f3ee8352f3e46b1b1866a1aacc5636f85a1a09832
+voice/src/link.rs::identity	-	f16459b703607d34e114f8f95c98e459d09a66d311f1a5801cb06b82705c32e2
+voice/src/link.rs::read	-	fd3f802e5bfd071b57481442786cd4e35df4a37274b4dd5d9a0d2996d5faabcc
+voice/src/link.rs::send	-	7e945cadc4fa870d490d50a441c024d61e4369b9c3c29ec3e5eaa179caf6fed5
 voice/src/main.rs::Meter::accumulate	-	268accb6a1f11abc073ba7d72ee1429ecfed4fae3d89da795ad3a0c07fa40e9e
 voice/src/main.rs::Meter::push	-	23ce5316c9c91e6905e2ac672c3cdab2ddeb1fbf300d0aa27d7701bf004907d8
 voice/src/main.rs::Options::isolator	-	1c77a03a3ac4be821772acbf9d49c58f7142275a91ee7e723087d4a3f900f93e
-voice/src/main.rs::Out::emit	-	130034b860dc53612f921d9d46a64c9216d9c94928c56603798c65c1046a8840
-voice/src/main.rs::Out::new	-	bede44ec7fb27830f7003bcd505ed80d85df2e1738b324a59019b73b37a2fd7b
+voice/src/main.rs::Out::emit	-	0d0ad05b0e0ea3fef689e35e9bd8773432e29ccbf59ce7025013257c4839a013
+voice/src/main.rs::Out::new	-	c8df19b2412f960c3691f4e63ff0b8518dec96cc5b75f9a5c79411e1adf21ec4
 voice/src/main.rs::contains_speech	-	6448ed8eda536f47abe70c1dfddf7e7e759031485d3fe48ba054c287e1825d36
 voice/src/main.rs::download	-	c30259ccd2515df86ea4ad4017af4572e4c7a2a1f12ac4aa7ed63cb94f69234e
-voice/src/main.rs::ingest	-	8c19161af844bba42b884c4cf89ee19e549985e9923a2e9daa5c0ab47f7bbb52
+voice/src/main.rs::ingest	-	3866007e0d99b52e569b87225a4ca04d116486715774068cc878d813718a30bc
 voice/src/main.rs::load	-	9e068c69b2578a22f545daa117afb20cf98e2e06f0ec6b129a2c992870e5ee85
-voice/src/main.rs::main	-	7bc4f0de2640d9027b03056217443552db17530f227a507e2c12c6052bbd8e09
+voice/src/main.rs::main	-	16c48e75d5b3f0171da2c2b033c9f862245a30cdbac51f820463b4ac37480fbf
 voice/src/main.rs::parse	-	7b9cd65ce05b3de2742e73a8b511505797f6285e3f83c50e19d331ee5c2ebf59
 voice/src/main.rs::read_commands	-	e3aa68018b8fef62c906a16a713c435e9fc0d0fb705e5776f6b7f03650b9e7f3
-voice/src/main.rs::serve	-	fe76e6881da000d86d8cd10bfdb0c698db34d5128cd1b5c908a306379292bcdf
+voice/src/main.rs::serve	-	b75969181874e107863d46bdd26f5abdf0008e7e9d426723add93206694c8ffd
 voice/src/main.rs::serve_model	-	42a40a083eb095a0aa705a43f2c790f1a36de6ab912f99e2d7e6b5ea21f7409f
 voice/src/main.rs::tests::command_prelude_is_consumed_once_and_replaces_legacy_stops	cfg (test);test	6c85c74ce03ff058856f3728482c686f79cb8a9ee489a0e56db5e787d01ba336
 voice/src/main.rs::tests::meter_reports_eight_levels_per_second_without_drift	cfg (test);test	d4818e98795e6e45886139d63def8d4cde4e5528cc6846f06364da2b80df21bf
@@ -2697,6 +2724,10 @@ voice/src/main.rs::transcribe	-	4b631b046a6f2b4ff3c0a8277ab6721928e73b0ffd2f2c0c
 voice/src/main.rs::work	-	efbf118ea06e289656e916559ab6ec7041eea096560a60b7ccb7b8181c8d02c3
 voice/src/protocol.rs::tests::commands_round_trip	cfg (test);test	ae32a67a1264af34c0e2cb4f5585e6c979b642b84d5fc52d2b64ca955b3a6fb3
 voice/src/protocol.rs::tests::events_are_tagged	cfg (test);test	0ffd92c6208087d617a7c0cf3e57fb83c0c14b7a4ed6ed5758d14e28cf3aa7ab
+voice/src/service.rs::<Bound as Drop>::drop	-	9df6a0e6f103873ba7e80886f6c7577819405b81348ab03429d5e4158234dada
+voice/src/service.rs::begin	-	dde86146174dac2517b900f0ac39fda09523465da2006f0f9fa19eee8e4b7f3a
+voice/src/service.rs::listen	-	6b947694aeef5d5327e8e265c4e26c1ad433a79b17eeaeb354b1dc20ff0d0143
+voice/src/service.rs::run	-	55afcd8474dca96773f8aa0f7f5c940c36f5d39972e7cd04a4741c8dfaf0b928
 voice/src/spacing.rs::separator	-	e1a9416bc040f71900acf9b8d2684d0a831304e518d85ae57759e757f06baf13
 voice/src/text.rs::clean	-	51bf8108389fba39f4e916b816d8ced520713327daee97ae1bf8dda408eccc9c
 voice/src/text.rs::clean_phrase	-	5f10c9ec1797b9437e82d7cf4348f32784179ef17d5f51a73d992af14bd7e826

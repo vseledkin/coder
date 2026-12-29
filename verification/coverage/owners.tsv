@@ -47,7 +47,7 @@ adapter	crates/scope-window/src/hub.rs::Address::listen	Address	Scope IPC	listen
 adapter	src/terminal/voice.rs::Helper::spawn	Voice child, diagnostic sink and event channel	Selected voice helper	Spawn with piped stdin and stdout, attempt append or create for CODER_VOICE_LOG else discard stderr, forward parseable events on reader thread and signal Exited on read end, not a checked process exit
 adapter	voice/src/audio.rs::microphone	Input	coder-voice	capture audio
 adapter	voice/src/engine.rs::<Whisper as Engine>::transcribe	Whisper	coder-voice	transcribe audio
-adapter	voice/src/download.rs::fetch	Partial and final model files	Voice model or isolator download	Create parent, try ordered sources into bin.part staging path, compare digest before rename, attempt to remove mismatched partial and collect source failures; not a directory sync
+adapter	voice/src/download.rs::fetch	Partial and final model files	Voice model or isolator download	Acquire exclusive partial-file lock before resume, verify and replace only on digest match
 foreground	src/console.rs::Console < \'_ >::slash	Console	/goal	route slash command to goal handler
 foreground	src/session.rs::Session::user	Session	/goal	record user input
 foreground	crates/sigil-runtime/src/text.rs::execute_observed	Run / Adapter	Coder Full adapter	observe visits from text entry
@@ -209,13 +209,12 @@ adapter	crates/sigil-runtime/src/summary.rs::Host < \'_ >::summary_step	Summary 
 adapter	src/agent/loopback.rs::<Local < \'_ > as Adapter>::perform	Local adapter fault	Sigil host callback	Delegate action to local phase handler and map host error to adapter failure
 adapter	src/agent/loopback.rs::compact_session	Manual Local binding	Sigil manual compact	Call text compact on manual binding, close batch and log graph result on completion path
 adapter	src/terminal/voice.rs::helper_path	Voice executable selection	terminal voice	Choose configured helper, environment override, existing sibling or bare coder-voice name in that order
-adapter	src/terminal/voice.rs::Screen::voice_spawn	Screen helper and phase	voice service or download	Resolve helper at launch, delegate spawn and install handle or turn voice off and report failure
-adapter	src/terminal/voice.rs::Helper::send	Helper stdin	voice control IPC	Send JSON command to helper pipe and flush, handling write failure locally
+adapter	src/terminal/voice.rs::Screen::voice_spawn	Screen helper and phase	voice service or download	Launch one download child and install its event receiver or report failure
 adapter	src/terminal/voice.rs::<Helper as Drop>::drop	Helper child	voice teardown	Check process exit and attempt kill and wait when still running
 adapter	voice/src/main.rs::download	Download output events	helper download	Require destination and source list, pass progress callback into fetch and emit completion or error
 adapter	voice/src/download.rs::fetch_one	HTTP response and partial model	helper download transfer	GET source with optional Range, append on partial response or recreate file, emit progress and sync bytes; digest decision is outside this function
 adapter	voice/src/download.rs::hash	Model file reader	model digest	Read file incrementally and feed selected digest implementation, returning hex representation
-adapter	voice/src/main.rs::Out::emit	Out writer	helper event output	Serialize helper event under output lock and attempt flush
+adapter	voice/src/main.rs::Out::emit	Out writer	helper event output	Forward shared events to the capture owner or serialize on standalone stdout
 adapter	voice/src/main.rs::serve	Voice service channels	helper serve	Load decoder and isolator, launch ingest, dictation and stdin workers and select file or microphone at recording start
 adapter	voice/src/main.rs::ingest	Audio frontend and work sender	voice ingest callback	Process audio and stop frames through isolator and voice detector, emit meter events and enqueue work
 adapter	voice/src/main.rs::work	Dictation worker and events	voice recognition	Consume work messages and emit recognition or cancellation events via output handle
@@ -591,7 +590,7 @@ adapter	voice/src/main.rs::Options::isolator	Isolation path	Model selection	Requ
 adapter	voice/src/main.rs::Out::new	Protocol output	Event writer setup	Wrap process stdout in shared mutex for cloned emitters without writing or acknowledging anything
 adapter	voice/src/main.rs::contains_speech	File speech gate	Offline decode	Accumulate voiced samples over complete 256-sample earshot frames, succeed on voiced frame reaching minimum, ignore remainder
 adapter	voice/src/main.rs::load	Whisper context	Model setup	Require model path and forward language, threads and inverse CPU flag to Whisper load, not a guarantee of device use
-adapter	voice/src/main.rs::main	Voice helper process	CLI dispatch	Select serve, transcribe, download with required digest, fixed URL and SHA-256 isolator download or version; print errors and distinguish usage exit 2 from operation failure
+adapter	voice/src/main.rs::main	Voice helper process	CLI dispatch	Dispatch inherited daemon bootstrap, standalone serve, transcription, download or version and report errors
 adapter	voice/src/main.rs::parse	Voice options	Shared CLI parser	Default threads from capped parallelism or four, accept CPU, model, language, timing and command options, collect positionals and reject unknown double-dash options or malformed values
 adapter	voice/src/main.rs::read_commands	Recording settings	Stdin prelude	Read one JSON line, prefer validated commands and clear legacy stops else deserialize stop_words; reject missing or invalid configuration
 adapter	voice/src/main.rs::serve_model	Managed model	Service startup	Require path, compare optional SHA-1 case-insensitively and return None on mismatch, otherwise delegate load; propagate IO or decoder errors separately
@@ -1183,30 +1182,28 @@ adapter	src/terminal/view.rs::ScrollAnchor::top	Restored viewport position	Reflo
 adapter	src/terminal/voice.rs::<Settings as Default>::default	Voice settings defaults	Initial voice configuration	Default disabled with automatic language, submit enabled, terminal-sensitive cursor, double-space timing and default model sources
 adapter	src/terminal/voice.rs::Screen::commit_space_preview	Pending tap text	Space resolution	Clear gesture state and checkpoint and insert nonempty literal preview
 adapter	src/terminal/voice.rs::Screen::expire_spaces	Tap deadlines	Voice polling or key entry	Commit expired single space or resolve expired pair against configured tap window
-adapter	src/terminal/voice.rs::Screen::poll_voice	Deferred final and helper event queue	Screen polling	Expire taps, hold events during pair ambiguity, defer final during single tap and dispatch eligible events
-adapter	src/terminal/voice.rs::Screen::resolve_pair	Pending gesture and recording phase	Double space resolution	Commit literal pair or clear gesture and request start from Ready or stop from Recording
+adapter	src/terminal/voice.rs::Screen::poll_voice	Deferred final and helper event queue	Screen polling	Poll the downloader or recording queue, holding events for unresolved gestures and deferring finals during taps
+adapter	src/terminal/voice.rs::Screen::resolve_pair	Pending gesture and recording phase	Double space resolution	Commit literal pair or request, cancel loading or stop according to local phase
 adapter	src/terminal/voice.rs::Screen::save_voice_enabled	Persistent voice preference	Enablement update	Lock config, read for update, normalize voice object and write enabled setting; missing home skips, failure becomes notice
 adapter	src/terminal/voice.rs::Screen::space_tap	Tap and pair timestamps	Unmodified space	Record single, classify second as literal or trigger, or dispatch mute toggle on third
-adapter	src/terminal/voice.rs::Screen::voice_close	Pending cancellations and speech draft	Dictation cancellation	Request helper cancel, count expected acknowledgement, end speech with discard policy and return UI to Ready
+adapter	src/terminal/voice.rs::Screen::voice_close	Pending cancellations and speech draft	Dictation cancellation	Drop the connection and its event queue, end speech with discard policy and reset local state
 adapter	src/terminal/voice.rs::Screen::voice_command	Voice mode and preferences	Local /voice	Toggle setup, detach and disable with preference write, or change ready mute state; report unavailable or invalid choices
 adapter	src/terminal/voice.rs::Screen::voice_config	Voice settings read	Status restoration	Read configured store settings or substitute empty object on absent home or error
-adapter	src/terminal/voice.rs::Screen::voice_detach	Gesture and active speech	Composer transition	Clear taps and cancel recording or finishing while retaining dictated draft text
+adapter	src/terminal/voice.rs::Screen::voice_detach	Gesture and active speech	Composer transition	Cancel pending load, recording or final decoding and retain visible text
 adapter	src/terminal/voice.rs::Screen::voice_download	Voice download helper	Accepted setup choice	Reset progress and delegate isolator or checksum-parameterized model download to child; dispatch is not verification
-adapter	src/terminal/voice.rs::Screen::voice_event	Voice lifecycle and speech events	Helper event dispatch	Handle readiness and preference save, levels, cancellation suppression, draft and final events, download rechecks, repair consent and failure cleanup
+adapter	src/terminal/voice.rs::Screen::voice_event	Voice lifecycle and speech events	Helper event dispatch	Handle loading confirmation, refusal, damage and stream loss, apply revisions and finals only to open recordings
 adapter	src/terminal/voice.rs::Screen::voice_final	Final dictation and submission route	Recognized final event	Discard cancelled or empty speech, commit cleaned revision or disable voice; eligible submit synthesizes Enter without checking delivery result
 adapter	src/terminal/voice.rs::Screen::voice_footer	Voice phase footer	Recording status display	Format loading or finishing spinner or recording meter, elapsed time and trigger hint
 adapter	src/terminal/voice.rs::Screen::voice_hint	Voice shortcut caption	Idle footer lookup	Choose unmute or configured talk trigger text for muted or ready phase
 adapter	src/terminal/voice.rs::Screen::voice_home	Voice store location	Current source lookup	Clone active picker source home if available
 adapter	src/terminal/voice.rs::Screen::voice_key	Voice gesture routing	Before ordinary key processing	Respect setup and editing exclusions, resolve spaces or dropped image, cancel or dispatch start and stop gestures
-adapter	src/terminal/voice.rs::Screen::voice_load	Speech service helper arguments	Models present	Build serve arguments with optional default checksum and input WAV, request helper launch and send command configuration
-adapter	src/terminal/voice.rs::Screen::voice_off	Voice helper lifetime and draft	Runtime shutdown	Discard tracked speech, reset cancellation and recording state, drop helper for child cleanup and set Off without preference write
+adapter	src/terminal/voice.rs::Screen::voice_off	Voice helper lifetime and draft	Runtime shutdown	Clear speech and pending connections, drop any downloader and reset local mode
 adapter	src/terminal/voice.rs::Screen::voice_on	Voice session settings	Explicit or restored activation	Require session home, optionally initialize settings, report config failures or parse settings and check models
-adapter	src/terminal/voice.rs::Screen::voice_require_models	Voice dependency state	Setup prerequisite check	Probe model and isolator files then load both, prompt for missing download when allowed or notify on restore
+adapter	src/terminal/voice.rs::Screen::voice_require_models	Voice dependency state	Setup prerequisite check	Check model files and command bindings before enabling shortcuts or offering download consent
 adapter	src/terminal/voice.rs::Screen::voice_restore	Voice initialization latch	Status refresh	Capture first available home while off and activate saved enabled mode without download prompt
-adapter	src/terminal/voice.rs::Screen::voice_send	Helper control pipe	Voice protocol request	Delegate JSON to available helper, silently skip absent child; no acknowledgement here
-adapter	src/terminal/voice.rs::Screen::voice_start	Recording phase and clock	Talk trigger	Reset recording state, enter Recording and timestamp before sending start request
+adapter	src/terminal/voice.rs::Screen::voice_start	Recording phase and clock	Talk trigger	Clear old recording state and request one connection, enter Loading on admission or report contention
 adapter	src/terminal/voice.rs::Screen::voice_status	Voice label and color	Compact footer	Map off, ready and muted to themed labels, omitting transient phases
-adapter	src/terminal/voice.rs::Screen::voice_stop	Finishing phase	Stop trigger	Clear edit and tap timestamps and enter Finishing before requesting stop
+adapter	src/terminal/voice.rs::Screen::voice_stop	Finishing phase	Stop trigger	Enter Finishing and send Stop with the live ticket or detach on connection error
 adapter	src/terminal/voice.rs::Settings::command_config	Speech command JSON	Helper configuration	Prefer explicit commands value otherwise serialize stop words
 adapter	src/terminal/voice.rs::Settings::from_config	Parsed voice settings	Config conversion	Apply typed defaults, restrict triggers, bound timing and parse model sources and helper override
 adapter	src/terminal/voice.rs::Settings::model	Speech model location	Path resolution	Use configured override or default filename under home models directory
@@ -1978,3 +1975,30 @@ adapter	src/transport/live.rs::Slot::ingest	WebSocket response identity	Decoded 
 adapter	src/transport/live.rs::response_id	WebSocket frame identity	Decoded frame	Require matching aliases if both inner and outer response IDs are supplied
 adapter	src/transport/live.rs::response_id::read	WebSocket frame identity	Supplied alias	Reject non-string and blank aliases without normalizing nonblank names
 adapter	src/transport/live.rs::without_usage	WebSocket comparison envelope	Held completion	Remove both usage locations from a copy for exact comparison before enriching a named terminal
+adapter	src/terminal/voice.rs::Screen::voice_ready	Voice session	Voice setup and trigger	Enable local gestures and persist preference without launching recognition
+adapter	src/terminal/voice.rs::Screen::voice_recording	Voice session	Voice setup and trigger	Start the local recording clock after the helper confirms input
+adapter	src/terminal/voice.rs::Screen::voice_busy	Voice session	Voice setup and trigger	Drop refused connection and restore readiness with a notice
+adapter	src/terminal/voice.rs::diagnostics	Voice session	Voice setup and trigger	Attempt append to the configured log or discard stderr
+adapter	src/terminal/voice/client.rs::request	Voice client connection	Explicit capture	Resolve absolute paths and send only recognition settings and optional managed checksum
+adapter	src/terminal/voice/client.rs::launch	Voice client connection	Explicit capture	Transfer lifetime lock and bootstrap socket to detached child and reap asynchronously
+adapter	src/terminal/voice/client.rs::connect	Voice client connection	Explicit capture	Claim lock or verify peer on existing private endpoint, report busy during startup
+adapter	src/terminal/voice/client.rs::Recording::start	Voice client connection	Explicit capture	Resolve request and select one socket or return contention
+adapter	src/terminal/voice/client.rs::Recording::attach	Voice client connection	Explicit capture	Install bounded receiver and start background ticket handshake
+adapter	src/terminal/voice/client.rs::Recording::stop	Voice client connection	Explicit capture	Send a single ticketed stop on the owning stream
+adapter	src/terminal/voice/client.rs::<Recording as Drop>::drop	Voice client connection	Explicit capture	Shut down both directions to cancel even during load
+adapter	src/terminal/voice/client.rs::receive	Voice client connection	Explicit capture	Read buffered busy even after peer close, check version and ticket, forward through final or stream failure
+adapter	voice/src/link.rs::read	Voice protocol	Private connection	Bound newline framing and decode one typed message
+adapter	voice/src/link.rs::send	Voice protocol	Private connection	Bound encoded packet size and write the complete line
+adapter	voice/src/link.rs::authenticate	Voice protocol	Private connection	Compare OS peer UID with effective UID and set blocking mode
+adapter	voice/src/link.rs::endpoint	Voice protocol	Private connection	Resolve canonical home and ensure private owner directory including short fallback
+adapter	voice/src/link.rs::identity	Voice protocol	Private connection	Refuse non-socket or foreign paths and return device and inode for cleanup
+adapter	voice/src/service.rs::<Bound as Drop>::drop	Voice service admission	Local daemon	Wake listener and remove only the same socket inode
+adapter	voice/src/service.rs::listen	Voice service admission	Local daemon	Bind private listener under inherited exclusion and reject competing requests without a queue
+adapter	voice/src/service.rs::begin	Voice service admission	Local daemon	Issue ticket and require matching request and protocol version within the handshake timeout
+adapter	voice/src/service.rs::run	Voice service admission	Local daemon	Serve bootstrap first then serialize one request through cleanup and apply monotonic idle timeout
+adapter	voice/src/daemon.rs::run	Model pair and input	Shared voice service	Check inherited lock identity and exclusion, receive sessions and send terminal events after cleanup
+adapter	voice/src/daemon.rs::asset	Model pair and input	Shared voice service	Read canonical path, identity, size and timestamps for reuse checks
+adapter	voice/src/daemon.rs::record	Model pair and input	Shared voice service	Validate settings, replace changed models and check peer before capture, reset decoder before release
+adapter	voice/src/daemon.rs::capture	Model pair and input	Shared voice service	Open input, route stop and disconnect, join isolated ingest and decode workers before returning final
+adapter	voice/src/engine.rs::Whisper::reset	Whisper state	Recording handoff	Replace decoder state while retaining model weights and clear language
+adapter	voice/src/engine.rs::Whisper::set_language	Whisper state	Recording handoff	Select language for this recording only

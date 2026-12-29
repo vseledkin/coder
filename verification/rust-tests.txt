@@ -833,3 +833,7 @@ core goal::goal_retry_screen goalRetryScreen
 core goal::goal_retry_usage goalRetryUsage
 core control::channel_sample channelSample
 core goal::foreground_input foregroundInput
+core terminal::voice::shared_tests::worker
+core terminal::voice::shared_tests::shared_handoff voiceShared
+core terminal::voice::shared_tests::stale_event_and_loading_cancel
+core terminal::voice::shared_tests::busy_survives_immediate_peer_exit

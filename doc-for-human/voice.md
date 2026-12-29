@@ -23,7 +23,7 @@ Whisper file against the SHA-1 published by whisper.cpp before
 loading it. By default, the file is `ggml-large-v3-turbo-q5_0.bin` in
 `~/.coder/models/` (or `$CODER_HOME/models/`).
 
-Coder checks the default model again before loading it, including at startup.
+Coder checks the default model when it loads the weights for dictation.
 If the file is missing, run `/voice` to download it. If the checksum is wrong,
 choose **Repair model** to download a replacement. The existing file stays
 in place until the replacement passes verification. **Not now** or Esc
@@ -36,9 +36,38 @@ option to narrow the completions.
 
 - `/voice on` and `/voice off` change the saved preference. You can also
   configure `disable_voice_mode` to turn voice mode off by voice.
-- `/voice mute` blocks recording shortcuts but keeps the model loaded.
+- `/voice mute` blocks shortcuts in this terminal. The idle timer still runs.
   `/voice unmute` restores the shortcuts without starting a recording.
   Neither command changes your saved preference.
+
+### Sharing voice across terminals
+
+Terminals using the same account on this computer and the same Coder home
+share one local speech helper. Enabling voice checks for the model files.
+The first recording shortcut starts the helper. Wait for **REC** before
+speaking. While the model loads, Esc, Ctrl+C, Enter or the shortcut again
+cancels the request and leaves the draft unsent.
+
+For example, two terminals can show these messages at the same time:
+
+```text
+Terminal A    ⠋ Loading voice model…  esc cancels
+Terminal B    Voice in use by another Coder session · try again
+```
+
+Only one terminal can dictate at a time. If you see **Voice in use**, wait
+until the other terminal has finished transcribing, then press the shortcut
+again. Nothing is queued. Only the terminal that started the recording sees
+its audio levels and text. Closing it cancels that recording. Muting or
+turning voice off leaves other running terminals alone. On and off still
+change the saved default for future sessions.
+
+After five minutes without dictation the helper exits, even with terminals
+open. The next recording starts it again. Switching model files also causes
+a fresh load. Each recording uses the requesting terminal’s language and
+spoken commands. If the helper stops unexpectedly, check your visible draft
+and press the shortcut again. Coder never retries a recording automatically.
+After an upgrade, restart older Coder terminals to retire their private helpers.
 
 ## Dictate
 
@@ -200,6 +229,7 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 - Voice input needs the `coder-voice` helper next to `coder` or on your
   `PATH`. From a checkout, `make install` includes the voice helper. To add
   just the helper, run `make install-voice`. Both enable Metal on macOS.
+  Install matching versions of both programs for shared voice.
   Building needs CMake, plus pkg-config and `libasound2-dev` on Linux
   (`alsa-lib-devel` on Fedora). Check `~/.cargo/bin/coder-voice --version`.
 - On macOS the permission prompt comes from your terminal app, not from

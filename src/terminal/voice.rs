@@ -1,8 +1,8 @@
 //! Voice dictation in the full-screen composer (`/voice`).
 //!
 //! Recognition runs in the separate `coder-voice` helper (Whisper through
-//! whisper-rs), which this module starts as a child process and talks to
-//! with JSON lines. See `doc-for-agent/voice.md` for the protocol and
+//! whisper-rs), shared by terminals via a private Unix socket.
+//! See `doc-for-agent/voice.md` for the protocol and
 //! `doc-for-human/voice.md` for the user guide.
 //!
 //! Double Space starts/stops dictation. Triple Space toggles mute without
@@ -10,11 +10,22 @@
 
 // Rust guideline compliant 2026-08-12
 
-#[cfg(test)]
+mod client;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Only the command validator runs in the composer")
+)]
 #[path = "../../voice/src/commands.rs"]
 mod commands;
+#[path = "../../voice/src/link.rs"]
+mod link;
 mod live;
+#[cfg(test)]
+#[path = "../../voice/src/service.rs"]
+mod service;
 mod setup;
+#[cfg(test)]
+mod shared_tests;
 #[path = "../../voice/src/spacing.rs"]
 mod spacing;
 
@@ -28,7 +39,9 @@ type Row = Line<'static>;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+#[cfg(test)]
+use std::io::Write;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
@@ -177,6 +190,8 @@ impl Settings {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Event {
     Ready {},
+    #[serde(skip)]
+    Busy,
     Recording,
     Level {
         rms: f32,
@@ -210,7 +225,19 @@ pub(crate) enum Event {
     Exited,
 }
 
-/// A running helper process.
+fn diagnostics() -> Stdio {
+    std::env::var_os("CODER_VOICE_LOG")
+        .and_then(|path| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()
+        })
+        .map_or_else(Stdio::null, Stdio::from)
+}
+
+/// A short-lived download process.
 struct Helper {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -225,17 +252,7 @@ impl Helper {
             .stdout(Stdio::piped())
             // whisper.cpp logs to stderr. It must not reach the screen, but
             // CODER_VOICE_LOG can keep it for diagnosis.
-            .stderr(
-                std::env::var_os("CODER_VOICE_LOG")
-                    .and_then(|path| {
-                        std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open(path)
-                            .ok()
-                    })
-                    .map_or_else(Stdio::null, Stdio::from),
-            )
+            .stderr(diagnostics())
             .spawn()?;
         let stdout = child.stdout.take().expect("piped stdout");
         let (tx, events) = mpsc::channel();
@@ -259,6 +276,7 @@ impl Helper {
         })
     }
 
+    #[cfg(test)]
     fn send(&mut self, command: &Value) {
         if let Some(stdin) = &mut self.stdin
             && writeln!(stdin, "{command}")
@@ -297,7 +315,7 @@ pub(crate) enum Phase {
     Downloading,
     Loading,
     Ready,
-    /// Keep the helper loaded but ignore recording shortcuts in this TUI.
+    /// Ignore recording shortcuts in this TUI.
     Muted,
     Recording,
     /// Stopped; waiting for the final text.
@@ -325,11 +343,12 @@ pub(crate) struct Voice {
     pub phase: Phase,
     pub settings: Settings,
     helper: Option<Helper>,
+    recording: Option<client::Recording>,
     /// Recent input levels, newest last, from 0 to 1.
     pub levels: VecDeque<f32>,
     pub speaking: bool,
 
-    /// A canceled recording can deliver late results before its acknowledgement.
+    /// Pending cancel acknowledgments from a legacy test stream.
     cancelling: usize,
     pub progress: (u64, u64),
     /// Which managed model the setup dialog is displaying.
@@ -551,6 +570,7 @@ impl Screen {
                 return;
             }
         };
+        self.voice_detach();
         self.voice.settings = Settings::from_config(&config);
         self.voice_require_models(&home, ask);
     }
@@ -560,7 +580,14 @@ impl Screen {
         let isolator = isolator_path(home);
         self.voice.setting_up_isolator = model.is_file();
         if self.voice.setting_up_isolator && isolator.is_file() {
-            self.voice_load(&model, &isolator);
+            if let Some(value) = &self.voice.settings.commands
+                && let Err(e) = commands::Bindings::parse(value)
+            {
+                self.voice_off();
+                self.notice(format!("Check voice.commands in config.json: {e}"), true);
+                return;
+            }
+            self.voice_ready();
         } else if ask {
             self.voice.phase = Phase::Consent {
                 download: true,
@@ -577,41 +604,42 @@ impl Screen {
 
     fn voice_off(&mut self) {
         self.end_speech(true);
+        self.voice.recording = None;
         self.voice.cancelling = 0;
         self.voice.helper = None;
         self.voice.phase = Phase::Off;
         self.voice.reset_recording();
     }
 
-    fn voice_load(&mut self, model: &Path, isolator: &Path) {
-        let s = &self.voice.settings;
-        let mut args = vec![
-            "serve".into(),
-            "--model".into(),
-            model.display().to_string(),
-            "--language".into(),
-            s.language.clone(),
-            "--partial-ms".into(),
-            s.partial_ms.to_string(),
-            "--pause-ms".into(),
-            s.pause_ms.to_string(),
-            "--silence-stop-ms".into(),
-            s.silence_stop_ms.to_string(),
-        ];
-        // User-supplied models may use different weights and must never be
-        // judged against the checksum of our downloadable model.
-        if s.model_path.is_none() {
-            args.extend(["--sha1".into(), MODEL_SHA1.into()]);
+    fn voice_ready(&mut self) {
+        self.voice.phase = Phase::Ready;
+        if !self.voice.settings.enabled {
+            self.save_voice_enabled(true);
         }
-        args.extend(["--isolate".into(), isolator.display().to_string()]);
-        args.push("--commands-stdin".into());
-        let commands = s.command_config();
-        if let Some(wav) = std::env::var_os("CODER_VOICE_INPUT_WAV") {
-            // Tests and machines without a microphone play a file instead.
-            args.extend(["--input-wav".into(), wav.to_string_lossy().into_owned()]);
-        }
-        self.voice_spawn(&args, Phase::Loading);
-        self.voice_send(commands);
+        let key = if self.voice.settings.trigger == "ctrl+space" {
+            "Ctrl+Space"
+        } else {
+            "double Space"
+        };
+        let action = if self.voice.settings.submit {
+            "send"
+        } else {
+            "review"
+        };
+        self.notice(
+            format!("voice · on · {key} to talk, again to {action} · triple Space to mute"),
+            true,
+        );
+    }
+
+    fn voice_busy(&mut self) {
+        self.voice.recording = None;
+        self.voice.reset_recording();
+        self.voice.phase = Phase::Ready;
+        self.notice(
+            "Voice in use by another Coder session · try again".into(),
+            true,
+        );
     }
 
     fn voice_spawn(&mut self, args: &[String], phase: Phase) {
@@ -663,6 +691,7 @@ impl Screen {
         self.voice_spawn(&args, Phase::Downloading);
     }
 
+    #[cfg(test)]
     fn voice_send(&mut self, command: Value) {
         if let Some(helper) = &mut self.voice.helper {
             helper.send(&command);
@@ -671,28 +700,59 @@ impl Screen {
 
     fn voice_start(&mut self) {
         self.voice.reset_recording();
+        // Isolated composer fixtures supply a synchronous capture without a store.
+        #[cfg(test)]
+        if self.voice.home.is_none() {
+            self.voice_recording();
+            self.voice_send(json!({"type": "start"}));
+            return;
+        }
+        let Some(home) = self.voice.home.as_deref() else {
+            return;
+        };
+        match client::Recording::start(home, &self.voice.settings) {
+            Ok(Some(recording)) => {
+                self.voice.recording = Some(recording);
+                self.voice.phase = Phase::Loading;
+            }
+            Ok(None) => self.voice_busy(),
+            Err(e) => self.notice(format!("voice · {e}"), true),
+        }
+    }
+
+    fn voice_recording(&mut self) {
         self.voice.phase = Phase::Recording;
         self.voice.started = Some(Instant::now());
-        // Whisper can echo spelling hints verbatim on noise or brief pauses.
-        self.voice_send(json!({"type": "start"}));
     }
 
     fn voice_stop(&mut self) {
         self.voice.phase = Phase::Finishing;
         self.voice.edited_at = None;
         self.voice.tap = None;
+        if let Some(recording) = &self.voice.recording
+            && let Err(e) = recording.stop()
+        {
+            self.voice_detach();
+            self.notice(format!("voice · {e} · try again"), true);
+        }
+        #[cfg(test)]
         self.voice_send(json!({"type": "stop"}));
     }
 
     /// Changing drafts must never apply a pending final to a different input.
     pub(super) fn voice_detach(&mut self) {
         self.voice.clear_tap();
-        if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
+        if matches!(
+            self.voice.phase,
+            Phase::Loading | Phase::Recording | Phase::Finishing
+        ) {
             self.voice_close(false);
         }
     }
 
     fn voice_close(&mut self, discard: bool) {
+        self.voice.recording = None;
+        #[cfg(test)]
         self.voice_send(json!({"type": "cancel"}));
         if self.voice.helper.is_some() {
             self.voice.cancelling += 1;
@@ -731,6 +791,7 @@ impl Screen {
             .helper
             .as_ref()
             .and_then(|helper| helper.events.try_recv().ok())
+            .or_else(|| self.voice.recording.as_ref()?.events.try_recv().ok())
         {
             if self.voice.tap.is_some() && matches!(event, Event::Final { .. }) {
                 self.voice.deferred_final = Some(event);
@@ -749,27 +810,13 @@ impl Screen {
         cancel: &std::sync::atomic::AtomicBool,
     ) {
         match event {
-            Event::Ready {} => {
-                self.voice.phase = Phase::Ready;
-                if !self.voice.settings.enabled {
-                    self.save_voice_enabled(true);
+            Event::Ready {} => self.voice_ready(),
+            Event::Busy => self.voice_busy(),
+            Event::Recording => {
+                if self.voice.phase == Phase::Loading {
+                    self.voice_recording();
                 }
-                let key = if self.voice.settings.trigger == "ctrl+space" {
-                    "Ctrl+Space"
-                } else {
-                    "double Space"
-                };
-                let action = if self.voice.settings.submit {
-                    "send"
-                } else {
-                    "review"
-                };
-                self.notice(
-                    format!("voice · on · {key} to talk, again to {action} · triple Space to mute"),
-                    true,
-                );
             }
-            Event::Recording => {}
             Event::Level { rms, voice } => {
                 if self.voice.phase == Phase::Recording {
                     if self.voice.levels.len() == LEVELS {
@@ -799,6 +846,7 @@ impl Screen {
                 self.voice_final(&text, &reason, tx, cancel);
             }
             Event::Final { .. } => {}
+            Event::Cancelled if self.voice.recording.is_some() => self.voice_close(true),
             Event::Cancelled => self.voice.cancelling = self.voice.cancelling.saturating_sub(1),
             Event::Progress { done, total } => self.voice.progress = (done, total),
             Event::Downloaded {} => {
@@ -819,6 +867,16 @@ impl Screen {
                 } else {
                     self.notice("voice · check the configured model file".into(), true);
                 }
+            }
+            Event::Error {
+                message,
+                fatal: true,
+            } if self.voice.recording.is_some() => {
+                self.voice_detach();
+                self.notice(
+                    format!("voice · {} · try again", super::clean(&message)),
+                    true,
+                );
             }
             Event::Error { message, fatal } => {
                 if fatal {
@@ -850,6 +908,7 @@ impl Screen {
         tx: &mpsc::Sender<super::Input>,
         cancel: &std::sync::atomic::AtomicBool,
     ) {
+        self.voice.recording = None;
         if reason == "cancel" {
             self.end_speech(true);
             self.voice.reset_recording();
@@ -914,6 +973,7 @@ impl Screen {
         self.voice.clear_tap();
         match self.voice.phase {
             Phase::Ready => self.voice_start(),
+            Phase::Loading => self.voice_close(true),
             Phase::Recording => self.voice_stop(),
             _ => return false,
         }
@@ -955,7 +1015,7 @@ impl Screen {
         self.expire_spaces(now);
         let ctrl = k.modifiers.contains(M::CONTROL);
         let cancel = k.code == K::Esc || (ctrl && k.code == K::Char('c'));
-        if matches!(self.voice.phase, Phase::Off | Phase::Loading) {
+        if self.voice.phase == Phase::Off {
             return false;
         }
         if self.voice.setup_open() {
@@ -984,18 +1044,26 @@ impl Screen {
         }
         if cancel {
             let pending = self.voice.pair.take().is_some();
-            if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
+            if matches!(
+                self.voice.phase,
+                Phase::Loading | Phase::Recording | Phase::Finishing
+            ) {
                 self.voice_close(true);
                 return true;
             }
             return pending;
         }
+        let starting = self.voice.phase == Phase::Loading && self.voice.pair.is_some();
         self.resolve_pair();
+        if starting && k.code == K::Enter && k.modifiers.is_empty() {
+            return true;
+        }
         let ctrl_space = self.voice.settings.trigger == "ctrl+space"
             && (k.code == K::Null || (ctrl && k.code == K::Char(' ')));
         let enter = k.code == K::Enter && k.modifiers.is_empty();
         match self.voice.phase {
             Phase::Ready if ctrl_space => self.voice_start(),
+            Phase::Loading if enter || ctrl_space => self.voice_close(true),
             Phase::Recording if enter || ctrl_space => self.voice_stop(),
             Phase::Finishing if enter || ctrl_space => (),
             _ => return false,
@@ -1023,7 +1091,7 @@ impl Screen {
             | Phase::Downloading => None,
             Phase::Loading => Some(
                 Row::from(fit(&format!(
-                    "  {} loading the speech model…",
+                    "  {} Loading voice model…  esc cancels",
                     spinner(now)
                 )))
                 .fg(p.dim),
@@ -1688,8 +1756,6 @@ mod tests {
 
     #[test]
     fn local_frontend_and_unprompted_start() {
-        use std::os::unix::fs::PermissionsExt;
-
         let mut rows = Vec::new();
         for installed in [false, true] {
             let home = tempfile::tempdir().unwrap();
@@ -1698,28 +1764,11 @@ mod tests {
             if installed {
                 std::fs::write(isolator_path(home.path()), []).unwrap();
             }
-            let program = home.path().join("helper");
-            std::fs::write(
-                &program,
-                r#"#!/bin/sh
-printf '%s\n' "$@" > "$0.args"
-read -r line
-printf '%s' "$line" > "$0.commands"
-echo '{"type":"ready"}'
-read -r line
-printf '%s' "$line" > "$0.start"
-echo '{"type":"recording"}'
-echo '{"type":"level","rms":0.1,"voice":true}'
-cat >/dev/null
-"#,
-            )
-            .unwrap();
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
             for setting in [None, Some(false), Some(true)] {
                 let mut s = Screen::default();
                 s.voice.home = Some(home.path().to_owned());
                 s.voice.settings = Settings::from_config(&json!({"voice": {
-                    "enabled":true, "helper":program, "isolation":setting,
+                    "enabled":true, "isolation":setting,
                     "commands":{"private phrase":"stop_voice_input"}, "stop_words":["unused"]
                 }}));
                 s.voice_require_models(home.path(), true);
@@ -1734,34 +1783,19 @@ cat >/dev/null
                     rows.push([0, 0, 0]);
                     continue;
                 }
-                let (tx, _rx) = mpsc::channel();
-                wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
-                s.voice_start();
-                wait_for(&mut s, &tx, |s| !s.voice.levels.is_empty());
-                let args = std::fs::read_to_string(program.with_extension("args")).unwrap();
-                let isolated = args.lines().any(|arg| arg == "--isolate");
-                let start: Value = serde_json::from_slice(
-                    &std::fs::read(program.with_extension("start")).unwrap(),
-                )
-                .unwrap();
-                assert_eq!(start, json!({"type":"start"}));
-                assert!(args.contains("--commands-stdin"));
-                let bindings: Value = serde_json::from_slice(
-                    &std::fs::read(program.with_extension("commands")).unwrap(),
-                )
-                .unwrap();
+                assert_eq!(s.voice.phase, Phase::Ready);
+                assert!(s.voice.helper.is_none() && s.voice.recording.is_none());
+                let start =
+                    serde_json::to_value(client::request(home.path(), &s.voice.settings).unwrap())
+                        .unwrap();
+                let isolated = start["isolate"] == json!(isolator_path(home.path()));
                 assert_eq!(
-                    bindings,
+                    start["bindings"],
                     json!({"commands":{"private phrase":"stop_voice_input"}})
                 );
-                assert!(!args.contains("private phrase"));
-                assert!(args.contains("--language\nauto\n"));
-                assert!(!args.contains("--stop-word"));
-                assert!(isolated, "legacy settings cannot bypass isolation");
-                assert!(
-                    args.lines()
-                        .any(|arg| Path::new(arg) == isolator_path(home.path()))
-                );
+                assert_eq!(start["language"], "auto");
+                assert_eq!(start["sha1"], MODEL_SHA1);
+                assert!(isolated);
                 rows.push([installed, isolated, start.get("prompt").is_some()].map(u8::from));
             }
         }

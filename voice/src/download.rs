@@ -18,6 +18,13 @@ pub fn fetch(urls: &[String], dest: &Path, expected: &str, emit: &dyn Fn(Event))
             .with_context(|| format!("Could not create {}", parent.display()))?;
     }
     let part = dest.with_extension("bin.part");
+    // A second terminal must never append to the same partial download.
+    let lock = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(part.with_extension("part.lock"))?;
+    lock.try_lock()
+        .context("Another download may already be in progress")?;
     let mut errors = vec![];
     for url in urls {
         match fetch_one(url, &part, emit) {

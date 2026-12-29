@@ -28,7 +28,7 @@
 /tools	sessions#remember-or-revoke-bash-access	src/shell.rs	BashGrants.change_persists	variable
 /mcp	terminal#choose-a-connection	src/mcp.rs	Framing.assemble	private
 /skills;coder skills	skills-mcp#discover-personal-and-project-skills	src/skills.rs	gap	variable
-/voice	voice#turn-voice-mode-on	src/terminal/voice.rs	Voice.repair_requires_consent	variable
+/voice	voice#turn-voice-mode-on	src/terminal/voice.rs	SharedVoice.singleton	variable
 /theme;/mouse	terminal#change-display-and-input-settings	src/terminal/input.rs	gap	variable
 /vim	shortcuts#use-vim-motions	src/terminal/vi.rs	Vim.product_bound	variable
 /help	shortcuts#keyboard-shortcuts-and-slash-commands	src/terminal.rs	gap	cli

@@ -162,6 +162,7 @@ src/terminal/vi/count.rs	Modal editor state	vi input	apply counts, motions and e
 src/terminal/vi/motion.rs	Modal editor state	vi input	apply counts, motions and edits to draft
 src/terminal/view.rs	Screen layout, theme and viewport	terminal renderer	layout, style and display visible content
 src/terminal/voice.rs	Voice helper and live composition	voice input	configure helper, start capture and apply incoming edits
+src/terminal/voice/client.rs	Recording connection and lifetime lock	voice shortcut	launch or connect, send scoped settings, cancel on close and route events
 src/terminal/voice/live.rs	Voice helper and live composition	voice input	configure helper, start capture and apply incoming edits
 src/terminal/voice/setup.rs	Voice helper and live composition	voice input	configure helper, start capture and apply incoming edits
 src/terminal/vt.rs	Virtual terminal state and report policy	terminal output	parse control sequences and handle terminal reports
@@ -187,13 +188,16 @@ src/usage/pricing.rs	Usage meter, cache partition, price and totals	accounting	d
 src/usage/report.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
 voice/src/audio.rs	Microphone and audio buffer	voice capture	open microphone or WAV file and convert audio
 voice/src/commands.rs	Dictation text and command vocabulary	speech processing	normalize and join speech text, detect commands or separators
+voice/src/daemon.rs	Shared model pair and capture pipeline	local voice daemon	check inherited lock and model identities, control audio, join workers and deliver results
 voice/src/dictation.rs	Recognition model and dictation state	speech recognition	load engine, transcribe samples and finalize revisions
 voice/src/download.rs	Managed voice assets	voice model setup	fetch files and check model digests
 voice/src/engine.rs	Recognition model and dictation state	speech recognition	load engine, transcribe samples and finalize revisions
 voice/src/isolation.rs	Audio isolation weights and inference buffers	voice isolation	load weights and transform audio through isolation network
 voice/src/isolation/graph.rs	Audio isolation weights and inference buffers	voice isolation	load weights and transform audio through isolation network
 voice/src/isolation/weights.rs	Audio isolation weights and inference buffers	voice isolation	load weights and transform audio through isolation network
+voice/src/link.rs	Private voice stream and endpoint	voice handshake	validate peer and directory, frame one recording per connection
 voice/src/main.rs	Voice helper process and protocol	coder-voice	parse commands, control capture and emit structured events
 voice/src/protocol.rs	Voice helper process and protocol	coder-voice	parse commands, control capture and emit structured events
+voice/src/service.rs	Voice listener and recording ownership	daemon bootstrap	grant a fresh ticket, refuse concurrent attempts and expire idle service
 voice/src/spacing.rs	Dictation text and command vocabulary	speech processing	normalize and join speech text, detect commands or separators
 voice/src/text.rs	Dictation text and command vocabulary	speech processing	normalize and join speech text, detect commands or separators

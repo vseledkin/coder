@@ -226,3 +226,41 @@ kernels. Keep the context and batch experiments out of production.
    Compare WER or character error as appropriate, language switches, exact
    identifiers, repetitions and false speech. Do not trade a slower UI,
    missing words, or a disabled isolator for a lower benchmark number.
+
+## Sharing one helper across terminals
+
+A local Apple Silicon run used the same Rust 1.100.1 release build with
+Metal for both modes. Each request used the managed Whisper checksum,
+Inworld weights, automatic language selection and a synthetic silent
+16 kHz mono WAV. Start each of three `serve` processes in turn, wait for
+`ready`, send Start, wait for `recording`, then stop after 700 ms and wait
+for the final. Leave each process resident. Repeat with three connections
+to one `daemon`, starting it for the first request only.
+
+| Observation | Three dedicated helpers | One shared helper |
+|---|---|---|
+| Launch or connect to confirmed capture | 622, 625, 632 ms | 656 ms, then under 1 ms twice |
+| Idle physical footprint reported by macOS `vmmap -summary` | 1.8G each | 1.9G for the process |
+
+These are single-run measurements with local caches already populated.
+The timer includes the handshake and any model loading. It excludes the
+terminal's keyboard and rendering delays. Memory is per process, as rounded
+by the OS. The figures do not establish a system-wide change in free RAM.
+A separate run in three full-screen terminals saw the two warm recording
+indicators appear in 23 ms and 22 ms with synthetic speech. Startup varies
+with cache state. Avoid using these timings as assertions.
+
+To replay the native handoff and damage tests without a microphone, use
+installed weights from a trusted checkout. Omit the Metal feature on Linux.
+
+```sh
+models="${CODER_HOME:-$HOME/.coder}/models"
+CODER_TEST_WHISPER="$models/ggml-large-v3-turbo-q5_0.bin" \
+CODER_TEST_ISOLATOR="$models/denoiser_realtime.safetensors" \
+  ./scripts/mbx-cargo test --release --locked -p coder-voice --features metal \
+    --test shutdown -- --include-ignored
+```
+
+The test disconnects the first owner, checks rejection while busy, sends
+a stale Stop during the next capture, waits for levels, then switches to
+a deliberately damaged model. The shared service must check the new file.

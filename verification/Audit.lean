@@ -3963,6 +3963,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Switch.selected_bound,
   ``Preferences.projection, ``Preferences.reopen, ``Preferences.override_survives_refresh,
   ``Preferences.choices_independent,
+  ``SharedVoice.reload_exclusive, ``SharedVoice.cancelled_load, ``SharedVoice.owned,
+  ``Voice.Control.no_delayed_start,
   ``SharedVoice.balance, ``SharedVoice.count_bounds, ``SharedVoice.singleton,
   ``SharedVoice.exclusive, ``SharedVoice.cold_race, ``SharedVoice.stale_ignored,
   ``SharedVoice.private_delivery, ``SharedVoice.active_survives, ``SharedVoice.timeout_iff,

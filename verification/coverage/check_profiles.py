@@ -89,11 +89,11 @@ PINS = {
     'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
     'native': 'd406b2e1dcfc9d785631d445ad9c8c1e5b9854d4acda48b76686ba0e11edecc3',
     'offline': 'a72b7a2ccf5e2a0b0be3a7d185c706661af9c1b4a9cbb62cfb47d890f32d267f',
-    'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
+    'release': 'af738ba1dd09cae59c75b9d0a130571cef2adfcb3ad4482ca27ea7b04243bffb',
     'route': 'c7a8a2bba0afca8b6c008061b842cfd40d67f320e116fdfc513586145d54cfb3',
     'scope': '8e1382f70207a34cfa0ad25ebc69800f1be1e3b5b3dc6bbbeb30a62decb09fe9',
     'sigil': '9e9baadcab9944eabd8dc9fcedee0a4a2279290da2df901ac3553a1219ae8b13',
-    'voice': '521e85085da4936966dde593c6c44505f96129d932932355d3bfbb8222e8da11',
+    'voice': '04cfc6db9d6695c6a28eaef157bde4d8fed275b8d35b44704de6a97926f3e401',
 }
 
 
@@ -359,7 +359,7 @@ def probes(lines):
         ('src/transport.rs', 637, '&mut first', '&mut None', 'review drift: route'),
         ('src/transport.rs', 840, 'x-api-key', 'x-bad-key', 'review drift: route'),
         ('crates/coder-scope/src/live.rs', 267, '< 4', '<= 4', 'review drift: scope'),
-        ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),
+        ('voice/src/engine.rs', 38, '= gpu;', '= !gpu;', 'review drift: voice'),
         ('src/antigravity.rs', 269, 'end_turn', 'early_stop', 'review drift: external'),
         ('src/agent.rs', 1306, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
         ('src/agent/loopback.rs', 665, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
@@ -399,7 +399,7 @@ SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
     'route.catalog': '64df0fe43f063410bad4bfb40dae3bcf33c6033ae9950ede227d2e5331e20a56',
     'scope.reconnect': '4fa2e0079f2d1856c635b1537f2c3f52c66cd73377fd044f421b2b121ce4c208',
-    'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
+    'voice.multi': 'd9c4a529f430b252c944659b9c25033c70eea4713783a67b4185d139cd82b9af',
 }
 
 

@@ -1666,6 +1666,7 @@ Coder.SessionFiles.safe	L1	definition	confirmed	Role-specific file admission rul
 Coder.SharedVoice.Client	L0	definition	uniform	Natural-number alias for the supplied connection identity.
 Coder.SharedVoice.Effect	L1	type	uniform	Local supervisor outputs describe process, recording and delivery actions.
 Coder.SharedVoice.Event	L1	type	uniform	Protocol input alphabet separates requests, ticketed signals and time increments.
+Coder.SharedVoice.Owned	L1	invariant	integration	A live ticket always belongs to the current generation.
 Coder.SharedVoice.Phase	L1	type	uniform	Local protocol states distinguish cold, idle age and a held client stage.
 Coder.SharedVoice.Signal	L0	type	uniform	Enumerates tagged worker outcomes and control signals.
 Coder.SharedVoice.Stage	L0	type	uniform	Enumeration of the four stages of a held lease.
@@ -1674,6 +1675,8 @@ Coder.SharedVoice.Ticket	L0	type	uniform	Encodes client and generation together 
 Coder.SharedVoice.Transition	L0	definition	uniform	Type alias pairing the next state with its effect.
 Coder.SharedVoice.active_survives	L1	theorem	uniform	Passing time cannot evict the current holder in any held stage.
 Coder.SharedVoice.balance	L1	theorem	uniform	One transition conserves the live count after accounting for its effect.
+Coder.SharedVoice.cancelled_load	L1	theorem	integration	A cancelled load cannot open input on late readiness.
+Coder.SharedVoice.choose	L1	definition	integration	An idle model mismatch reserves a load without starting another service.
 Coder.SharedVoice.cold_race	L1	theorem	uniform	Two serialized requests exercise launch then busy under one local request rule.
 Coder.SharedVoice.count_bounds	L2	theorem	uniform	Aggregates launch and exit balance over arbitrary event histories from a supplied state.
 Coder.SharedVoice.counts	L2	definition	uniform	Threads the supervisor through a script to total actual launch and exit effects.
@@ -1685,8 +1688,10 @@ Coder.SharedVoice.handoff	L2	theorem	uniform	Runs competing clients through canc
 Coder.SharedVoice.idleLimit	L0	definition	uniform	Constant conversion of five minutes into milliseconds.
 Coder.SharedVoice.live	L0	definition	uniform	Encodes cold versus other phases as a process-count bit.
 Coder.SharedVoice.old_ticket_ignored	L1	theorem	uniform	A prior generation fails the ticket check even for the same client.
+Coder.SharedVoice.owned	L1	theorem	integration	The ownership invariant holds for every phase and generation.
 Coder.SharedVoice.owner	L1	definition	uniform	Derives the current ticket only for the held phase.
 Coder.SharedVoice.private_delivery	L1	theorem	uniform	A delivery effect requires the recipient to match the pre-state owner ticket.
+Coder.SharedVoice.reload_exclusive	L1	theorem	integration	One reload reservation excludes the next requester for either asset choice.
 Coder.SharedVoice.request	L1	definition	uniform	One request either launches, reuses an idle process or returns busy.
 Coder.SharedVoice.restart	L2	theorem	uniform	Contrasts long active capture with idle expiration and stale generation rejection in a protocol trace.
 Coder.SharedVoice.signal	L1	definition	uniform	Current ticket and stage govern one worker transition including draining or delivery.
@@ -10495,8 +10500,10 @@ Coder.Voice.Control.Command	L0	type	uniform	Encodes disable, mute and unmute inp
 Coder.Voice.Control.Mode	L0	type	uniform	Encodes five command-control mode alternatives.
 Coder.Voice.Control.acceptsFinal	L1	definition	uniform	Final acceptance requires an open recording or finishing mode.
 Coder.Voice.Control.applyCommand	L1	definition	uniform	One control transition disables, mutes or conditionally restores readiness.
+Coder.Voice.Control.capture	L1	definition	integration	Confirmation is actionable only for an open request without contention.
 Coder.Voice.Control.mute_preserves_helper	L1	theorem	uniform	A single mute transition cannot keep recording or newly turn off the helper.
 Coder.Voice.Control.muted_blocks_start	L2	theorem	uniform	Compares trigger results after mute and unmute control transitions.
+Coder.Voice.Control.no_delayed_start	L1	theorem	integration	A cancelled or refused request cannot activate the recording indicator.
 Coder.Voice.Control.status	L0	definition	uniform	Maps a live control mode to a footer label or empty string.
 Coder.Voice.Control.status_follows_commands	L1	theorem	uniform	Checks status labels immediately after three local command decisions.
 Coder.Voice.Control.stop_blocks_late_finals	L1	theorem	uniform	Disable and mute each produce a mode disallowing a final.
@@ -10542,7 +10549,7 @@ Coder.Voice.cut	L1	definition	uniform	A local scanner retains speech only up to 
 Coder.Voice.double_tap_finishes_and_keeps_edits	L2	theorem	uniform	Two taps and timeout move recording to finishing without changing edits or sending.
 Coder.Voice.double_tap_starts_and_keeps_draft	L2	theorem	uniform	Timely taps followed by expiry start recording while preserving the prior draft.
 Coder.Voice.downloadSize	L0	definition	uniform	Replaces a zero size with the pinned byte count.
-Coder.Voice.downloader_exit_isolated	L2	theorem	uniform	Separates a discarded downloader queue tail from subsequent fresh recognizer polling.
+Coder.Voice.downloader_exit_isolated	L2	theorem	integration	A stale downloader exit cannot turn off a newly enabled terminal before its first request.
 Coder.Voice.editedDraft	L1	definition	uniform	Local projection omits provisional one- or two-space suffixes from edit content.
 Coder.Voice.editing_keeps_phase	L1	theorem	uniform	An ordinary key appends text, respects pair resolution and does not send.
 Coder.Voice.eight_levels_per_second	L0	theorem	uniform	Adding sixteen thousand samples increments the quotient by eight.
@@ -10579,7 +10586,7 @@ Coder.Voice.paired	L1	definition	uniform	Tap matching checks time, retained curs
 Coder.Voice.partial_below_complete	L0	theorem	uniform	Integer division below the total gives a percentage below one hundred.
 Coder.Voice.percent	L0	definition	uniform	Computes a clamped integer percentage of the selected total.
 Coder.Voice.pinned_size_fallback	L0	theorem	uniform	Zero reported length gives the same arithmetic result as the pinned length.
-Coder.Voice.pollHelper	L1	definition	uniform	Local queue consumer stops at process replacement or exit and handles readiness.
+Coder.Voice.pollHelper	L1	definition	integration	One download completion discards its remaining events and enables shortcuts without loading.
 Coder.Voice.repair_requires_consent	L1	theorem	uniform	Expands repair permission into managed, mismatched and consented input conditions.
 Coder.Voice.resolvePair	L1	definition	uniform	Resolves a pending unmuted pair to recording or finishing and clears the pair.
 Coder.Voice.revision_preserves_edits	L0	theorem	uniform	Two field replacements and concatenation keep both neighboring lists by reduction.
@@ -11017,6 +11024,7 @@ Coder.voiceOff	L1	definition	uniform	Tokenizes example strings and applies the s
 Coder.voiceOptions	L1	definition	uniform	Compares option display at three local draft endings and corresponding cursor positions.
 Coder.voiceProgress	L0	definition	uniform	Tabulates percentage calculations at missing-length, rounding and saturation boundaries.
 Coder.voiceRepair	L1	definition	uniform	Evaluates repair eligibility and consent across a Boolean input matrix.
+Coder.voiceShared	L2	definition	integration	Compare one race and a complete two-owner cancellation and handoff history.
 Coder.voiceSpaceDraft	L2	definition	uniform	Projects the committed draft around a partial transcription and alternative gesture resolutions.
 Coder.voiceSpaces	L2	definition	uniform	Follows provisional taps into timeout or triple mute and a subsequent stale spoken event.
 Coder.voiceStatus	L1	definition	uniform	Applies control commands and renders the resulting status text without a theme engine.

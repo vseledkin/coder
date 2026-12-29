@@ -16,45 +16,49 @@ See the [inference measurements and experiments](voice-performance.md).
 | Model | `verification/Coder/Voice.lean` | Trigger and draft invariants, audited in `Audit.lean` |
 
 The helper is a separate process so that ALSA/CoreAudio, ggml and
-GPU libraries stay out of `coder`, the 0.6–1 GB model is released when voice
-mode ends, and a native crash cannot end the session. `coder` finds it via
+GPU libraries stay out of `coder`, model memory is released on idle
+shutdown, and a native crash cannot end the session. `coder` finds it via
 `voice.helper`, `CODER_VOICE_HELPER`, the directory of the running
 executable, then `PATH`.
 
-## Proposed shared helper (Lean only)
+## Shared helper
 
-[SharedVoice.lean](../verification/Coder/SharedVoice.lean) models a future
-supervisor. **Today each voice-enabled TUI still owns a `serve` child.**
-Three simultaneous release helpers on an M5 Pro using the same synthetic
-WAV and pinned weights each reported about 1,900 MiB RSS when ready, and
-about 1,920 MiB after stopping. Launch to `ready` took 5.7–5.9 s. Summed
-RSS can double-count shared pages; these are not measured savings.
+[SharedVoice.lean](../verification/Coder/SharedVoice.lean) models one service
+per effective user and canonical trusted Coder home on macOS and Linux.
+Restore, enable and download completion check local prerequisites without
+starting recognition. The first recording request takes `voice.lock` with
+a nonblocking exclusive file lock. The client starts `coder-voice daemon HOME`
+in its own process group with that descriptor on stdin and the first
+Unix stream on stdout. The parent reaps the process without owning its
+lifetime. The daemon checks the lock inode before binding a private socket
+at `voice/service.sock` (short, home-specific private directory under
+`/tmp` for long paths). Only the lock holder can replace a stale socket.
 
-The proposed unit of sharing is one user, trusted Coder home, compatible
-protocol and model pair. Enabling voice alone does not load either model.
+Each subsequent connection checks peer UID on both sides. The service
+offers a versioned JSON-lines hello with a fresh boot and sequence ticket.
+A null ticket means busy. The accepted client echoes the ticket in a
+request with absolute model and input paths, managed checksum if applicable,
+timing, language and only its configured bindings. Each event and Stop
+uses that ticket. A connection lasts one dictation. Closing it cancels.
+Do not send session data, other settings or a spelling prompt. The separate
+acceptor refuses competing starts while the worker loads, records, decodes
+or resets. There is no wait list or private recognition fallback.
 
-- The first recording request reserves the worker while it loads. Only its
-  matching `ready` opens capture. Competing requests get `busy`, not a queue
-  that could activate the microphone after the user switched terminals.
-- Each recording has a new ticket bound to the authenticated connection.
-  Stop keeps the reservation through final decoding. A final releases the
-  worker only after per-recording state has been reset. Cancellation, `/voice
-  off` or a disconnect discards outstanding results and blocks reuse until
-  cleanup is acknowledged. Late messages cannot control another recording.
-- With no owner, models stay warm through 300,000 ms of idle time. The first
-  elapsed-time update beyond that exits the worker, even if TUIs are open.
-  The next recording request starts it again. Loading, recording, finishing
-  and cleanup are not idle. A failed worker must exit before a fresh launch.
+The daemon retains one pair of weights. A changed file identity or checksum
+policy drops the old pair before loading the next. Per-request channels
+separate late audio. Close capture, reset isolation, join the workers and
+discard decoder state before publishing a final. An error during cleanup
+retires the service. The idle clock uses monotonic time and expires strictly
+after 300,000 ms without an owner. Open terminals do not extend it.
 
-The singleton proof counts launch and exit effects over every finite event
-history. It assumes a serialized supervisor, not a race-free OS implementation.
-Rust still needs a private local endpoint, exclusive startup through shutdown,
-monotonic timeout delivery even without traffic, fresh tickets across restarts,
-and a way to detect disconnects and failed cleanup. Keep language and stop
-settings per recording, and route level events and transcripts only to the
-owner. The current Rust conformance gate does not test this future service.
+`voiceShared` runs a 20-client launch race and handoff against the actual
+socket service with scripted model events and a shortened timeout. It checks
+process count, refused requests, cancellation drain, language-specific draft
+and exit. The OS lock and device behavior remain implementation assumptions
+of the proof. Exercise native inference separately using a synthetic
+`CODER_VOICE_INPUT_WAV` and a disposable home with both weights.
 
-## Helper protocol
+## Standalone helper protocol
 
 `coder-voice serve --model PATH [--sha1 HEX] [--language L] [--partial-ms N] [--pause-ms N]
 [--silence-stop-ms N] [--commands-stdin] [--stop-word W]... [--input-wav FILE] [--isolate FILE] [--cpu]`
@@ -63,7 +67,7 @@ One JSON object per line. Nothing else is written to stdout; whisper.cpp logs
 go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 
 With `--commands-stdin`, read one configuration line **before** loading either
-model. The TUI writes only `{"commands":{"phrase":"stop_voice_input"}}` or,
+model. The caller writes only `{"commands":{"phrase":"stop_voice_input"}}` or,
 when the property is absent, `{"stop_words":[]}` with any legacy suffixes.
 Never send unrelated settings, or put the map in process arguments. Invalid
 configuration emits a fatal error instead of starting with partial bindings.
@@ -90,7 +94,7 @@ Direct `serve` without this flag has no command bindings and still supports
 | `error {message, fatal}` | `fatal` means the helper exits |
 | `progress {done, total}`, `downloaded` | From `coder-voice download` |
 
-The terminal passes `--sha1` to `serve` for the managed model only. Custom
+The terminal includes a managed checksum only for the default model. Custom
 `voice.model_path` files are not compared against the managed checksum.
 An I/O error or a decoder failure alone does not trigger repair. After
 consent, repair uses the ordinary verified download and replacement path.
@@ -191,7 +195,7 @@ Whisper detects each phrase by default and never translates. Additional
 and NFC without stripping accents. `voice/src/spacing.rs` applies the same Unicode
 line-break classes to both phrase joins and insertions into the draft.
 
-Threads: stdin reader → main (owns the cpal stream) → ingest (convert, VAD,
+Standalone threads: stdin reader → main (owns the cpal stream) → ingest (convert, VAD,
 levels) → dictation (Whisper). Control messages travel through the ingest
 channel so `stop` always follows the last captured chunk. The meter groups
 2,000 samples at 16 kHz (125 ms) and carries any remainder into the next
@@ -208,7 +212,7 @@ into existing files or silently migrate old English commands. An explicit
 empty map suppresses legacy suffixes as well.
 
 `voice/src/commands.rs` compiles [the configured actions](../doc-for-human/voice.md#spoken-commands)
-into a Unicode word trie once per helper. Normalize both sides with lowercase
+into a Unicode word trie per recording request or standalone serve process. Normalize both sides with lowercase
 and NFC. Reject normalized collisions, empty keys, unknown values, and counts
 other than positive decimal `usize` values. Counts come only from action
 strings; there is no spoken-number parser, arbitrary code or second model.
@@ -250,7 +254,7 @@ Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
   after an exact `/voice `, without editing the draft or moving the cursor.
   `voiceOptions` checks the rendered cells. Only show argument completions
   after a prefix, so the hint is not an implicit selection.
-- `/voice mute` keeps the helper warm but blocks all recording triggers.
+- `/voice mute` cancels this terminal’s request and blocks recording triggers.
   `/voice unmute` returns to `Ready`, not `Recording`. Neither writes
   `voice.enabled`. Detach visible text before muting or disabling voice and
   ignore stale finals. `voiceControls` and `voiceMute` check these transitions

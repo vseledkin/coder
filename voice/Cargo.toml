@@ -12,6 +12,8 @@ icu_properties.workspace = true
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-segmentation = "1"
 anyhow = "1"
+nix = { version = "0.31", features = ["fs", "socket", "user"] }
+getrandom = "0.4"
 cpal = "0.18"
 earshot = "2"
 hound = "3"

@@ -51,7 +51,7 @@ pub enum Reason {
 }
 
 /// An event for Coder.
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     /// The model is loaded and the helper accepts `start`.

@@ -47,8 +47,8 @@ namespace Coder.Voice
       managed = true ∧ mismatch = true ∧ consent = true := by
   simp [startRepair, offerRepair, and_assoc]
 
-/-- Each helper owns a separate event queue. A verified download replaces
-    the downloader with the recognizer and its fresh queue. -/
+/-- A verified download discards the downloader queue. The terminal
+    is enabled without opening a recognition connection. -/
 @[coder_level 0] inductive HelperEvent | progress | downloaded | ready | exited
 
 @[coder_level 0] inductive HelperPhase | downloading | loading | ready | off
@@ -58,13 +58,13 @@ namespace Coder.Voice
   match queue with
   | [] => phase
   | .exited :: _ => .off
-  | .downloaded :: _ => .loading
+  | .downloaded :: _ => .ready
   | .ready :: rest => pollHelper .ready rest
   | .progress :: rest => pollHelper phase rest
 
 theorem downloader_exit_isolated (rest : List HelperEvent) :
     let nextPhase := pollHelper .downloading (.downloaded :: .exited :: rest)
-    nextPhase = .loading ∧ pollHelper nextPhase [.ready] = .ready ∧
+    nextPhase = .ready ∧ pollHelper nextPhase [.ready] = .ready ∧
     pollHelper nextPhase [.ready, .exited] = .off := by
   exact ⟨rfl, rfl, rfl⟩
 
@@ -87,6 +87,13 @@ theorem downloader_exit_isolated (rest : List HelperEvent) :
   simp [optionHint, and_assoc]
 
 namespace Control
+
+/-- Opening the input requires both a live request and confirmation from the service. -/
+@[coder_level 1] def capture (pending confirmed busy : Bool) := pending && confirmed && !busy
+
+@[coder_level 1] theorem no_delayed_start (pending confirmed busy : Bool)
+    (h : pending = false ∨ busy = true) : capture pending confirmed busy = false := by
+  rcases h with h | h <;> simp [capture, h]
 
 @[coder_level 0] inductive Mode | off | ready | muted | recording | finishing
   deriving DecidableEq

@@ -1,7 +1,7 @@
 import Coder.System.Levels
-/-! Proposed shared `coder-voice` protocol, not the current per-TUI implementation.
+/-! Shared `coder-voice` protocol for full-screen terminals.
 
-One domain = same user, trusted Coder home, compatible protocol and model pair.
+One domain = same effective user and canonical trusted Coder home.
 An exclusive OS lock must serialize starts through process exit. Events below
 are in that order; elapsed monotonic milliseconds precede each event. A client
 is an authenticated connection, not a client-supplied identifier. A generation
@@ -214,4 +214,41 @@ theorem draining_drops_final (n : Nat) (c : Client) (t : Ticket) :
     [.launch ⟨1,1⟩, .capture ⟨1,1⟩, .none, .deliver ⟨1,1⟩, .none, .exit,
       .launch ⟨1,2⟩, .none, .capture ⟨1,2⟩] := by decide
 
+/-- A changed asset requires loading under the same reservation. -/
+def choose (s : State) (c : Client) (changed : Bool) : Transition :=
+  match s.phase, changed with
+  | .idle _, true => (⟨s.generation + 1, .held c .loading⟩, .none)
+  | _, _ => request s c
+
+theorem reload_exclusive (n age : Nat) (a b : Client) (changed : Bool) :
+    let next := choose ⟨n, .idle age⟩ a true
+    next.2 = .none ∧ live next.1 = 1 ∧ choose next.1 b changed = (next.1, .busy) := by
+  cases changed <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem cancelled_load (n : Nat) (a : Client) :
+    let t := Ticket.mk a n
+    let next := signal ⟨n, .held a .loading⟩ t .cancel
+    next.2 = .discard ∧ signal next.1 t .ready = (next.1, .none) := by
+  simp [signal, owner]
+
+/-- Every open ticket belongs to the current live process generation. -/
+@[coder_invariant] def Owned (s : State) : Prop :=
+  ∀ t, owner s = some t → live s = 1 ∧ t.generation = s.generation
+
+theorem owned (s : State) : Owned s := by
+  cases s with
+  | mk n phase => cases phase <;> simp [Owned, owner, live] <;> grind
+
 end Coder.SharedVoice
+
+/-- Independent observations use a shortened idle clock and two language tags.
+    Columns count launches, owners, competing refusals, drain refusal,
+    private delivery to the new owner and idle exit. -/
+@[coder_level 2] def Coder.voiceShared : List (List Nat) :=
+  open Coder.SharedVoice in
+  let race := trace {} (List.replicate 20 (.request 1))
+  let hand := trace {} [.request 1, .signal ⟨1,1⟩ .ready, .signal ⟨1,1⟩ .cancel,
+      .request 2, .signal ⟨1,1⟩ .drained, .request 2, .signal ⟨2,2⟩ .stop,
+      .signal ⟨2,2⟩ .finalText, .elapse (idleLimit + 1)]
+  [[(hand.map starts).sum, (race.map starts).sum, race.count .busy,
+    hand.count .busy, hand.count (.deliver ⟨2,2⟩), (hand.map exits).sum]]

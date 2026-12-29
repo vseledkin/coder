@@ -15,11 +15,14 @@
 
 mod audio;
 mod commands;
+mod daemon;
 mod dictation;
 mod download;
 mod engine;
 mod isolation;
+mod link;
 mod protocol;
+mod service;
 mod spacing;
 mod text;
 
@@ -101,17 +104,26 @@ fn parse(args: &[String]) -> Result<Options> {
 
 /// Serialized writer for protocol events.
 #[derive(Clone)]
-struct Out(Arc<Mutex<std::io::Stdout>>);
+enum Out {
+    Stdio(Arc<Mutex<std::io::Stdout>>),
+    Shared(Sender<Control>),
+}
 
 impl Out {
     fn new() -> Self {
-        Self(Arc::new(Mutex::new(std::io::stdout())))
+        Self::Stdio(Arc::new(Mutex::new(std::io::stdout())))
     }
 
     fn emit(&self, event: &Event) {
+        let stdout = match self {
+            Self::Shared(tx) => {
+                let _ = tx.send(Control::Output(event.clone()));
+                return;
+            }
+            Self::Stdio(stdout) => stdout,
+        };
         if let Ok(line) = serde_json::to_string(event) {
-            let mut out = self
-                .0
+            let mut out = stdout
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             // Coder going away ends the helper through stdin, not here.
@@ -124,6 +136,7 @@ impl Out {
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
+        Some("daemon") if args.len() == 2 => daemon::run(std::path::Path::new(&args[1])),
         Some("serve") => parse(&args[1..]).and_then(serve),
         Some("transcribe") => parse(&args[1..]).and_then(transcribe),
         Some("download-isolator") => parse(&args[1..]).and_then(|mut o| {
@@ -249,6 +262,7 @@ enum Work {
 
 /// Messages for the main thread.
 enum Control {
+    Output(Event),
     Command(Command),
     /// The dictation ended by itself (stop word, silence, limit).
     Finished,
@@ -315,7 +329,7 @@ fn serve(mut o: Options) -> Result<()> {
     let (ingest_tx, ingest_rx) = mpsc::channel::<Ingest>();
     let (work_tx, work_rx) = mpsc::channel::<Work>();
     let isolator = o.isolator()?;
-    let frontend = match isolation::Frontend::open(&isolator, o.cpu) {
+    let mut frontend = match isolation::Frontend::open(&isolator, o.cpu) {
         Ok(Some(input)) => input,
         Ok(None) => {
             out.emit(&Event::IsolationDamaged);
@@ -336,7 +350,7 @@ fn serve(mut o: Options) -> Result<()> {
     let ingest_thread = std::thread::Builder::new()
         .name("ingest".into())
         .spawn(move || {
-            if let Err(error) = ingest(ingest_rx, work_tx, &levels, frontend) {
+            if let Err(error) = ingest(ingest_rx, work_tx, &levels, &mut frontend) {
                 levels.emit(&Event::Error {
                     message: format!("Voice isolation stopped: {error:#}"),
                     fatal: true,
@@ -410,6 +424,7 @@ fn serve(mut o: Options) -> Result<()> {
                 drop(input.take());
                 let _ = ingest_tx.send(Ingest::Cancel);
             }
+            Control::Output(event) => out.emit(&event),
             Control::Finished => {
                 drop(input.take());
                 let _ = ingest_tx.send(Ingest::Reset);
@@ -468,7 +483,7 @@ fn ingest(
     rx: Receiver<Ingest>,
     tx: Sender<Work>,
     out: &Out,
-    mut frontend: isolation::Frontend,
+    frontend: &mut isolation::Frontend,
 ) -> Result<()> {
     let mut detector = earshot::Detector::default();
     let mut pending = Vec::new();

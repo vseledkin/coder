@@ -10,12 +10,26 @@ use whisper_rs::{
 pub struct Whisper {
     // The state borrows nothing, but it must not outlive the context.
     state: WhisperState,
-    _context: WhisperContext,
+    context: WhisperContext,
     language: Option<String>,
     threads: i32,
 }
 
 impl Whisper {
+    /// Keep weights and discard all decoder state before handing off.
+    pub fn reset(&mut self) -> Result<()> {
+        self.state = self
+            .context
+            .create_state()
+            .context("Cannot reset Whisper")?;
+        self.language = None;
+        Ok(())
+    }
+
+    pub fn set_language(&mut self, language: Option<String>) {
+        self.language = language;
+    }
+
     /// Load a ggml model file. `language` is an ISO code such as `ru`, or
     /// `None` for automatic detection on every phrase.
     pub fn load(path: &str, language: Option<String>, threads: usize, gpu: bool) -> Result<Self> {
@@ -29,7 +43,7 @@ impl Whisper {
             .context("Could not create a Whisper decoding state")?;
         Ok(Self {
             state,
-            _context: context,
+            context,
             language,
             threads: i32::try_from(threads.clamp(1, 64)).unwrap_or(4),
         })
@@ -123,7 +137,7 @@ mod tests {
         pcm.extend(frontend.end(true)?);
         assert!(pcm.len() >= crate::dictation::RATE);
         let mut model = Whisper::load(&std::env::var("CODER_TEST_WHISPER")?, None, 4, true)?;
-        let mut baseline = model._context.create_state()?;
+        let mut baseline = model.context.create_state()?;
         for quick in [true, false] {
             let mut params = parameters(None, model.threads, "", quick);
             // Progress callbacks can touch native state between detection and
