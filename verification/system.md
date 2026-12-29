@@ -1755,6 +1755,109 @@ an idle callback racing a prompt. Neither receipt nor approval proves command
 execution, enforcement by the external agent, termination, hooks, billing or
 privacy inside the agent. `external.permissions` remains open.
 
+### Which login did this request use?
+
+For a direct, explicit-plan Responses destination, distinguish three questions:
+which registration was sampled, which account is selectable, and which
+conversation may be carried to the new destination? These do not share a
+single instant of authorization.
+
+1. **Start and finish.** [KeyHistory](Coder/System/KeyHistory.lean) handles
+   serial account edits. It is not a linearization of concurrent logins.
+   [SplitLogin](Coder/System/SplitLogin.lean) samples the registration at
+   begin, then merges into the account store at publication. `provenance`
+   locates the original begin and `frame` protects other accounts as of
+   publication, not as of begin. A login returning A after B replaced A may
+   be an accepted ordinary A login if it began earlier. Starting that same
+   ordinary login after B became active gives a different result. A failed
+   command can still change the store: a valid replacement without plan
+   scope publishes an ineligible active account, unlike a rejected subject.
+2. **Select and mint.** Logout clears the active pair, not the registration.
+   It doesn't promote another saved account. [SubjectTrail](Coder/System/SubjectTrail.lean)
+   traces current eligibility to an unbroken initial selection or the latest
+   successful in-scope publication, including replacement by the **same**
+   subject. Access can rotate during that interval. `KeyHistory.issued`
+   identifies the eligible saved pair after the locked check. A cached
+   value with exactly 300 seconds remaining is not fresh enough.
+3. **Adopt a destination.** [PendingDestination](Coder/System/PendingDestination.lean)
+   separates the earlier readiness check from displaying the billing
+   method and answering the dialog for a nonfresh, incompatible chat.
+   [DialogTrail](Coder/System/DialogTrail.lean) lets a login begin before
+   readiness and finish after display. `disclose` recovers affirmative
+   consent and both publication histories for a first successful mint from
+   an initially unselected store. `choices` shows that the same label and
+   same converted history can precede a mint for either subject or a refusal.
+   Keeping the original destination does not roll back an account edit.
+4. **Retry or start again.** [PinRenew](Coder/System/PinRenew.lean)
+   threads the account edits, pin and one-use rejection marker through the
+   same invocation. An outer retry reselects; an eligible first 401 uses
+   the original subject and the actual rejected bearer. Both can refuse
+   without clearing a different account. `notLease` permits A → B → A
+   between checks, but a consumed refusal closes that invocation even if
+   the store is subsequently identical. [ConsentRetry](Coder/System/ConsentRetry.lean)
+   joins all three checks (dialog readiness, first selection and locked
+   mint) and proves one subject for all later dispatch decisions. It
+   assumes permission to try again; it does not grant retry budget.
+5. **Resume.** [DialogResume](Coder/System/DialogResume.lean) proves that
+   a missing selection after logout leaves exactly the converted items and
+   new prompt, with no new reply or posting. On the same chat, a fresh
+   invocation can later send that prompt. If the intervening browsers all
+   start after logout, `reopened` traces the new subject to a successful
+   scoped login in that interval. This last assumption matters: an older
+   outstanding browser can also finish after logout in the split model.
+
+[PortableSend](Coder/System/PortableSend.lean) reads the actual post-dialog
+items rather than filtering again when forming a dispatch intent. Given two
+opened dialogs, successful preservation, the same portable subsequence,
+choice, explicit prompt and account schedule, `independent` proves identical
+recipient, bearer label and item list (or no dispatch) at any retry cut.
+Drafts and discarded items may differ. The preservation premise is needed:
+an empty resumed chat and a private-only chat both project to no items, but
+only the latter would erase all prior content. This is a model contrast,
+not a tested claim about the representation of a private-only Rust session.
+
+The portable projection retains the modeled conversation, including paired
+calls and results, not private reasoning or opaque provider state. It does
+not establish image byte identity or prove what a server received. In
+particular this is **not** an account-specific disclosure rule for unchanged
+routes. The proof assumes one issuer, compatible registration semantics,
+normalized callbacks and grants, successful local publication, integral
+time and a fixed chat during the direct dialog. It excludes automatic key
+fallback, alternate model picking, remote revocation and account ownership
+between mint and physical send. Attempt names and token labels are synthetic.
+
+**Replay boundary.** [LateReplay](Coder/System/LateReplay.lean) follows five
+held-browser schedules. [LateProjection](Coder/System/LateProjection.lean)
+proves that after every prefix of these event types, plan selection needs
+both the active saved pair and the corresponding plan bit. Login scope can
+be explicitly empty; this refresh omits scope. `setup::late_login` compares
+24 snapshots of the local issuer protocol, entire-record changes and CLI
+status (`lateLogin`, 672 fields). The fixture also checks unrelated stored
+metadata; preservation of those opaque fields is a frame prediction, not a
+formalization of JSON update code.
+
+[DialogReplay](Coder/System/DialogReplay.lean) uses a separate native PTY and
+two synthetic local routes: anonymous origin and explicit plan. In
+`setup::dialog_account` the first reply includes public text, private
+reasoning and a provider-only item. While the question is open,
+either leave the store alone or use another CLI to replace the account or
+log out. Compare
+**Switch** and **Keep** in each case, and reopen both logout cases after
+login to the replacement account (`dialogAccount`, six rows, 276 fields).
+For the other four schedules the row ends at terminal exit; the test also
+asserts a separate resume after that snapshot. The local peer checks the
+destination, presence or absence of the expected grant and exact item order.
+The keyless, non-default plan route checks credentials before the dialog,
+but its request preflight alone does not require selection. On **Switch**
+after logout, the new user item and a local request start survive a later
+credential error. No POST or usage follows that error. A subsequent explicit
+prompt on resume carries the earlier item under the new account. This is not
+an automatic retry. Do not extrapolate the cut to keyed or owned endpoints. The conversion notice is tracked separately
+from conversation items. Screen cues, successful persistence and the
+unchanged home default are fixture expectations; neither terminal rendering
+nor the filesystem is verified by the conversion theorem. One usage posting
+per successful fixture reply is a count, not a price or a remote bill.
+
 ### Credential changes during Chat retries
 
 **Failure and fix.** On `36c9389` an ordinary retry rechecked the original

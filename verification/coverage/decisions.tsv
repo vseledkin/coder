@@ -3492,6 +3492,14 @@ Coder.System.ConsentPath.run	L3	definition	integration	Threads the same grant st
 Coder.System.ConsentPath.separate	L3	theorem	integration	Holds external choices fixed and varies the project table without changing the connection or Bash selection.
 Coder.System.ConsentPath.stays_off	L3	theorem	integration	After removal, arbitrary suffixes without a successful Enable cannot restore or authorize Bash.
 Coder.System.ConsentPath.trust	L3	theorem	integration	Computes the last explicit decision for this project while preserving all other decoded entries.
+Coder.System.ConsentRetry.Controls.late	L2	definition	integration	Completes the earlier subject after the pending registration was sampled.
+Coder.System.ConsentRetry.Controls.shown	L3	definition	integration	Supplies an actual held ordinary login across explicit replacement and destination confirmation.
+Coder.System.ConsentRetry.Controls.windows	L4	theorem	integration	Slides one publication across selection and locked mint and tests refusal after a genuine first dispatch.
+Coder.System.ConsentRetry.Cut	L3	type	integration	Places readiness, label and answer at distinct points in a split account execution.
+Coder.System.ConsentRetry.chatAt	L3	definition	integration	Returns the adopted or retained chat using the actual answer to the pending destination dialog.
+Coder.System.ConsentRetry.consent	L3	theorem	integration	Requires an affirmative preservation-safe conversion and transfers the entire account execution to the request.
+Coder.System.ConsentRetry.isolation	L4	theorem	integration	Derives three account origins and one pinned retry subject across arbitrary changes before and during mint.
+Coder.System.ConsentRetry.openRequest	L3	definition	integration	Opens only on the plan route and keeps every pending browser slot when entering the request gate.
 Coder.System.Continuation.Demo.a	L3	definition	integration	Opening replay state with supplied usage.
 Coder.System.Continuation.Demo.arrivals	L0	definition	integration	Literal ordered repeated chunks and cancellation.
 Coder.System.Continuation.Demo.b	L3	definition	integration	Graph controller settlement of the second receipt.
@@ -3649,6 +3657,32 @@ Coder.System.DeskReplay.script	L0	definition	mixed	Fixed batches of UI and lane 
 Coder.System.DeskReplay.snapshot	L1	definition	mixed	Local precedence rule for lane status and counters, not a profile execution.
 Coder.System.DeskReplay.update	L2	definition	mixed	Integrates feed resumption, event application and lane focus or disconnect within desktop observation.
 Coder.System.DeskReplay.witnesses	L4	theorem	mixed	Checks final workspace selection and both feed outcomes after the named two-lane reconnect schedule.
+Coder.System.DialogReplay.Change	L1	type	integration	Enumerates the external command that runs before answering the displayed dialog.
+Coder.System.DialogReplay.contrast	L3	theorem	integration	Contrasts resumed anonymous and plan requests on the same logout and replacement schedule.
+Coder.System.DialogReplay.dialog	L3	definition	integration	Captures the initial pending dialog and an independently advancing account trace.
+Coder.System.DialogReplay.edits	L2	definition	integration	Supplies the selected intervening account operation without rewriting the open chat.
+Coder.System.DialogReplay.features	L1	definition	integration	Projects public and private history markers and a conversion notice tied to identity rotation.
+Coder.System.DialogReplay.original	L2	definition	integration	Seeds a nonempty anonymous Responses conversation containing two nonportable markers.
+Coder.System.DialogReplay.post	L3	definition	integration	Erases the wire projection only on refusal, keeping anonymous sends distinguishable.
+Coder.System.DialogReplay.refused	L3	theorem	integration	Keeps exactly the new user item but no answer or extra call on missing plan credentials.
+Coder.System.DialogReplay.reopened	L4	theorem	integration	Traces resumed access to a scoped login after local refusal and proves exact history projection.
+Coder.System.DialogReplay.replacement	L1	definition	integration	Publishes an explicitly requested replacement subject using a fresh browser attempt.
+Coder.System.DialogReplay.route	L1	definition	integration	Distinguishes the fixed plan destination from the anonymous fixture origin.
+Coder.System.DialogReplay.row	L3	definition	integration	Projects dialog, durable choice, live and resumed submissions and independent ledger counts.
+Coder.System.DialogReplay.selected	L3	theorem	integration	Identifies the account selected at a successful explicit plan check.
+Coder.System.DialogReplay.submit	L3	definition	integration	Saves the prompt before authentication and counts one reply only on fixture dispatch.
+Coder.System.DialogReplay.wire	L3	definition	integration	Resolves a fresh plan request against the live credential store or admits the anonymous origin.
+Coder.System.DialogTrail.Controls.absent	L2	definition	integration	Clears the active subject during the same dialog while retaining the earlier login attempt.
+Coder.System.DialogTrail.Controls.choices	L4	theorem	integration	Compares three first-request outcomes with identical displayed method and portable history, plus a declined switch.
+Coder.System.DialogTrail.Controls.laterA	L2	definition	integration	Completes the earlier login between reading a billing label and accepting the dialog.
+Coder.System.DialogTrail.Controls.past	L2	definition	integration	Starts an ordinary renewal of the first login before explicit replacement by a second subject.
+Coder.System.DialogTrail.Controls.pending	L2	definition	integration	Records which subject authorized dialog readiness while the earlier operation was still outstanding.
+Coder.System.DialogTrail.Controls.seed	L1	definition	integration	Supplies a terminal callback result for an initial synthetic eligible grant.
+Coder.System.DialogTrail.carry	L3	theorem	integration	Identifies the exact portable conversation at successful local conversion regardless of interleaved publication.
+Coder.System.DialogTrail.disclose	L4	theorem	integration	Derives confirmed conversion and two possibly distinct account lineages for an immediate first mint from an unselected start.
+Coder.System.DialogTrail.project	L3	theorem	integration	Projects split login actions during the dialog onto a fixed chat with a separately updated credential store.
+Coder.System.DialogTrail.read	L2	definition	integration	Projects a store from a complete split execution rather than reinitializing pending slots at a dialog cut.
+Coder.System.DialogTrail.screen	L3	definition	integration	Samples the billing label and eventual store at different prefixes of a common account trace.
 Coder.System.Documentation.Entry	L0	type	confirmed	Encodes supplied section, mention and image presence bits without finding documentation.
 Coder.System.Documentation.Visual	L0	type	second	Four visual-decision tags; the coverage rule is in accepted.
 Coder.System.Documentation.accepted	L1	definition	confirmed	Tests section and mention evidence and conditionally requires an image under the selected visual policy.
@@ -4403,6 +4437,55 @@ Coder.System.IntentReplay.row	L4	definition	mixed	Follows the interrupted summar
 Coder.System.IntentReplay.snapshot	L3	definition	mixed	Collects lifetime bill and lifecycle status alongside paid and unresolved intent history.
 Coder.System.IntentReplay.start	L3	definition	mixed	Runs goal creation and paid progress through the lifecycle and meter window.
 Coder.System.IntentReplay.witnesses	L4	theorem	mixed	Checks the named interruption history through recovery, duplicate callback and spending refusal.
+Coder.System.KeyHistory.Controls.dialogue	L3	theorem	integration	Contrasts unready and declined switches, bad registration or nonce, subject mismatch and exact confirmed portable history.
+Coder.System.KeyHistory.Controls.due	L1	definition	integration	Supplies a valid omitted-scope rotation at exactly the cache margin.
+Coder.System.KeyHistory.Controls.first	L1	definition	integration	Starts fresh registration with two ignored callbacks before success.
+Coder.System.KeyHistory.Controls.path	L2	definition	integration	Uses one trace through unready selection, login, decline and confirmation.
+Coder.System.KeyHistory.Controls.refresh	L4	theorem	integration	Separates cached use, strict margin, rejection, rotation, scope loss, terminal clearing and transient retention on one profile.
+Coder.System.KeyHistory.Controls.replacement	L4	theorem	integration	Compares fresh selection, pinned replay, gap replacement, logout and retained inactive grant on the converted history.
+Coder.System.KeyHistory.Controls.restored	L4	theorem	integration	Distinguishes persistent logout from same-subject restoration before the lock; the pin does not encode a generation.
+Coder.System.KeyHistory.Controls.second	L1	definition	integration	Requests explicit replacement with another subject and grant.
+Coder.System.KeyHistory.Controls.start	L2	definition	integration	Pairs an unselected store with a used foreign conversation containing tool, private, visible and draft items.
+Coder.System.KeyHistory.Demand	L1	type	integration	Supplies integral current time, optional rejected access label and a conditional refresh outcome.
+Coder.System.KeyHistory.Edit	L1	type	integration	Separates sign-in, local logout and subject-specific token demand.
+Coder.System.KeyHistory.Event	L1	type	integration	Interleaves account edits with user choices for one valid destination.
+Coder.System.KeyHistory.Frame	L3	invariant	integration	Records unchanged chat or exact single conversion with a confirmed, credential-ready cut at the original chat.
+Coder.System.KeyHistory.Held	L2	invariant	integration	Requires continuous selection of one subject at every event boundary, not continuous bearer identity.
+Coder.System.KeyHistory.Pair	L0	type	integration	Encodes synthetic access and refresh equality labels and an integral expiry.
+Coder.System.KeyHistory.Reply	L0	type	integration	Distinguishes invalidation, noncommitting error and valid rotation with optional effective scope.
+Coder.System.KeyHistory.Sign	L1	type	integration	Encodes a candidate plan login with callbacks, claimed subject, replacement intent and valid grant.
+Coder.System.KeyHistory.Signed	L2	predicate	integration	Witnesses a successful login followed by uninterrupted subject selection.
+Coder.System.KeyHistory.State	L2	type	integration	Shares one account store and connection state across the event history.
+Coder.System.KeyHistory.Store	L1	type	integration	Projects active subject and per-subject optional token pair and plan authorization.
+Coder.System.KeyHistory.accepted	L2	definition	integration	Combines the existing callback fold with active subject and explicit replacement checks.
+Coder.System.KeyHistory.advance	L3	definition	integration	Runs either the account transition or Connection.step with readiness derived from that store.
+Coder.System.KeyHistory.cached	L1	theorem	integration	Reuses access only in the modeled fresh and non-rejected branch regardless of conditional reply.
+Coder.System.KeyHistory.cleared	L2	theorem	integration	Removes active tokens without changing the subject or selecting any retained account.
+Coder.System.KeyHistory.converted	L2	definition	integration	Specifies the exact portable transcript, new profile and epoch while framing draft and calls.
+Coder.System.KeyHistory.disclosure	L4	theorem	integration	Derives exact conversion, switch and send subject provenance, pin compatibility and locked bearer from a successful profile check.
+Coder.System.KeyHistory.dispatch	L3	theorem	integration	Links a successful pin step to both selected subjects and the exact post-mint grant.
+Coder.System.KeyHistory.guarded	L2	theorem	integration	Derives callback and subject requirements after ignored events and the first terminal callback.
+Coder.System.KeyHistory.held_start	L2	theorem	integration	Recovers the initial selection of a continuous subject history.
+Coder.System.KeyHistory.history	L3	theorem	integration	Preserves draft, calls and ordered per-slot events and removes both private item classes on a switch.
+Coder.System.KeyHistory.isolated	L2	theorem	integration	Frames unrelated account records through any individual edit.
+Coder.System.KeyHistory.issued	L2	theorem	integration	Connects returned access to an eligible saved grant and matching active selection before and after mint.
+Coder.System.KeyHistory.later	L2	definition	integration	Threads an actual returned store through account edits without changing the chat.
+Coder.System.KeyHistory.locked	L2	theorem	integration	A missing or different active eligible subject forbids both bearer return and mutation.
+Coder.System.KeyHistory.lost	L3	theorem	integration	Derives unavailable refusal and no mint effects when eligibility is lost at the lock after selection.
+Coder.System.KeyHistory.maintained	L3	theorem	integration	Proves the unchanged or single confirmed conversion invariant across arbitrary event histories.
+Coder.System.KeyHistory.no_gain	L2	theorem	integration	Requires prior selection or an accepted matching login to select a subject after an edit.
+Coder.System.KeyHistory.origin	L2	theorem	integration	Recovers inherited continuity or an actual accepted login with uninterrupted subject custody through the suffix.
+Coder.System.KeyHistory.plan	L1	definition	integration	Fixes one valid explicit Responses plan destination independent of token and subject.
+Coder.System.KeyHistory.put	L1	definition	integration	Replaces one saved slot while retaining the active pointer.
+Coder.System.KeyHistory.replay	L3	theorem	integration	Threads an actual successful pin and store through intervening changes, proving refusal or same-subject replay.
+Coder.System.KeyHistory.request	L3	definition	integration	Resolves an open plan check with intervening store edits and pin-gated locked token demand.
+Coder.System.KeyHistory.rotation	L2	theorem	integration	Saves valid rotation even on explicit scope loss; omitted scope inherits plan access and siblings are preserved.
+Coder.System.KeyHistory.select	L1	definition	integration	Projects only an active subject holding tokens and plan scope.
+Coder.System.KeyHistory.selection	L1	theorem	integration	Characterizes selected subject by active pointer and exact eligible record.
+Coder.System.KeyHistory.source	L2	definition	integration	Limits the request projection to the fixed destination and current eligible account.
+Coder.System.KeyHistory.switch_rule	L3	theorem	integration	Characterizes effective adoption by confirmation, live credential availability and a distinct profile.
+Coder.System.KeyHistory.token	L1	definition	integration	Applies active-subject, plan, rejected access and strict expiry checks before processing the refresh reply.
+Coder.System.KeyHistory.update	L2	definition	integration	Commits accepted sign-ins, clears active tokens or retains the store resulting from token demand.
 Coder.System.LastSlot.cut	L2	theorem	integration	Derives the refused third Begin and a one-visit extension without another ask.
 Coder.System.LastSlot.layout	L2	theorem	integration	Connects multipart compaction and request positions to the last successful reminder.
 Coder.System.LastSlot.paid	L1	definition	integration	Plans a summary and two complete answer windows through the second saved reminder.
@@ -4412,6 +4495,32 @@ Coder.System.LastSlot.run	L1	definition	integration	Interprets the three-turn pl
 Coder.System.LastSlot.saved	L1	definition	integration	Lists planned visits through the second reminder in global admission order.
 Coder.System.LastSlot.third	L1	definition	integration	Plans the remaining ordinary turn, without assuming that it is admitted.
 Coder.System.LastSlot.witnesses	L4	theorem	integration	Checks actual three-turn capacity with 68 summary parts, two asks and no third Begin.
+Coder.System.LateReplay.Aligned	L2	invariant	integration	Every saved pair has a registration and agrees with retained plan metadata while present.
+Coder.System.LateReplay.Case	L1	type	integration	Separates held subject and authority from the challenger choice and scopes in each synthetic schedule.
+Coder.System.LateReplay.Event	L1	type	integration	Distinguishes the outstanding exchange from subsequent writes and its final reply.
+Coder.System.LateReplay.Image	L2	type	integration	Joins replay metadata to the credential store and pending attempts.
+Coder.System.LateReplay.Metadata	L1	type	integration	Retains registration and hint availability independently of current local material.
+Coder.System.LateReplay.account	L2	definition	integration	Exposes per-account registration, material and plan evidence separately from record equality.
+Coder.System.LateReplay.answer	L1	definition	integration	Constructs normalized successful callbacks after a foreign state with independently supplied scope.
+Coder.System.LateReplay.calls	L1	definition	integration	Predicts peer calls for the specified synthetic replies, excluding browser callbacks and response release.
+Coder.System.LateReplay.cases	L1	definition	integration	Enumerates controlled changes in second browser intent and both login answers.
+Coder.System.LateReplay.code	L1	definition	integration	Distinguishes a successful edit, a published grant without scope and an identity rejection.
+Coder.System.LateReplay.complete	L2	theorem	integration	Establishes metadata agreement for successful scoped and unscoped publications and rejected completions.
+Coder.System.LateReplay.event	L2	definition	integration	Drives the split lifecycle with fixed synthetic grant, rejection, refresh and logout inputs.
+Coder.System.LateReplay.initial	L2	theorem	integration	Verifies agreement on the seeded plan account and absence of other material.
+Coder.System.LateReplay.liftStep	L2	definition	integration	Updates only the active account metadata on a publication in the split step projection.
+Coder.System.LateReplay.next	L2	definition	integration	Publishes metadata for exactly the account accepting the delayed or intervening grant.
+Coder.System.LateReplay.opened	L2	theorem	integration	Keeps metadata and the credential store aligned across registration capture or a reused attempt.
+Coder.System.LateReplay.order	L1	definition	integration	Orders the local readbacks and omits rotation and logout on the short branches.
+Coder.System.LateReplay.preserve	L2	theorem	integration	Composes capture, completion, logout and rotation without assuming that logout erases plan metadata.
+Coder.System.LateReplay.refresh	L2	theorem	integration	Preserves account alignment on an omitted-scope rotation, cache use or inactive subject.
+Coder.System.LateReplay.rotated	L1	definition	integration	Names the refreshed material without disclosing values or clock readings.
+Coder.System.LateReplay.row	L3	definition	integration	Combines held attempt state, command result, call schedule, status, both accounts and assumed opaque frame.
+Coder.System.LateReplay.rows	L3	definition	integration	Threads post-publication images into each observation without reseeding the held browser.
+Coder.System.LateReplay.same	L2	definition	integration	Compares the modeled pair, eligibility bit and retained metadata with the preceding snapshot.
+Coder.System.LateReplay.seed	L2	definition	integration	Initializes one plan account with no saved email and no material for other subjects.
+Coder.System.LateReplay.start	L1	definition	integration	Projects registration, hint and fixed host agreement when a browser is opened.
+Coder.System.LateReplay.status	L3	theorem	integration	Derives selectable status from active identity, retained material and plan metadata after every replay event list.
 Coder.System.LateSignal.after_post	L3	theorem	integration	Carries the posted debit through a late signal suffix to a consumed delivery slot and rejection by both engines.
 Coder.System.LateSignal.change	L3	theorem	integration	Substitutes only the new reply in an already reached session and private frame window.
 Coder.System.LateSignal.latch	L2	theorem	integration	Relates post-payment input events to the same endpoint without rewriting the recorded order of events.
@@ -5410,6 +5519,60 @@ Coder.System.PartFuel.size	L2	theorem	integration	Relate the admitted prefix to 
 Coder.System.PartFuel.stamps	L1	theorem	integration	Ordered settlement IDs increase by five visits for each successive part.
 Coder.System.PartFuel.units	L1	definition	integration	Sum only goal-eligible receipt amounts, not the pre-goal seed.
 Coder.System.PartFuel.witnesses	L4	theorem	integration	Two concrete near-bound routes distinguish an accepted Begin from an allocated second edit or send.
+Coder.System.PendingDestination.Answer	L0	type	integration	Distinguishes affirmative destination adoption from keeping the current connection or dismissing the prompt.
+Coder.System.PendingDestination.Chain	L2	relation	integration	Threads actual cursor successors through a list of externally authorized outer checks.
+Coder.System.PendingDestination.Context	L1	type	integration	Encodes resumed status, nonempty title and messages-file presence independently of item count.
+Coder.System.PendingDestination.Controls.back	L1	definition	integration	Supplies an explicit replacement login for the original subject.
+Coder.System.PendingDestination.Controls.interrupted	L4	theorem	integration	Compares logout before and after label sampling, acceptance versus decline, closed refusal and new invocation after restoration.
+Coder.System.PendingDestination.Controls.opened	L2	definition	integration	Identifies the initial readiness sample with its original conversation and live account state.
+Coder.System.PendingDestination.Controls.opening	L3	theorem	integration	Checks missing and compatible selection, each independent nonfresh reason and rejected all-private conversion.
+Coder.System.PendingDestination.Controls.probe	L1	definition	integration	Supplies one immediate outer selection with no intervening edits and fresh cached access in the controls.
+Coder.System.PendingDestination.Controls.ready	L2	definition	integration	Uses the existing mixed-content conversation and a successful initial account login.
+Coder.System.PendingDestination.Controls.replaced	L4	theorem	integration	Replaces during the dialog, then contrasts fresh selection, changed outer retry, failed locked mint and invocation reset.
+Coder.System.PendingDestination.Controls.rotated	L4	theorem	integration	Shows that rotation may change a bearer without breaking the pin, whereas scope loss can prevent selection despite conversion.
+Coder.System.PendingDestination.Cursor	L2	type	integration	Pairs the current account and chat state with the complete invocation gate, including refusal closure.
+Coder.System.PendingDestination.Dialog	L2	type	integration	Distinguishes the method label read before the answer from the subsequent live account store.
+Coder.System.PendingDestination.Frozen	L3	invariant	integration	Requires the original readiness witness, unchanged nonfresh incompatible chat and exact replay of intervening edits.
+Coder.System.PendingDestination.Label	L0	type	integration	Encodes the explicit-plan billing description without embedding a subject.
+Coder.System.PendingDestination.Outcome	L0	type	integration	Separates no local adoption, failed nonempty-history preservation and successful adoption.
+Coder.System.PendingDestination.Outer	L1	type	integration	Separates account edits before request selection from those before locked mint, with external clock and refresh observation.
+Coder.System.PendingDestination.Pending	L2	type	integration	Keeps the sampled subject only as proof metadata alongside the unchanged chat and live account state.
+Coder.System.PendingDestination.Retains	L3	invariant	integration	Requires chat continuity, persistence of any existing pin and no successor change once closed.
+Coder.System.PendingDestination.absent	L3	theorem	integration	Derives a missing-source refusal at selection, retaining intervening store writes without minting.
+Coder.System.PendingDestination.account_frame	L2	theorem	integration	Projects an account-only event history onto the actual account fold and a fixed conversation.
+Coder.System.PendingDestination.atSelection	L2	definition	integration	Applies the outer preselection edits to the previous attempt's actual store without changing the conversation.
+Coder.System.PendingDestination.attempt	L2	definition	integration	Projects destination readiness at opening and normalized preservation validity into Connection.Attempt.
+Coder.System.PendingDestination.beginDialog	L3	definition	integration	Opens only the direct explicit-plan incompatible nonfresh dialog after a successful final selection check.
+Coder.System.PendingDestination.begin_iff	L3	theorem	integration	Characterizes the exact opening guard, sampled identity and initial pending state.
+Coder.System.PendingDestination.carries	L1	definition	integration	Rejects conversion that erases all items of a previously nonempty normalized transcript.
+Coder.System.PendingDestination.changed	L3	theorem	integration	Refuses a different subject at outer reselection without a token request for the replacement.
+Coder.System.PendingDestination.changes	L3	theorem	integration	Characterizes route change by affirmative answer and preservation; no adoption keeps chat and all intervening account edits.
+Coder.System.PendingDestination.demand	L1	definition	integration	Constructs the outer token demand without supplying a rejected bearer from an inner retry.
+Coder.System.PendingDestination.dispatched	L3	theorem	integration	Recovers selection, compatible pin, locked subject, returned store and actual committed access from a passed gate.
+Coder.System.PendingDestination.displayed	L3	theorem	integration	Proves the label samples exactly the first edit prefix while the pending state incorporates both prefixes.
+Coder.System.PendingDestination.extend	L3	theorem	integration	Extends the frozen-chat invariant across a further arbitrary account-only suffix.
+Coder.System.PendingDestination.finish	L3	definition	integration	Adopts only a confirmed valid conversion and always keeps the current store instead of restoring the readiness snapshot.
+Coder.System.PendingDestination.first	L4	theorem	integration	Recovers successful adoption, both subject cuts, converted chat and matching login provenance when selection differs from readiness.
+Coder.System.PendingDestination.first_iff	L4	theorem	integration	Characterizes a specific first plan dispatch by affirmative answer, preservation, fresh subject selection and locked token resolution.
+Coder.System.PendingDestination.fresh	L1	definition	integration	Combines the three context observations with item emptiness for the non-picker fresh-session test.
+Coder.System.PendingDestination.frozen	L3	theorem	integration	Establishes sampled readiness and exact state continuity through arbitrary waiting edits.
+Coder.System.PendingDestination.independent	L3	theorem	integration	Projects adoption for any latest store and billing label without granting authority to the sampled subject.
+Coder.System.PendingDestination.logout	L3	theorem	integration	Shows conversion can succeed after intervening logout while the immediate request refuses and closes the invocation.
+Coder.System.PendingDestination.lost	L3	theorem	integration	Distinguishes loss at locked mint after eligible selection from failure before selection.
+Coder.System.PendingDestination.outcome	L2	definition	integration	Applies the normalized preservation check only to the affirmative dialog branch.
+Coder.System.PendingDestination.portable	L3	theorem	integration	Preserves ordered normalized history, calls, draft and per-ID recovery while omitting private and opaque items on conversion.
+Coder.System.PendingDestination.projects	L3	theorem	integration	Identifies the exact Connection step and, when preservation succeeds, the snapshot-first KeyHistory final-state projection.
+Coder.System.PendingDestination.projectsPin	L3	theorem	integration	Connects every actual outer successor to RequestPin.step on its full incoming gate and derived selection.
+Coder.System.PendingDestination.replacement_origin	L3	theorem	integration	Uses account-only KeyHistory origin to recover a successful matching login for a different selected subject.
+Coder.System.PendingDestination.resample_iff	L3	theorem	integration	Proves precisely when a readiness check deferred to answer time would agree with snapshot adoption.
+Coder.System.PendingDestination.retained	L3	theorem	integration	Proves the request-chain invariant over arbitrary legal outer steps.
+Coder.System.PendingDestination.same	L3	theorem	integration	Any two dispatches in the same invocation retain the source and gate and preserve the dialog's local chat.
+Coder.System.PendingDestination.showAt	L2	definition	integration	Separates the billing label read from later edits while the user considers the destination.
+Coder.System.PendingDestination.start	L2	definition	integration	Initializes a new unpinned invocation with the post-dialog world, not the sampled readiness subject.
+Coder.System.PendingDestination.step	L3	definition	integration	Consumes only an open plan-route gate and threads the actual post-mint account store and full successor pin.
+Coder.System.PendingDestination.terminal	L3	theorem	integration	Prevents further attempts in a refused invocation, including after account restoration.
+Coder.System.PendingDestination.unpack	L3	theorem	integration	Recovers the open-plan prerequisites, chat frame and exact KeyHistory request observations of a successor.
+Coder.System.PendingDestination.wait	L2	definition	integration	Applies arbitrary KeyHistory account edits without changing the original sampled subject or chat.
 Coder.System.PendingInputs.Blocked	L3	invariant	confirmed	Records exclusion of both ticket producers, all session sends and successful host callbacks for inhibited settled states.
 Coder.System.PendingInputs.Case	L0	type	first	Four scenario labels encode external inputs; they are not four behavioral witnesses.
 Coder.System.PendingInputs.Case.arrivals	L0	definition	first	Lookup of the ordered input list for each label, before running either engine.
@@ -5647,6 +5810,53 @@ Coder.System.Physical.safe	L3	theorem	mixed	Uses legal exchange payment to prove
 Coder.System.Physical.serials	L2	theorem	mixed	Derives consecutive stamp numbering from callback acceptance and counter increments without needing exchange legality.
 Coder.System.Physical.stamp	L0	definition	mixed	Pairs the turn key with the incremented bill count.
 Coder.System.Physical.stopped	L2	theorem	mixed	Tracks the local closure rule when the goal ceases to be active across physical transitions.
+Coder.System.PinRenew.Call	L2	type	integration	Distinguishes an externally authorized outer call with preselection actions from an eligible inner 401 with only a pre-mint gap.
+Coder.System.PinRenew.Controls.changed	L3	theorem	integration	Places the same replacement before or after selection and contrasts a fresh invocation, logout, and the old invocation's inner check.
+Coder.System.PinRenew.Controls.deny	L1	definition	integration	Supplies a terminal fallback at the synthetic time when the initial cached access has 301 seconds left.
+Coder.System.PinRenew.Controls.first	L2	definition	integration	Schedules ordinary A login begin before the first outer selection and leaves that attempt pending.
+Coder.System.PinRenew.Controls.notLease	L3	theorem	integration	Compares restoration across replacement and logout before versus after refusal, including the incorrect pin-only reopening control.
+Coder.System.PinRenew.Controls.refresh	L1	definition	integration	Supplies a synthetic successful rotation omitting scope.
+Coder.System.PinRenew.Controls.renewed	L3	theorem	integration	Contrasts ordinary outer cache reuse with rejected access rotation, peer rotation, one-use inner budget and subsequent outer ticket renewal.
+Coder.System.PinRenew.Controls.rotatedOuter	L3	theorem	integration	Rejects the actual outer rotation rather than the original cache value and contrasts terminal, transient and scope-losing replies.
+Coder.System.PinRenew.Controls.sentA	L3	definition	integration	Takes the actual post-dispatch world, gate and ticket from the initial outer call.
+Coder.System.PinRenew.Controls.start	L3	definition	integration	Initializes an unpinned invocation with the selectable split-login control account.
+Coder.System.PinRenew.Cut	L2	type	integration	Combines the account world at locked load, previously selected subject, demand and outer marker.
+Coder.System.PinRenew.Mint	L1	type	integration	Supplies integral time and a conditional refresh reply, not a subject or rejected bearer.
+Coder.System.PinRenew.Session	L3	type	integration	Pairs the split-login world with the complete request gate and an optional one-use outer dispatch label.
+Coder.System.PinRenew.Valid	L3	invariant	integration	Links any outstanding ticket to the open pin, selected account and saved eligible access at the call boundary before external gap actions.
+Coder.System.PinRenew.afterClose	L3	theorem	integration	Independent account actions may restore eligibility but cannot resume the closed gate or authorize further minting.
+Coder.System.PinRenew.checked	L3	theorem	integration	Lifts an actual RequestPin successor and effect to the exact updated session for a prepared cut.
+Coder.System.PinRenew.closed	L3	theorem	integration	Every further proposal on a closed gate preserves the entire session and produces no sample or effect.
+Coder.System.PinRenew.commit	L3	definition	integration	Stores the locked mint post-state without dropping split slots and threads the returned gate and dispatch-derived ticket.
+Coder.System.PinRenew.innerOrigin	L3	theorem	integration	Reconstructs the immediate outer dispatch and exact subject and rejected bearer passed to locked mint at every reachable inner cut.
+Coder.System.PinRenew.innerResult	L3	theorem	integration	Derives the complete inner result including refusal state and any persisted exchange effects after arbitrary split actions.
+Coder.System.PinRenew.issuedTicket	L1	definition	integration	Only an outer plan dispatch with a concrete bearer supplies a 401 ticket.
+Coder.System.PinRenew.lastTicket	L3	theorem	integration	A ticket after one valid step determines that step's outer dispatch and both labels.
+Coder.System.PinRenew.logout	L3	theorem	integration	Logout after any split prefix retains the active pointer but produces missing on reselection and unavailable at inner mint.
+Coder.System.PinRenew.lostAtMint	L3	theorem	integration	A matching outer selection that loses eligibility before locked mint refuses unavailable without overwriting the gap world.
+Coder.System.PinRenew.mint	L3	definition	integration	Runs KeyHistory token resolution only for a selected subject compatible with the installed pin.
+Coder.System.PinRenew.newer	L3	theorem	integration	Different still-fresh access for the original subject permits inner dispatch without exchange or further inner allowance.
+Coder.System.PinRenew.observed	L3	theorem	integration	Inverts a consumed effect into its preparation, actual RequestPin check and exact session commit.
+Coder.System.PinRenew.outerCut	L3	theorem	integration	Certifies selection and locked availability, the unrejected outer token result, preserved attempt slots and resulting ticket.
+Coder.System.PinRenew.prepare	L3	definition	integration	Reselects only for outer calls and uses the actual ticket for inner calls, with arbitrary split actions before locked mint.
+Coder.System.PinRenew.prepared	L3	theorem	integration	Every prepared credential cut starts with the full gate open.
+Coder.System.PinRenew.preserves	L3	theorem	integration	Each proposal preserves the ticket, gate and post-mint store consistency invariant.
+Coder.System.PinRenew.projects	L3	theorem	integration	Projects an open outer call onto KeyHistory.request when route and gap endpoint stores agree, without assuming serializability of all gaps.
+Coder.System.PinRenew.provenance	L3	theorem	integration	Locates the last actual outer dispatch supplying a reachable ticket in an invocation initialized without one.
+Coder.System.PinRenew.published	L3	theorem	integration	A different subject published at the cut preserves the former entry and yields outer changed or missing by scope, versus inner unavailable.
+Coder.System.PinRenew.reachable	L3	theorem	integration	Extends the ticket invariant over arbitrary mixed call histories.
+Coder.System.PinRenew.refused	L3	theorem	integration	A consumed refusal closes the gate, removes the ticket and leaves every further proposal inert.
+Coder.System.PinRenew.rejected	L3	theorem	integration	The inner mint receives the actual outer subject and rejected bearer against the post-dispatch world after the supplied actions.
+Coder.System.PinRenew.rotate	L3	theorem	integration	When the rejected access remains current a rotation persists the new pair, frames unrelated state and refuses on explicit loss of scope.
+Coder.System.PinRenew.same	L3	theorem	integration	Any two dispatches separated by an arbitrary mixed proposal trace use the same source within one invocation.
+Coder.System.PinRenew.sample	L3	definition	integration	Projects the previously selected plan subject and gated mint result into a RequestPin sample.
+Coder.System.PinRenew.samples	L3	definition	integration	Collects checks from the advancing session including consumed refusals and excluding ignored proposals.
+Coder.System.PinRenew.sent	L3	theorem	integration	An actual plan dispatch entails matching selection and locked eligibility, saved access, gate, slot frame and outer-only ticket.
+Coder.System.PinRenew.spent	L3	theorem	integration	A prepared inner check consumes the 401 opportunity regardless of outcome and cannot immediately produce a second inner check.
+Coder.System.PinRenew.stale	L3	theorem	integration	Loss of original eligibility after any split gap classifies both refusal reasons while retaining the whole gap world and original pin.
+Coder.System.PinRenew.step	L3	definition	integration	Runs one proposed outer or inner check through the full gate and commits only its actual successor and effect.
+Coder.System.PinRenew.threaded	L3	theorem	integration	The RequestPin run on projected samples exactly matches the final complete gate of any mixed call trace.
+Coder.System.PinRenew.walk	L3	definition	integration	Threads the account world, complete gate and ticket across successive proposals within one invocation.
 Coder.System.Port.Allowed	L1	predicate	integration	One-channel authorization and transition rules independent of any host.
 Coder.System.Port.Event	L1	type	integration	Local operation state and proposed producer, delivery and refusal actions.
 Coder.System.Port.Phase	L1	type	integration	Local operation state and proposed producer, delivery and refusal actions.
@@ -5690,6 +5900,13 @@ Coder.System.PortHistory.refusals	L2	theorem	integration	Characterizes entire re
 Coder.System.PortHistory.retiredAt	L0	definition	integration	Counts occurrences of a key in the consumption projection.
 Coder.System.PortHistory.split	L1	theorem	integration	Decomposes a single machine execution at a supplied list boundary.
 Coder.System.PortHistory.unique_cut	L0	theorem	integration	Identifies a retained list element and its raw position from a filtered index.
+Coder.System.PortableSend.Controls.contrast	L4	theorem	integration	Separates empty and private-only histories with identical public projections and checks refreshed disclosure and refusal on Keep.
+Coder.System.PortableSend.Controls.reachable	L3	theorem	integration	Derives each varied pending dialog from the same successful account prefix.
+Coder.System.PortableSend.Controls.vary	L3	definition	integration	Varies a resumed history and draft while retaining the original registration and choice.
+Coder.System.PortableSend.envelope	L3	definition	integration	Reads the recipient, bearer label and actual post-dialog items plus explicit input from an authorized dispatch at any retry cut.
+Coder.System.PortableSend.exact_items	L4	theorem	integration	Derives affirmative adoption and exact portable content from an actual envelope, excluding both private record types.
+Coder.System.PortableSend.independent	L4	theorem	integration	Compares all dispatch envelopes for equal public projections, submitted text and account timeline, allowing private history and drafts to differ.
+Coder.System.PortableSend.opening	L3	theorem	integration	Reduces admission to consent on a real pending dialog when history preservation succeeds.
 Coder.System.Posting.Attempts	L2	predicate	mixed	Alias for execution retaining every input and effect, not a maintained invariant on such histories.
 Coder.System.Posting.Demo.capped	L3	theorem	mixed	Demonstrates active ready physical state yet denied continuation at the exact accounting cap.
 Coder.System.Posting.Demo.endState	L2	definition	mixed	Computes the physical record update for the missing packet including the new phase and estimate.
@@ -7030,6 +7247,47 @@ Coder.System.Slice.realize	L3	theorem	confirmed	Projects every accepted and reje
 Coder.System.Slice.safe_slice	L4	theorem	first	Line 66 (integrated 68): Aggregate safety for the named foreground slice across initialization, acceptance, refusal, crash and every reopen; not merely the live-state lemma.
 Coder.System.Slice.system	L3	definition	confirmed	Assembles live session, crash and recovery behavior with their phase-specific validity and permission contracts.
 Coder.System.Slice.witnesses	L4	theorem	confirmed	Runs the initialized foreground submission through normal closure and alternative crash cuts with repeated reopen and refusal.
+Coder.System.SplitLogin.Action	L1	type	integration	Separates attempt begin and completion from atomic logout and renewal without an atomic login bypass.
+Coder.System.SplitLogin.Answer	L1	type	integration	Labels one terminal result by attempt and returned subject with its normalized callback history, grant and independent plan bit.
+Coder.System.SplitLogin.Controls.change	L1	definition	integration	Supplies the synthetic B result for the explicit replacement attempt.
+Coder.System.SplitLogin.Controls.delayed	L3	theorem	integration	Interleaves B renewal and logout with pending A, rejecting a later ordinary login but accepting the older one while preserving current B state.
+Coder.System.SplitLogin.Controls.failure	L3	theorem	integration	Contrasts callback rejection with persisted scope loss despite equal CLI failure flags and checks foreign, duplicate and replay controls.
+Coder.System.SplitLogin.Controls.initial	L2	definition	integration	Seeds the split machine with an eligible A from the existing atomic login control.
+Coder.System.SplitLogin.Controls.overlap	L3	theorem	integration	Derives different selection after overlapping login than either atomic serial order, with equal publication pre-stores for the early and late attempts.
+Coder.System.SplitLogin.Controls.replacement	L1	definition	integration	Scripts the fresh explicit B begin and matching completion.
+Coder.System.SplitLogin.Controls.returning	L1	definition	integration	Supplies a new grant for A after an ignored wrong-state callback and a successful exchange.
+Coder.System.SplitLogin.Controls.rotate	L1	definition	integration	Supplies a rejected earlier B access label and a rotation that inherits omitted scope.
+Coder.System.SplitLogin.Outcome	L1	type	integration	Distinguishes ignored input, newly pending attempt, rejection, publication with scope, and a processed non-login edit.
+Coder.System.SplitLogin.Slot	L1	type	integration	Distinguishes never-allocated, pending with a fixed snapshot and permanently retired attempt names.
+Coder.System.SplitLogin.Snapshot	L1	type	integration	Captures the active registration label and replacement choice at begin, independently of eligibility.
+Coder.System.SplitLogin.Waiting	L2	invariant	integration	Requires the same pending snapshot at every cut of the intervening action sequence.
+Coder.System.SplitLogin.World	L2	type	integration	Pairs the current KeyHistory store with independent attempt slots.
+Coder.System.SplitLogin.agrees	L2	theorem	integration	Recovers the atomic login store transition for a matching full-scope completion when current and sampled active labels agree.
+Coder.System.SplitLogin.allowed	L2	definition	integration	Evaluates the existing callback and subject guard using only the sampled active label and frozen replacement choice.
+Coder.System.SplitLogin.beginOnce	L2	theorem	integration	A successful begin records the exact snapshot in a fresh slot without changing the store and prevents any later begin with that ID.
+Coder.System.SplitLogin.cli	L1	definition	integration	Projects login status through the plan check without modeling later configuration actions or other commands.
+Coder.System.SplitLogin.consumed	L2	theorem	integration	Every nonignored completion matches a pending name and retires it, even if rejected.
+Coder.System.SplitLogin.denied	L2	theorem	integration	A matched guard failure spends the ID and fails login while leaving the account store unchanged.
+Coder.System.SplitLogin.foreign	L2	theorem	integration	An answer addressed to a different attempt does not change the world or consume the named slot.
+Coder.System.SplitLogin.frame	L2	theorem	integration	Publication selects the returned subject as active, preserves every other account and slot from the immediate pre-state, and derives eligibility and CLI status from scope.
+Coder.System.SplitLogin.gain	L2	theorem	integration	A newly selectable subject requires a real full-scope completion for that subject, never a begin, logout or renewal.
+Coder.System.SplitLogin.guard	L2	theorem	integration	Reduces the guard to the first terminal callback after ignored callbacks and the sampled subject or replacement decision.
+Coder.System.SplitLogin.init	L1	definition	integration	Starts from a supplied account store with no allocated attempt names.
+Coder.System.SplitLogin.matched	L2	theorem	integration	Characterizes publication exactly by answer ID, scope label, pending slot and successful snapshot guard.
+Coder.System.SplitLogin.noScope	L2	theorem	integration	A valid unscoped grant is published before CLI failure and precludes selection and mint for every subject in that resulting store.
+Coder.System.SplitLogin.once	L2	theorem	integration	Forbids both reopening and repeat completion of a consumed attempt after any intervening actions.
+Coder.System.SplitLogin.order	L2	theorem	integration	For the same ordinary answer and equal final stores, the earlier matching snapshot publishes but the later changed snapshot rejects.
+Coder.System.SplitLogin.origin	L2	theorem	integration	Locates a fresh begin and the uninterrupted pending suffix or an initially pending snapshot retained throughout.
+Coder.System.SplitLogin.pendingStep	L2	theorem	integration	A pending snapshot after a step was already there or was installed by a fresh begin at the current active subject.
+Coder.System.SplitLogin.permanent	L2	theorem	integration	Spent slots remain spent over arbitrary suffixes including new login attempts.
+Coder.System.SplitLogin.provenance	L2	theorem	integration	Traces each publication from initialized slots to the exact matching begin and proves guard acceptance there, not against the later store.
+Coder.System.SplitLogin.publish	L1	definition	integration	Replaces only the returned entry of the current store and updates the active pointer, regardless of plan scope.
+Coder.System.SplitLogin.putSlot	L1	definition	integration	Updates exactly one attempt slot without editing the store.
+Coder.System.SplitLogin.reserved	L2	theorem	integration	An already allocated identifier cannot be begun again after any suffix, including while the first attempt remains pending.
+Coder.System.SplitLogin.run	L2	definition	integration	Folds split actions including ignored proposals over the shared account store and per-attempt slots.
+Coder.System.SplitLogin.sampled	L2	theorem	integration	Shows the snapshot guard agrees with KeyHistory acceptance at any store with the sampled active label.
+Coder.System.SplitLogin.sign	L1	definition	integration	Builds the underlying sign-in input from the frozen replacement flag and the matching result data.
+Coder.System.SplitLogin.step	L2	definition	integration	Processes begin, matched finish, logout and renewal while merging successful results into the latest store and retiring terminal attempts.
 Coder.System.Stale.Identity	L1	type	integration	Represent the two fields checked on refresh separately from file revision.
 Coder.System.Stale.Record	L1	type	integration	Represent the two fields checked on refresh separately from file revision.
 Coder.System.Stale.cap	L0	definition	integration	Literal test cap, previous identity and optional replacements.
@@ -7056,6 +7314,14 @@ Coder.System.StaleWindow.incompatible	L3	theorem	integration	Connects failed rec
 Coder.System.StaleWindow.retained	L3	theorem	integration	Carries a past mismatched sample through arbitrary host steps and writer updates.
 Coder.System.StaleWindow.witness	L4	theorem	integration	Separates stale session detection from grant rotation at an unchanged record stamp on a reachable continuation.
 Coder.System.State	L3	type	integration	Combines selected writer coordinates, accounted goal, answer journal and one outstanding question in the system namespace.
+Coder.System.SubjectTrail.Authorized	L2	predicate	integration	Pairs a unique pending registration with a later allowed publication and the entire remaining selected suffix.
+Coder.System.SubjectTrail.Live	L2	invariant	integration	Requires selection across the whole suffix without overlooking replacement by an equal subject.
+Coder.System.SubjectTrail.boundary	L2	theorem	integration	Classifies the last edit by its actual publication outcome, not by equality of selection labels.
+Coder.System.SubjectTrail.first	L2	theorem	integration	Extracts the selection at the left edge of a publication-free interval.
+Coder.System.SubjectTrail.last	L2	theorem	integration	Extracts the selection at the right edge of a publication-free interval.
+Coder.System.SubjectTrail.lineage	L3	theorem	integration	Recovers the earlier registration guard and resulting publication that explain current selection, unless inherited continuously.
+Coder.System.SubjectTrail.suffix	L2	theorem	integration	Finds the latest eligible publication with a continuous selected suffix or establishes continuity from initialization.
+Coder.System.SubjectTrail.writes	L2	definition	integration	Recognizes credential publication even for a grant with no usable plan scope.
 Coder.System.SummaryAttempts.Accounted	L3	invariant	confirmed	Maintains the repaired durable boundary for one stamp, reconciling retry class, log, meter delta and unknown spending.
 Coder.System.SummaryAttempts.Cut	L0	type	second	Names four interruption positions but does not encode the transitions taken at them.
 Coder.System.SummaryAttempts.Disk	L1	type	second	State container for summary metadata, receipts and counters. The type does not enforce any accounting relationship.
@@ -8209,6 +8475,7 @@ Coder.coreEdges	L1	definition	uniform	Repeats the same local result-choice cases
 Coder.coreReplay	L2	definition	uniform	Exports the evolving file-result projection, not a claim about executing the CLI or file commands.
 Coder.deliveryFailureSites	L3	definition	mixed	Collects the coupled session and delivery probes under the fixed answer adapter.
 Coder.deliveryWindow	L4	definition	confirmed	Exports all nine bounded graph window schedules including stale, exhausted and queued paths, not runtime visit authentication.
+Coder.dialogAccount	L3	definition	integration	Enumerates six direct switch and keep histories with a fixed intervening command.
 Coder.discarded	L2	definition	uniform	Compares retained history and archives when edits, unusable output or size invalidate replacement.
 Coder.discovery	L1	definition	uniform	Chooses discovery endpoint and header from gateway, protocol and key class.
 Coder.documentationChecks	L1	definition	confirmed	Runs the local image-required guide predicate on fixed examples without verifying any actual feature behavior.
@@ -8280,6 +8547,7 @@ Coder.imageOwners	L2	definition	uniform	Tracks visible attachment numbers across
 Coder.installPlan	L1	definition	uniform	Evaluates four flag combinations without constructing or installing a product.
 Coder.installedLocal	L4	definition	integration	Generate the isolated installed CLI histories including a moved and restored executable.
 Coder.journalFiles	L2	definition	uniform	Folds playback across output and interrupt events then filters a supplied subset, without filesystem validation.
+Coder.lateLogin	L3	definition	integration	Concatenates five independently initialized schedules for comparison with isolated CLI workers.
 Coder.launch	L1	definition	uniform	Compares latest-session and picker filtering over a fixed candidate inventory by launch mode.
 Coder.launchConflicts	L1	definition	uniform	Maps each proposed invocation through the conflict guard to status, unchanged home and JSON indication.
 Coder.leaseHandoff	L4	definition	mixed	Enumerates the controller and cap variants of the complete writer handoff scenario.
