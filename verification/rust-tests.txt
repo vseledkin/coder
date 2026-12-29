@@ -812,6 +812,7 @@ core goal::goal_window_unknown goalWindowUnknown
 core goal::goal_summary_active goalSummaryActive
 core goal::goal_summary_mixed goalSummaryMixed
 core goal::goal_summary_interrupted goalSummaryInterrupted
+core goal::goal_forced_context goalForcedContext
 core agent::tool_cut::goal::mixed::mixed_recovery mixedRecovery
 core agent::tool_cut::goal::mixed::mixed_restart mixedRestart
 core delivery::full_activation_limit fullActivationLimit

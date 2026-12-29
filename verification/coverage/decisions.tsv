@@ -4796,6 +4796,32 @@ Coder.System.Footprint.state	L0	definition	mixed	Projects the current session fr
 Coder.System.Footprint.ticket_read	L1	theorem	mixed	Identifies inputs sufficient for the local ticket and fresh-key decision.
 Coder.System.Footprint.untouched	L3	theorem	mixed	Lifts nonparticipant field stability through a history spanning live and recovery participants.
 Coder.System.Footprint.writes	L2	definition	mixed	Bounds permitted updates by action and commit cut across posting, reservation and recovery.
+Coder.System.ForcedGoal.Item	L1	type	integration	Distinguish genuine call and output records from untrusted note, opening, instruction and replacement text.
+Coder.System.ForcedGoal.Outcome	L2	predicate	integration	Describe the charged installation, subsequent genuine read, completion and exact posting ordinals.
+Coder.System.ForcedGoal.Related	L2	predicate	integration	Relate controller and billing projections without requiring equal history.
+Coder.System.ForcedGoal.State	L1	type	integration	Carry a shared goal and ledger beside canonical history, ordinal postings and overflow state.
+Coder.System.ForcedGoal.accept	L3	definition	integration	Use the real MultiWindow decision to append history and postings only for a charged main turn.
+Coder.System.ForcedGoal.authoritative	L1	definition	integration	Check historical outputs for the expected objective label, not a version witness.
+Coder.System.ForcedGoal.closed	L1	definition	integration	Count adjacent call and output pairs with matching occurrence IDs.
+Coder.System.ForcedGoal.endBill	L0	definition	integration	Specify the final cache-inclusive receipt independently of the summary reply.
+Coder.System.ForcedGoal.field	L3	theorem	integration	Factor the untrusted string and projection choice out of installed authority and accounting.
+Coder.System.ForcedGoal.fixed	L3	theorem	integration	Compute historical and current goal readings with ordered payment ordinals for the base schedule.
+Coder.System.ForcedGoal.forged	L1	definition	integration	Hold adversarial prose requesting a different objective, an unauthorized command and immediate completion.
+Coder.System.ForcedGoal.install	L3	definition	integration	Post the summary and replace one opening while retaining the untouched suffix.
+Coder.System.ForcedGoal.isCall	L1	definition	integration	Recognize call envelopes independently of their content.
+Coder.System.ForcedGoal.isResult	L1	definition	integration	Recognize output envelopes independently of their content.
+Coder.System.ForcedGoal.mark	L3	theorem	integration	Restrict the selected projection flag to the two reachable values.
+Coder.System.ForcedGoal.note	L1	definition	integration	Extract an actual note from a fixed marked message.
+Coder.System.ForcedGoal.opening	L3	definition	integration	Start the funded controller at a single opening envelope.
+Coder.System.ForcedGoal.overflow	L3	definition	integration	Derive forced eligibility from the selected mode and replacement latch.
+Coder.System.ForcedGoal.pair	L2	definition	integration	Record an adjacent call and the historical objective and usage returned by its real read.
+Coder.System.ForcedGoal.readBefore	L3	definition	integration	Perform the first real read before selecting a native marked view.
+Coder.System.ForcedGoal.row	L4	definition	integration	Compare wire, canonical, intent, goal, grant and accounting fields at the same cut.
+Coder.System.ForcedGoal.same	L3	theorem	integration	Preserve the relation and append the same history suffix on a common proposed call.
+Coder.System.ForcedGoal.simulation	L3	theorem	integration	Transport post-install observations across related pre-states without assuming history equality.
+Coder.System.ForcedGoal.stages	L3	definition	integration	Align six observation cuts from first request to authorized terminal update.
+Coder.System.ForcedGoal.trusted	L3	theorem	integration	Show arbitrary replacement prose cannot change the authoritative outcomes of the forced schedule.
+Coder.System.ForcedGoal.view	L2	definition	integration	Substitute a note only for the original marked head, without changing canonical records.
 Coder.System.ForegroundInput.Case	L0	type	integration	Encode three predetermined input schedules.
 Coder.System.ForegroundInput.abandoned	L3	theorem	integration	Compose unanswered interruption with whole-editor restoration and no late posting or ordinary follow-up.
 Coder.System.ForegroundInput.row	L4	definition	integration	Run the no-shell submission, optional receipt and draft handoff through session and goal projections.
@@ -8005,6 +8031,17 @@ Coder.System.RetryScreen.retry	L0	definition	integration	Constructs the second p
 Coder.System.RetryScreen.row	L4	definition	integration	Predicts observable transport, screen and accounting fields across controller choices.
 Coder.System.RetryScreen.samples	L1	definition	integration	Encodes actual enqueue and cancellation rather than unsent editor text.
 Coder.System.RetryScreen.waits	L1	definition	integration	Selects the two countdown interventions.
+Coder.System.RetryView.Closed	L1	type	integration	Return the updated source separately from restoration and send status.
+Coder.System.RetryView.Gate	L1	type	integration	Represent a second observation with independent cap, cancellation, permission and size checks.
+Coder.System.RetryView.Outcome	L1	type	integration	Distinguish newer edits, fresh refusal, insufficient room and publication of a real image.
+Coder.System.RetryView.Source	L1	type	integration	Collect the saved source, sampled revisions, shared meter and pre-retry controller.
+Coder.System.RetryView.authorized	L3	theorem	integration	Derive revision agreement, local admission, permission, bounded fit and structural preservation at send.
+Coder.System.RetryView.frame	L3	theorem	integration	Keep accounts and source data unchanged across all rollback outcomes.
+Coder.System.RetryView.insufficient	L3	theorem	integration	Reject any proposed wire image when the protected lower bound cannot fit.
+Coder.System.RetryView.loophole	L3	theorem	integration	Exhibit automatic repurchase after restoration without a separate latch and distinguish explicit manual actions.
+Coder.System.RetryView.newer	L2	theorem	integration	Refuse rollback to a stale predecessor when the submitted revision is no longer current.
+Coder.System.RetryView.no_repurchase	L3	theorem	integration	Disable a second automatic or forced purchase before a subsequent decode.
+Coder.System.RetryView.retry	L3	definition	integration	Revalidate the source before restoration and before offering a bounded Full retry.
 Coder.System.ReturnDisplay.Entry	L0	type	integration	Separates ordinary text entries from private and context-only records in a normalized journal.
 Coder.System.ReturnDisplay.Native	L1	type	integration	Keeps separate the active inference items, timeline rows and optional checked command target.
 Coder.System.ReturnDisplay.different	L2	theorem	integration	The same inference items can produce distinct log projections including an empty one on read failure.
@@ -9643,6 +9680,138 @@ Coder.System.VetoReplay.answer	L1	definition	integration	Supply one quoted answe
 Coder.System.VetoReplay.distinct	L3	theorem	integration	Separate same-label resumed and current runs at busy and pre-busy Enter..
 Coder.System.VetoReplay.pay	L2	definition	integration	Apply a busy indicator and settle one normalized answer..
 Coder.System.VetoReplay.row	L3	definition	integration	Predict cancellation, reminder, goal usage and eventual packet eligibility at six cuts..
+Coder.System.ViewBoundary.archived	L3	theorem	integration	Derives exact-fit replay or unchanged refusal at the retained Full size after any successful compact choice with recall unused.
+Coder.System.ViewBoundary.before	L3	theorem	integration	Discharges start and freshness for the forced goal prefix including the exact historical output.
+Coder.System.ViewBoundary.bridge	L3	theorem	integration	Links the installed view to a saved portable pair, host-owned goal outcome, paid postings and shell-offer authorization.
+Coder.System.ViewBoundary.changed_source	L3	theorem	integration	Excludes identifying a successful archived replay with the rewritten source when the two heads have distinct keys.
+Coder.System.ViewBoundary.incarnation	L3	theorem	integration	Uses the existing simulation to retain launch identity across installation, a fresh read and completion; not a capability after completion.
+Coder.System.ViewBoundary.marked_gap	L3	theorem	integration	Computes identical saved slots with distinct prompt-barrier event words in the existing Marked witness.
+Coder.System.ViewBoundary.marked_not_preserved	L3	theorem	integration	Refutes the stronger view invariant for any faithful normalization of that witness's original and displayed event words.
+Coder.System.ViewBoundary.observation	L3	theorem	integration	Projects selected existing forced-row fields and relates them to key equality without asserting a Rust measurement.
+Coder.System.ViewBoundary.pin_conflict	L3	theorem	integration	Proves literal pinned opening prevents the represented splice irrespective of batch, limit or fixed-tail split.
+Coder.System.ViewBoundary.role	L0	definition	integration	Erases text to role labels for Connection.events only, retaining tool IDs and prompt barriers.
+Coder.System.ViewBoundary.splice	L3	theorem	integration	Arbitrary head replacement in ForcedGoal retains exact suffix, key, pending flag, objective label, postings and converted pair events.
+Coder.System.ViewPairs.Catalog	L1	type	integration	Fix host-resolved envelope kinds, sizes, result metadata, evidence references, protected tail and cut for the epoch.
+Coder.System.ViewPairs.Choice	L1	type	integration	Separate Full restore, Core projection, marker recall, conditional edit and compaction proposals.
+Coder.System.ViewPairs.Offer	L1	type	integration	Model a summary proposal as an untrusted replacement with a trigger, supplied batch and observed rendering.
+Coder.System.ViewPairs.Preserved	L3	invariant	integration	Require the literal pending tail, original protected metadata, evidence order and exact per-ID scan and recovery.
+Coder.System.ViewPairs.Request	L1	type	integration	Pair each view proposal with its own current size limit.
+Coder.System.ViewPairs.Safe	L3	invariant	integration	Distinguish no-output rollback from bounded, pair-preserving publication at an actual attempt.
+Coder.System.ViewPairs.State	L1	type	integration	Retain editable Full separately from the selected view and invocation latches.
+Coder.System.ViewPairs.Valid	L3	invariant	integration	Bind both the editable full source and selected prefix to the initial protected references.
+Coder.System.ViewPairs.View	L1	type	integration	Separate full, Core-projected and compacted-prefix presentations.
+Coder.System.ViewPairs.attempt	L3	definition	integration	Publish only a fitting proposal, otherwise stutter and emit no wire image.
+Coder.System.ViewPairs.bad_edit	L2	theorem	integration	Reject stale Full edits and edits that change protected reference order or multiplicity.
+Coder.System.ViewPairs.bad_summary	L2	theorem	integration	Reject any proposed summary whose protected subsequence differs from the selected prefix.
+Coder.System.ViewPairs.barrier	L3	theorem	integration	Reject a prompt deletion that preserves both event counts but changes interrupted versus saved recovery.
+Coder.System.ViewPairs.bound	L3	theorem	integration	Bound every structurally valid rendering from below by the same initial protected floor.
+Coder.System.ViewPairs.boundary	L3	theorem	integration	At one unit below the projected size preserve the exact subsequent execution, while allowing exact fit.
+Coder.System.ViewPairs.compact	L3	definition	integration	Gate publication on route, eligible cut, nonidentity and protected references, latching successful overflow only.
+Coder.System.ViewPairs.deliveries	L3	definition	integration	Observe one optional rendering per request, retaining the exact failure positions.
+Coder.System.ViewPairs.edge	L2	theorem	integration	State exact failure and inclusive equality behavior for the final projected size gate.
+Coder.System.ViewPairs.enveloped	L2	theorem	integration	Derive exact prefix envelope order from Core pairing for every selected presentation.
+Coder.System.ViewPairs.events	L1	definition	integration	Resolve references into the existing per-call Connection event projection.
+Coder.System.ViewPairs.evidence_veto	L3	theorem	integration	Reject changed host evidence independently of pair verdicts or the contents of summary prose.
+Coder.System.ViewPairs.failure	L3	theorem	integration	Reject unusable batches, snapshot conflicts and nonreducing proposals without leaking an old rendering.
+Coder.System.ViewPairs.filter_events	L2	theorem	integration	Prove protected references alone determine the exact prompt-sensitive event word for every call ID.
+Coder.System.ViewPairs.filter_evidence	L2	theorem	integration	Show unprotected rows contribute no host evidence references.
+Coder.System.ViewPairs.fits_avoids	L3	theorem	integration	Use the existing routing guard to refuse automatic compaction of an already fitting projection.
+Coder.System.ViewPairs.forced	L3	theorem	integration	Require actual strict reduction on overflow and exclude further nonmanual compaction before decode.
+Coder.System.ViewPairs.front	L2	definition	integration	Run the existing Core projector only on the selected closed prefix of a projected view.
+Coder.System.ViewPairs.history	L3	theorem	integration	Prove pair-preserving endpoint and exact per-position publication or rollback over arbitrary view histories.
+Coder.System.ViewPairs.impossible	L3	theorem	integration	Reject every mode and action when the bound cannot accommodate even the mandatory pinned content.
+Coder.System.ViewPairs.install	L3	theorem	integration	Construct successful compaction directly from actual guards without assuming publication.
+Coder.System.ViewPairs.issued	L2	theorem	integration	Recover the actual proposed state, exact rendered output and inclusive size check from successful publication.
+Coder.System.ViewPairs.load	L1	definition	integration	Materialize a Core item with its original reference and permit shortening metadata only on host-classified results.
+Coder.System.ViewPairs.load_refs	L1	theorem	integration	Show loading full items preserves every source reference.
+Coder.System.ViewPairs.lower	L2	theorem	integration	Lift the per-row minimum to the protected subsequence across an arbitrary Core projection.
+Coder.System.ViewPairs.metadata	L2	theorem	integration	Preserve original envelope and normalized result metadata together under Core projection.
+Coder.System.ViewPairs.minimum	L2	definition	integration	Combine mandatory protected prefix sizes with the full pending-tail size.
+Coder.System.ViewPairs.not_smaller	L1	theorem	integration	Rule out any text-slot change at a tie or expansion of the candidate result size.
+Coder.System.ViewPairs.one	L3	theorem	integration	Prove the structural state and publication contract for every proposal at any supplied limit.
+Coder.System.ViewPairs.originals	L1	theorem	integration	Recover protected catalog records from full item materialization.
+Coder.System.ViewPairs.pins	L1	definition	integration	Retain the original ordered protected reference subsequence with multiplicity.
+Coder.System.ViewPairs.plan	L3	definition	integration	Select the proposed view, keeping editable Full independent from compacted prose.
+Coder.System.ViewPairs.planned	L3	theorem	integration	Preserve structural references and monotone latch bits for every proposed successor.
+Coder.System.ViewPairs.portable	L3	theorem	integration	Transport the per-ID event and recovery equality through existing portable provider conversion.
+Coder.System.ViewPairs.preserved	L3	theorem	integration	Derive structural publication safety from protected-reference equality, including malformed or unmatched initial evidence.
+Coder.System.ViewPairs.projection	L2	theorem	integration	Bound projected size by Full and recover Full exactly at an ineligible cut.
+Coder.System.ViewPairs.protect	L1	definition	integration	Pin user prompt barriers, all tool calls and results, and every evidence-bearing envelope.
+Coder.System.ViewPairs.recalled	L3	theorem	integration	Recover Full at an accepted marker and rule out a second recall despite later view changes.
+Coder.System.ViewPairs.record_order	L3	theorem	integration	Relate every rendered prefix to the protected metadata of its selected source.
+Coder.System.ViewPairs.records	L1	definition	integration	Read ordered protected envelope and result metadata occurrences.
+Coder.System.ViewPairs.refs	L0	definition	integration	Extract envelope references from rendered Core items.
+Coder.System.ViewPairs.refused	L2	theorem	integration	Recover exact state rollback from any failed publication.
+Coder.System.ViewPairs.render	L2	definition	integration	Append the literal protected tail outside all shortening and replacement passes.
+Coder.System.ViewPairs.replaced	L3	theorem	integration	Recover the successful replacement guards and exact Full, recall and forced-latch behavior.
+Coder.System.ViewPairs.replacement	L3	definition	integration	Use the existing compaction replacement rule with exact snapshot and measured size comparisons.
+Coder.System.ViewPairs.roundtrip	L3	theorem	integration	Compose successful edit, projection, overflow compaction and one-shot recall with exact editable Full restoration.
+Coder.System.ViewPairs.route	L2	definition	integration	Derive automatic and overflow routing inputs from the current view, limit and forced latch.
+Coder.System.ViewPairs.run	L3	definition	integration	Execute arbitrary view requests through their actual publication verdicts.
+Coder.System.ViewPairs.selected	L1	definition	integration	Resolve the source rows of the current prefix, never including the protected tail.
+Coder.System.ViewPairs.size	L0	definition	integration	Sum host-supplied item sizes without assigning a price or token interpretation.
+Coder.System.ViewPairs.smaller	L2	definition	integration	Require strict improvement over the actual current rendered size, not a larger hypothetical Full source.
+Coder.System.ViewPairs.source	L3	theorem	integration	Identify an actual successful edit occurrence whenever the final Full prefix differs from its opening value.
+Coder.System.ViewPairs.split	L2	theorem	integration	Compose state and ordered output at arbitrary prefixes of the same history.
+Coder.System.ViewPairs.suffix	L3	theorem	integration	Preserve both structural protections and successful invocation latches across arbitrary suffixes.
+Coder.System.ViewPairs.unshortened	L2	theorem	integration	Prove reinstalling the same envelope list unprojected cannot shrink the current rendering.
+Coder.System.ViewPairs.weight	L1	definition	integration	Lower-bound an envelope by the cheaper available size, treating non-results as fixed.
+Coder.System.ViewPairs.weight_le	L1	theorem	integration	Bound one actual Core step from below by its host-catalog floor.
+Coder.System.ViewRecall.Marker	L1	type	integration	Identify the requested source, logical revision, objective key and grant independently of marker prose.
+Coder.System.ViewRecall.ask	L3	definition	integration	Capture an unused marker from a projected source under live selection authority.
+Coder.System.ViewRecall.captured	L3	theorem	integration	Recover marker eligibility and all stored coordinates from the actual capture transition.
+Coder.System.ViewRecall.conflict	L4	theorem	integration	Contrast exact fit with refusal below the bound and stale recall after paid rebase from the same projected source.
+Coder.System.ViewRecall.delivered	L3	theorem	integration	Show one bounded literal recall, current authorization, ordered pins and no second successful recall after any suffix.
+Coder.System.ViewRecall.superseded	L3	theorem	integration	Use strict shrinkage to exclude a paid replacement from answering a prior request for the original source.
+Coder.System.ViewRecall.supply	L3	definition	integration	Revalidate source, spending, outstanding work and version before offering Full evidence.
+Coder.System.ViewRun.Event	L1	type	integration	Let external callbacks supply an identity and result but not a grant or publication ticket.
+Coder.System.ViewRun.Sim	L3	invariant	integration	Require a legal accounting trace with the same final ledger, catalog and owner constraint.
+Coder.System.ViewRun.State	L1	type	integration	Keep one private publication ticket alongside the live writer and its shared ledger.
+Coder.System.ViewRun.Valid	L3	invariant	integration	Match the exact intent of the writer ticket and the accounting slot while fixing the record owner and preserved pins.
+Coder.System.ViewRun.conservation	L3	theorem	integration	Obtain protected context, ordered intent conservation, unique debit IDs and exact call growth at every prefix.
+Coder.System.ViewRun.interrupted	L3	theorem	integration	Preserve the active view and one uncertain debit on recovery, then reject capped work and stale callbacks after every suffix.
+Coder.System.ViewRun.one	L3	theorem	integration	Show every event preserves the ticket relation and simulates its exact billing inputs.
+Coder.System.ViewRun.paths	L4	theorem	integration	Contrast an installed reply, edit followed by undo and a lost callback with two recoveries, each billed once.
+Coder.System.ViewRun.run	L3	definition	integration	Thread the same writer through any interleaving including rejected proposals.
+Coder.System.ViewRun.simulation	L3	theorem	integration	Compose step simulations through ordered accounting trace concatenation.
+Coder.System.ViewRun.stale	L3	theorem	integration	Refuse to publish or bill any callback under a consumed identity, regardless of payload.
+Coder.System.ViewRun.transition	L3	definition	integration	Project accepted reservation, matching callback and interrupted recovery to the billing machine while framing edits and rotations.
+Coder.System.ViewSettlement.Demo.accepted	L4	theorem	integration	Contrast exact fit with one below while charging both and recalling only the installed source.
+Coder.System.ViewSettlement.Demo.before	L2	definition	integration	Start from a valid active goal and current selection.
+Coder.System.ViewSettlement.Demo.catalog	L0	definition	integration	Fix a shortenable head, evidence-bearing pair and unfinished request in a protected suffix.
+Coder.System.ViewSettlement.Demo.part	L1	definition	integration	Reuse the existing admitted summary intent.
+Coder.System.ViewSettlement.Demo.purchased	L2	definition	integration	Name the concrete writer and captured ticket reached by reservation.
+Coder.System.ViewSettlement.Demo.start	L3	theorem	integration	Witness a successful reservation from valid component states.
+Coder.System.ViewSettlement.Demo.undo	L4	theorem	integration	Witness an edit and undo that passes content and grant comparisons but must not authorize publication.
+Coder.System.ViewSettlement.Edit	L1	type	integration	Represent an editor proposal with expected preimage, replacement and local limit.
+Coder.System.ViewSettlement.Pending	L1	type	integration	Store publication authority alongside the pending writer, never in callback data.
+Coder.System.ViewSettlement.Ticket	L1	type	integration	Capture the billing intent, grant, goal key, checkpoint, source, image and trigger at purchase.
+Coder.System.ViewSettlement.Valid	L3	invariant	integration	Tie the owner record to the goal and intent ledger while protecting the initial structural references.
+Coder.System.ViewSettlement.Writer	L1	type	integration	Join a serialized intent ledger, active selection and current view.
+Coder.System.ViewSettlement.beginPart	L3	definition	integration	Reserve a single non-manual eligible part using the current grant and existing intent admission.
+Coder.System.ViewSettlement.current	L2	definition	integration	Check live grant, goal incarnation, original source and logical checkpoint together.
+Coder.System.ViewSettlement.duplicate	L3	theorem	integration	Show replaying the consumed callback cannot publish or debit a second time.
+Coder.System.ViewSettlement.edited	L3	theorem	integration	Keep a newer view, settle the original stamp once and exclude every replay after an intervening change.
+Coder.System.ViewSettlement.finish	L3	definition	integration	Consume a matched payment independently of publication and ignore other callbacks.
+Coder.System.ViewSettlement.history	L3	theorem	integration	Lift the edit frame and revision dichotomy over arbitrary proposed edits.
+Coder.System.ViewSettlement.independent	L3	theorem	integration	Keep authority and charges independent of candidate text, usability and residual space.
+Coder.System.ViewSettlement.installed	L3	theorem	integration	Derive current ticket, matched receipt, strict shrinkage, protected data and bounded rebase from successful installation.
+Coder.System.ViewSettlement.joined	L3	theorem	integration	Project the same completed callback to the billing transition and publication decision.
+Coder.System.ViewSettlement.late	L3	theorem	integration	Ignore wrong or expired callback IDs without editing history or spending.
+Coder.System.ViewSettlement.meter	L2	definition	integration	Read the compaction meter from the shared ledger, not the candidate summary.
+Coder.System.ViewSettlement.offer	L3	definition	integration	Derive replacement usability from the admitted part and actual terminal answer.
+Coder.System.ViewSettlement.payment	L3	theorem	integration	Preserve valid intent history, authority and versioned turn with exact stamped charges and a linked batch meter.
+Coder.System.ViewSettlement.progress	L3	theorem	integration	Preserve ledger, pins and grant on each edit with strict revision growth or an exact stutter.
+Coder.System.ViewSettlement.publish	L3	definition	integration	Install only after source, authority, usability, protected references and size all agree.
+Coder.System.ViewSettlement.rebase	L2	definition	integration	Promote a checked candidate to Full without clearing either one-shot latch.
+Coder.System.ViewSettlement.recall_source	L3	theorem	integration	Recall the replaced Full source, preserve pins under later choices and prevent repeated recall.
+Coder.System.ViewSettlement.refused	L3	theorem	integration	Keep the current view exactly on every matched publication refusal.
+Coder.System.ViewSettlement.reserved	L3	theorem	integration	Derive the saved authority, source and billing identity from the successful reservation.
+Coder.System.ViewSettlement.retained	L3	theorem	integration	Charge a stale, unusable or oversized paid reply once without undoing a newer source.
+Coder.System.ViewSettlement.revise	L3	definition	integration	Advance a logical revision only for a checked edit while a payment is outstanding.
+Coder.System.ViewSettlement.revoke	L2	definition	integration	Rotate the writer policy without changing the saved ticket.
+Coder.System.ViewSettlement.revoked	L3	theorem	integration	Prove revocation prevents installation even on regrant without erasing the paid receipt.
+Coder.System.ViewSettlement.stable	L3	theorem	integration	Derive stuttering at every prefix from equality of the final and initial checkpoint.
 Coder.System.VisitBook.Balance	L3	invariant	integration	Relate pending obligations, ordered dispatch and debit lists, tickets, spending and goal usage across cuts.
 Coder.System.VisitBook.Balance.append	L2	theorem	integration	Compose two exact balance equations at a shared intermediate session.
 Coder.System.VisitBook.Trace	L2	predicate	integration	Keep complete session events over a finite segment.
@@ -10464,6 +10633,7 @@ Coder.goalBlocker	L4	definition	mixed	Enumerates blocker launch and reopening ou
 Coder.goalCacheEvidence	L4	definition	confirmed	Runs both controller variants of the bounded foreground cache-evidence profile over the nine supplied samples.
 Coder.goalConfirmation	L4	definition	mixed	Enumerates the full confirmation profile over graph and spending alternatives.
 Coder.goalControls	L2	definition	confirmed	Exports the same goal lifecycle sample without executing a foreground host or storage protocol.
+Coder.goalForcedContext	L4	definition	integration	Compare native Full, reviewed Sigil Full and native Marked schedules against the independent observer.
 Coder.goalHandoff	L4	definition	confirmed	Runs both controllers from reserved and recorded cuts through the explicit restart sequence.
 Coder.goalLifecycle	L4	definition	mixed	Produces the full local goal journey for each graph label from the same script, not an equivalence of actual controllers.
 Coder.goalPending	L4	definition	confirmed	Evaluates all four pending-input scenarios for both controllers in the foreground profile.

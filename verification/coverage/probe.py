@@ -64,7 +64,8 @@ def verify(text):
           'unexpected function multiplicity')
     check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} ==
           {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle', 'goalWindowUnknown', 'writerPair',
-           'foregroundEvidence', 'successiveStops', 'goalRetryUsage', 'goalSummaryMixed', 'goalResumeParts'},
+           'foregroundEvidence', 'successiveStops', 'goalRetryUsage', 'goalSummaryMixed', 'goalResumeParts',
+           'goalForcedContext'},
           'shared declaration')
     check(all(r['theorem'] == '-' and r['level'] == '-' and r['receipt'] == '-'
               for r in rows if r['evidence'] != 'replay-link'), 'evidence leaked to unlinked rows')
@@ -177,6 +178,8 @@ def exercise(directory, indexes):
            'index coverage mismatch: ' + ACCOUNT)
     mutate('lost writer pair receipt', index, lambda s: ACCOUNT in s and 'writerPair' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
+    mutate('lost forced context receipt', index, lambda s: ACCOUNT in s and 'goalForcedContext' in s, drop,
+           'index coverage mismatch: ' + ACCOUNT)
     mutate('lost usage window receipt', index, lambda s: ACCOUNT in s and 'goalWindowUnknown' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
     mutate('lost lifecycle receipt', index, lambda s: ACCOUNT in s and 'goalLifecycle' in s, drop,
@@ -200,10 +203,11 @@ def exercise(directory, indexes):
            lambda s: s.replace('vertex', 'missing'), 'orphan or stale index: ' + GOOGLE)
     mutate('missing receipt owner', 'rust-tests.txt', lambda s: s.endswith(' systemGoalHistory\n'), drop,
            'wrong test owner: systemGoalHistory')
-    for symbol in (RUN, 'src/session.rs::Session::checkpoint', 'src/acp.rs::serve'):
+    for symbol in (RUN, 'src/session.rs::Session::checkpoint', 'src/acp.rs::serve',
+                   'src/agent/context.rs::Memory::project', 'src/session.rs::Session::replace_history'):
         mutate('missing replay state owner: ' + symbol, 'owners.tsv',
                lambda s: '\t'+symbol+'\t' in s, drop, 'missing replay owner: ' + symbol)
-    for symbol in ('src/agent/context.rs::Memory::project', 'crates/coder-scope/src/browser.rs::Browser::draw',
+    for symbol in ('src/agent/context.rs::Memory::load', 'crates/coder-scope/src/browser.rs::Browser::draw',
                    'src/history.rs::Record::read', 'src/usage/economics.rs::Ledger::save',
                    'src/compaction.rs::Measurement::validate', 'src/session.rs::Session::save'):
         mutate('missing individual review: ' + symbol, 'owners.tsv',

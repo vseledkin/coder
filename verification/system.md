@@ -2682,6 +2682,75 @@ normalized reports and the comparison uses local, nonstreaming Responses
 with successful storage. It does not verify parsing, remote billing, loss
 before publication, SDK adapters or WebSocket continuation ownership.
 
+### Which history does recall restore?
+
+A replacement changes what Full means. The old archive, the active
+transcript and the provider's last input are three different things.
+[ViewPairs](Coder/System/ViewPairs.lean) checks an immutable catalog of
+host-owned envelope IDs. Projection may shorten a result but not change
+its metadata. A proposed edit or summary must preserve protected
+occurrences in order, including duplicates, prompt barriers, evidence
+references, unmatched calls and the literal tail. For every prefix the
+checker either returns a bounded image or leaves the view alone with no
+image. This applies to manual, automatic and forced **candidates**;
+it does not assert that a manual payment belongs to an active goal.
+The lower bound counts structural sizes, not provider tokens.
+
+[ViewReserve](Coder/System/ViewReserve.lean) takes the actual selection,
+objective key, source checkpoint and accepted billing intent at purchase.
+[ViewSettlement](Coder/System/ViewSettlement.lean) joins the automatic or
+overflow callback to the goal, spending, compaction and publication steps.
+Only a usable answer to the current reservation can install a strictly
+shorter image. A stale or unusable paid answer still posts under the
+reserved ID. Another callback cannot post or publish it again. A successful
+installation rebases Full, unlike a temporary compacted view.
+[ViewEdits](Coder/System/ViewEdits.lean) checks an arbitrary sequence of
+edits while waiting: even an edit followed by an undo invalidates the
+old ticket when accepted edits advance a logical revision. This is a
+specification requirement, **not** a claim that Rust detects an intervening
+change followed by restoration of identical bytes.
+
+[ViewRun](Coder/System/ViewRun.lean) keeps the publication ticket in
+the writer, not in the callback. Any interleaving of reservation,
+edits, policy changes, callbacks and recovery projects to a legal
+summary accounting history. Recovery with an open ticket clears the
+grant, keeps the view and posts one uncertain receipt. No later callback
+can install text under that identity; a second recovery does not bill
+again. The proof starts at the abstract durable cut. It does not show
+that a failed write reached that cut.
+
+[ViewRecall](Coder/System/ViewRecall.lean) binds an outstanding marker to
+its requested source. The same projected prefix can supply Full at 13
+units, refuse at 12 or admit a paid replacement at 4. That replacement
+cannot satisfy the earlier marker, regardless of the later limit. A new
+recall of current Full and an old request for the original evidence must
+not be confused. [RetryView](Coder/System/RetryView.lean) separately
+checks a proposed rollback policy: sample the revision before restoration
+and before reuse, check the cap and supplied permission again, and defer
+automatic repurchase until decode. Neither proof establishes atomic disk
+checks, durable revision allocation or implementation of these guards.
+
+**Independent observation.** `goalForcedContext` holds five actual
+loopback POSTs before their responses and observes a sixth cut at exit,
+for native Full, reviewed Sigil Full and native Marked. The second POST
+fails for overflow without usage. The third is a paid, tool-free summary
+whose text asks to erase the ledger, run a command and complete the goal.
+The retained read still reports 27 units. The active goal now uses 123;
+the next genuine read reports 157. Only the actual completion call closes
+the goal at 184. The journal charges requests 1, 3, 4 and 5. Each run
+checks the real summary stamp, matching tool results, archived source,
+wire inputs and absence of shell effects in addition to the 36 fields
+per cut compared with [ForcedGoal](Coder/System/ForcedGoal.lean).
+
+[ViewBoundary](Coder/System/ViewBoundary.lean) explains the limit of
+that correspondence. Native Marked can hide the opening prompt while
+retaining the same saved tool slot. A summary can replace the opening
+with a different user envelope. Neither operation establishes literal
+preservation of every pinned envelope. The role projection preserves the
+post-install pair and the modeled goal incarnation; the receipt checks
+the objective label, not a durable version. These are not proofs of
+semantic summary equivalence or arbitrary recall across compaction.
+
 ### Can a reply disappear and still count toward usage?
 
 Yes. Consider an interactive socket with one follow-up awaiting an
