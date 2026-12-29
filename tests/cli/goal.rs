@@ -6015,6 +6015,112 @@ fn writer_pair() {
     design::observe("writerPair.json", &rows);
 }
 
+// One observer per live CLI, sampled only at blocked POSTs and after exit.
+// Request ordinals, settled turns and graph exits are different identities.
+fn foreground_owner(f: &Fixture) -> impl FnMut(&[Value], &[Value], &Value) -> Vec<Value> + '_ {
+    use std::os::unix::fs::MetadataExt;
+    let hash = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let digest = move |v: &Value| hash(&serde_json::to_vec(v).unwrap());
+    let mut pins = None;
+    let mut prefix = Vec::new();
+    move |wire, log, meta| {
+        let dir = session(f);
+        let path = dir.join(".state/session.lock");
+        let (folder, lock) = pins.get_or_insert_with(|| {
+            (
+                fs::File::open(&dir).unwrap(),
+                fs::File::open(&path).unwrap(),
+            )
+        });
+        for (pin, name) in [(&*folder, &dir), (&*lock, &path)] {
+            let a = pin.metadata().unwrap();
+            let b = fs::symlink_metadata(name).unwrap();
+            assert!((a.dev(), a.ino()) == (b.dev(), b.ino()));
+        }
+        let info = fork_json(&dir, "session.json");
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        assert!(info["id"] == id && log[0]["id"] == id && info["agent"] == false);
+        assert!(info["cwd"] == json!(f.home.path().canonicalize().unwrap()));
+        assert!(meta["session_id"] == wire[0]["prompt_cache_key"]);
+        let snapshot = fs::read(dir.join("transcript.json")).unwrap();
+        assert!(
+            meta["transcript_sha"] == hash(&snapshot) && meta["transcript_bytes"] == snapshot.len()
+        );
+        let provider = uuid::Uuid::parse_str(meta["session_id"].as_str().unwrap()).unwrap();
+        let live = log.last().unwrap()["type"] == "model_call";
+        assert_eq!(lease_held(lock), live);
+        let file = f.home.path().join("trace").join(id).join("requests.jsonl");
+        let calls = fs::read_to_string(file)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .collect::<Vec<_>>();
+        assert!(calls.starts_with(&prefix) && calls.len() == 2 * wire.len() - usize::from(live));
+        if live {
+            let request = calls.last().unwrap();
+            let start = log.last().unwrap();
+            assert!(request["kind"] == "request" && request["n"] == wire.len());
+            assert!(start["kind"] == "request_start" && start["turn"] == request["turn"]);
+            // Check trace content addresses against this peer's parsed packet.
+            let mut frame = wire.last().unwrap().clone();
+            let input = frame["input"].take();
+            frame["input"] = json!("<items>");
+            let items = input.as_array().unwrap();
+            let prior = wire[..wire.len() - 1]
+                .last()
+                .map(|p| p["input"].as_array().unwrap().as_slice())
+                .unwrap_or_default();
+            assert!(items.starts_with(prior));
+            let keep = prior.len();
+            assert!(request["frame"] == digest(&frame) && request["key"] == "input");
+            assert!(request["items"] == items.len() && request["keep"] == keep);
+            assert!(request["add"] == json!(items[keep..].iter().map(digest).collect::<Vec<_>>()));
+        }
+        let mut accepted = calls
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter(|p| p[1]["ok"] == true);
+        let mut posted = 0_u64;
+        for (i, e) in log.iter().enumerate() {
+            match e["type"].as_str().unwrap() {
+                "usage" => {
+                    let pair = accepted.next().expect("posting without successful attempt");
+                    let response = &pair[1];
+                    posted += 1;
+                    assert!(response["kind"] == "response" && response["n"] == pair[0]["n"]);
+                    assert!(e["kind"] == "model_call" && e["request"] == response["n"]);
+                    assert!(e["turn"] == posted && pair[0]["turn"] == posted);
+                    let stamp = uuid::Uuid::parse_str(e["billing_id"].as_str().unwrap()).unwrap();
+                    assert!(!stamp.is_nil() && stamp != provider);
+                    let mut answer = text(log[i - 1]["text"].as_str().unwrap());
+                    answer["usage"] = response["usage"].clone();
+                    assert!(response["response"] == digest(&answer));
+                    assert!(e["provider_cost_usd"] == response["usage"]["cost_usd"]);
+                }
+                "sigil_graph" => {
+                    let revision = hash(&fs::read(GRAPH).unwrap());
+                    assert!(e["revision"] == revision && e["turn"] == posted);
+                    assert!(log[i + 1]["type"] == "result");
+                }
+                "result" => {
+                    assert!(e["session"] == id && e["turn"] == posted);
+                    assert!(e["usage"]["model_calls"] == posted);
+                }
+                _ => (),
+            }
+        }
+        assert!(accepted.next().is_none() && meta["model_calls"] == posted);
+        prefix.clone_from(&calls);
+        calls
+    }
+}
+
 // Both replies, even their prices, are identical across the pair. Only Up
 // differs before the second POST; even the withdrawn text stays in the editor.
 #[test]
@@ -6031,6 +6137,7 @@ fn foreground_screen() {
         let mut opening = None;
         for up in [false, true] {
             let f = setup();
+            let mut owner = foreground_owner(&f);
             let mut t = lease_terminal(&f, graph, None, "1.00");
             let mut wire = Vec::new();
             t.send("/goal --budget 54 inspect alpha\r");
@@ -6065,6 +6172,7 @@ fn foreground_screen() {
             assert_eq!(lifecycle_snapshot(&before), initial);
             assert!(before["last_billing_id"].is_null() && pending_goal_log(&f) == prefix);
             assert!(f.server.try_recv().unwrap().is_none());
+            let _ = owner(&wire, &prefix, &before);
             reply(first, 200, paid("first part checked", 0.01));
 
             // Classify the actual request before sending another key or reply.
@@ -6104,6 +6212,7 @@ fn foreground_screen() {
                 settled[4]["billing_id"].is_string()
                     && settled[4]["billing_id"] == mid["last_billing_id"]
             );
+            let _ = owner(&wire, &settled, &mid);
             if editing {
                 // Prove editability without disturbing the first decision.
                 t.send("x");
@@ -6145,6 +6254,7 @@ fn foreground_screen() {
                 &format!("{order} assistant usage sigil_graph result"),
             );
             goal_ledger(&f, &log, &end);
+            let _ = owner(&wire, &log, &end);
             for (i, event) in log.iter().filter(|e| e["type"] == "usage").enumerate() {
                 assert!(event["usage_complete"] == true && event["cache_measured"] == true);
                 assert!(event["input_tokens"] == 100 && event["cached_tokens"] == 80);
@@ -6194,4 +6304,283 @@ fn foreground_screen() {
         }
     }
     design::observe("foregroundScreen.json", &rows);
+}
+
+// A request-layer retry is neither another goal step nor a billing stamp.
+fn goal_retry_case(graph: bool, exhausted: bool) -> Vec<Vec<u64>> {
+    use wait_timeout::ChildExt;
+
+    struct Run(Child);
+    impl Drop for Run {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn drain(pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || std::io::read_to_string(pipe).unwrap())
+    }
+    let hash = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let paid = |turn: usize| {
+        let mut v = measured(text(&format!("checked part {turn}")));
+        v["usage"]["cost_usd"] = json!([0.03, 0.01][turn - 1]);
+        v
+    };
+    let mut rows = Vec::new();
+    let f = setup();
+    let mut cfg = f.read("config.json");
+    cfg["request_max_retries"] = json!(1);
+    cfg["stream_max_retries"] = json!(0);
+    cfg["unbounded_connection_retries"] = json!(false);
+    cfg["retry_budget_s"] = json!(0);
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let mut args = vec!["--no-bash", "--context-policy", "full"];
+    args.extend(["--max-turns", "4", "--max-cost-usd", "0.04"]);
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    }
+    let command = "/goal --budget 100 verify each part";
+    let mut run = Run(plain(&f, &args, command));
+    let stdout = drain(run.0.stdout.take().unwrap());
+    let stderr = drain(run.0.stderr.take().unwrap());
+    let mut owner = foreground_owner(&f);
+    let mut first = Vec::new();
+    let mut wire = Vec::<Value>::new();
+    let mut pending = Vec::new();
+    let mut prefix = Vec::new();
+
+    let script: &[u16] = if exhausted {
+        &[503, 503]
+    } else {
+        &[503, 200, 200]
+    };
+    for &status in script {
+        let mut req = f.request("/responses");
+        let n = wire.len() + 1;
+        assert!(
+            req.method() == &tiny_http::Method::Post && header(&req, "authorization").is_none()
+        );
+        let mut raw = Vec::new();
+        req.as_reader().read_to_end(&mut raw).unwrap();
+        let packet: Value = serde_json::from_slice(&raw).unwrap();
+        let meta = metadata(&f);
+        goal_wire_owner(&req, &packet, &meta);
+        assert!(
+            packet["model"] == "local" && packet["stream"] == false && packet["store"] == false
+        );
+        assert!(*packet["input"].as_array().unwrap() == lifecycle_input(lifecycle_items(&f)));
+        if n == 1 {
+            goal_opening(&f, &packet, "verify each part", Some(100), false);
+            first = raw.clone();
+        }
+        wire.push(packet);
+        assert!(wire[0]["prompt_cache_key"] == meta["session_id"]);
+        let same = raw == first;
+        assert_eq!(same, n <= 2);
+        let log = pending_goal_log(&f);
+        let now = owner(&wire, &log, &meta);
+        assert!(now.starts_with(&pending) && now.len() == 2 * n - 1);
+        pending = now;
+        let event = pending.last().unwrap();
+        assert!(event["kind"] == "request" && event["n"] == n);
+        assert!(event["sha"] == hash(&raw) && event["bytes"] == raw.len());
+        assert!(event["keep"] == usize::from(n > 1));
+        assert!(log.starts_with(&prefix));
+        let goal = &meta["thread_goal"];
+        assert!(goal["status"] == "active" && goal["token_budget"] == 100);
+        assert!(meta["billing_receipt"].is_null() && f.server.try_recv().unwrap().is_none());
+        if same {
+            goal_order(&log, graph, "session user model_call");
+            assert!(log[1]["recall_text"] == command && meta["last_billing_id"].is_null());
+            assert!(goal["tokens_used"] == 0 && meta["model_calls"] == 0);
+        } else {
+            // The first two bodies match byte-for-byte. Compare logical inputs, not POST numbers.
+            assert_eq!(goal_wire_reminders(&wire[1..], 100), [2, 73]);
+            goal_order(
+                &log,
+                graph,
+                "session user model_call assistant usage goal_continuation model_call",
+            );
+            assert!(log[4]["request"] == 2 && log[4]["billing_id"] == meta["last_billing_id"]);
+            assert!(
+                goal["tokens_used"] == 27 && meta["model_calls"] == 1 && meta["cost_usd"] == 0.03
+            );
+        }
+        let start = log.last().unwrap();
+        assert!(start["kind"] == "request_start" && start["turn"] == event["turn"]);
+        let turn = event["turn"].as_u64().unwrap();
+        let starts = log.iter().filter(|e| e["type"] == "model_call").count() as u64;
+        assert_eq!(turn, starts);
+        rows.push(vec![
+            graph.into(),
+            exhausted.into(),
+            n as u64,
+            event["n"].as_u64().unwrap(),
+            turn,
+            same.into(),
+            starts,
+            meta["model_calls"].as_u64().unwrap(),
+            goal["tokens_used"].as_u64().unwrap(),
+        ]);
+        prefix = log;
+        if status == 503 {
+            req.respond(
+                Response::from_string(r#"{"error":{"message":"busy"}}"#)
+                    .with_status_code(status)
+                    .with_header(Header::from_bytes("Retry-After", "0").unwrap()),
+            )
+            .unwrap();
+        } else {
+            reply(req, status, paid(n - 1));
+        }
+    }
+    assert!(
+        run.0
+            .wait_timeout(Duration::from_secs(7))
+            .unwrap()
+            .expect("goal stalled")
+            .success()
+    );
+    let out = stdout.join().unwrap();
+    let err = stderr.join().unwrap();
+    assert!(f.server.try_recv().unwrap().is_none());
+    let retries = err.matches("request retry 1/1 in 0.0s").count();
+    assert_eq!(retries, 1);
+    assert_eq!(err.matches(" retry ").count(), 1);
+    assert_eq!(err.matches("/goal failed,").count(), 1);
+    let meta = metadata(&f);
+    let goal = &meta["thread_goal"];
+    let log = pending_goal_log(&f);
+    assert!(log.starts_with(&prefix));
+    let result = log.last().unwrap();
+    assert!(result["status"] == meta["status"] && result["summary"] == meta["finish_summary"]);
+    assert!(meta["throttle_waits"] == 1 && meta["throttle_wait_s"] == 0.0);
+    assert!(result["usage"]["throttle_waits"] == meta["throttle_waits"]);
+    goal_ledger(&f, &log, &meta);
+    let mut history = wire.last().unwrap()["input"].as_array().unwrap().clone();
+    if exhausted {
+        goal_order(&log, graph, "session user model_call sigil_graph result");
+        assert!(meta["status"] == "error" && goal["status"] == "paused");
+        assert!(result["summary"].as_str().unwrap().contains("HTTP 503"));
+        assert!(
+            goal["tokens_used"] == 0
+                && meta["model_calls"] == 0
+                && meta["last_billing_id"].is_null()
+        );
+        assert!(out.contains("Goal · paused"));
+    } else {
+        goal_order(
+            &log,
+            graph,
+            "session user model_call assistant usage goal_continuation model_call assistant usage sigil_graph result",
+        );
+        assert!(meta["status"] == "stopped_max_cost" && goal["status"] == "usage_limited");
+        assert!(result["summary"] == "Reached cost limit of $0.04");
+        assert!(
+            goal["tokens_used"] == 54 && goal["estimated"] == false && meta["model_calls"] == 2
+        );
+        assert!(
+            meta["cost_known"] == true
+                && meta["cost_usd"] == 0.04
+                && meta["cost_limit_extra_usd"] == 0.0
+        );
+        assert!(out.contains("Goal · usage limited"));
+        history.push(paid(2)["output"][0].clone());
+    }
+    assert!(lifecycle_input(lifecycle_items(&f)) == history);
+    if graph {
+        let exit = &log[log.len() - 2];
+        assert!(
+            exit["exit"] == "LoopbackFailure"
+                && exit["revision"] == hash(&fs::read(GRAPH).unwrap())
+        );
+    }
+    let calls = owner(&wire, &log, &meta);
+    assert!(calls.starts_with(&pending) && calls.len() == wire.len() * 2);
+    let count = |kind: &str| log.iter().filter(|e| e["type"] == kind).count() as u64;
+    let provider = uuid::Uuid::parse_str(meta["session_id"].as_str().unwrap()).unwrap();
+    let mut stamps = Vec::new();
+    for (i, row) in rows.iter_mut().enumerate() {
+        let response = &calls[2 * i + 1];
+        assert!(response["kind"] == "response" && response["n"] == i + 1);
+        let ok = response["ok"].as_bool().unwrap();
+        assert_eq!(ok, script[i] == 200);
+        let mut debits = log
+            .iter()
+            .filter(|e| e["type"] == "usage" && e["request"] == response["n"]);
+        let debit = debits.next();
+        assert!(debits.next().is_none() && debit.is_some() == ok);
+        let (request, turn, stamp, amount) = if let Some(e) = debit {
+            let answer = paid(i);
+            assert!(response.get("status").is_none());
+            assert!(
+                response["usage"] == answer["usage"]
+                    && response["response"] == hash(&serde_json::to_vec(&answer).unwrap())
+            );
+            assert!(
+                e["kind"] == "model_call"
+                    && e["turn"] == calls[2 * i]["turn"]
+                    && e["purpose"].is_null()
+            );
+            assert!(e["usage_complete"] == true && e["cache_measured"] == true);
+            assert!(
+                e["input_tokens"] == 100
+                    && e["cached_tokens"] == 80
+                    && e["cache_write_tokens"] == 5
+                    && e["output_tokens"] == 7
+            );
+            assert!(
+                e["cost_known"] == true
+                    && e["provider_cost_usd"] == answer["usage"]["cost_usd"]
+                    && e["cost_usd"] == e["provider_cost_usd"]
+            );
+            let id = uuid::Uuid::parse_str(e["billing_id"].as_str().unwrap()).unwrap();
+            assert!(!id.is_nil() && id != provider && !stamps.contains(&id));
+            stamps.push(id);
+            (
+                e["request"].as_u64().unwrap(),
+                e["turn"].as_u64().unwrap(),
+                stamps.len() as u64,
+                1 + active_micros(&e["cost_usd"]),
+            )
+        } else {
+            assert!(response["status"] == 503 && response.get("usage").is_none());
+            (0, 0, 0, 0) // no posting evidence, not a zero-price claim
+        };
+        row.extend([
+            ok.into(),
+            response["status"].as_u64().unwrap_or(0),
+            request,
+            turn,
+            stamp,
+            amount,
+            retries as u64,
+            count("user"),
+            count("model_call"),
+            count("goal_continuation"),
+            count("usage"),
+            count("sigil_graph"),
+            meta["model_calls"].as_u64().unwrap(),
+            goal["tokens_used"].as_u64().unwrap(),
+            (result["status"] == "stopped_max_cost").into(),
+        ]);
+    }
+    assert_eq!(stamps.len() as u64, count("usage"));
+    rows
+}
+
+#[test]
+fn goal_request_retry() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for exhausted in [false, true] {
+            rows.extend(goal_retry_case(graph, exhausted));
+        }
+    }
+    design::observe("goalRequestRetry.json", &rows);
 }

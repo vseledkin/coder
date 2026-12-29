@@ -245,6 +245,12 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent.rs::continue_goal", "-", "System.ForegroundSpine.competing", "foregroundScreen"),
   ("src/control.rs::Control::goal_waiting", "-", "System.ScreenReplay.witness", "foregroundScreen"),
   ("src/terminal.rs::Queue::withdraw", "-", "System.InputSource.Controls.distinguish", "foregroundScreen"),
+  ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.ResponsesPort.exhausted", "goalRequestRetry"),
+  ("src/transport/retry.rs::Recovery::retry", "-", "System.ResponsesPort.budget", "goalRequestRetry"),
+  ("src/trace/shared.rs::Trace::record", "-", "System.ResponsesReplay.agreement", "goalRequestRetry"),
+  ("src/trace/shared.rs::Trace::account", "-", "System.ResponsesBook.at_post", "goalRequestRetry"),
+  ("src/session.rs::Session::account", "-", "System.ResponsesBook.history", "goalRequestRetry"),
+  ("src/agent.rs::continue_goal", "-", "System.ResponsesReplay.cap", "goalRequestRetry"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

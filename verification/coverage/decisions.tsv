@@ -5206,6 +5206,91 @@ Coder.System.Reservation.system	L3	definition	writer	Combines foreground actions
 Coder.System.Reservation.underlying	L1	definition	writer	Translates one monitored action to a Slice proposal or stutter. It establishes no step correspondence and is not the refinement observation.
 Coder.System.Reservation.view	L1	definition	writer	Phase projection to a Slice phase and optional binding drops pending data. Its correctness on executions is asserted by simulate, not this function.
 Coder.System.Reservation.witnesses	L4	theorem	writer	Concrete foreground reservation journeys checking successful or rejected steps and their persisted origins.
+Coder.System.ResponsesBook.Block	L1	type	integration	Associate one logical dispatch with its unabridged attempt history.
+Coder.System.ResponsesBook.Run	L3	relation	integration	Require dispatch and retry transitions to thread the same session across consecutive operations.
+Coder.System.ResponsesBook.at_post	L3	theorem	integration	Join any paid cut to the visit serial, the global physical position and the last observed launch through all earlier blocks.
+Coder.System.ResponsesBook.history	L3	theorem	integration	Join measured consumption, local spending, visit uniqueness and goal units across arbitrary retry windows.
+Coder.System.ResponsesBook.last_launch	L3	theorem	integration	Recover the actual visit, within-operation ordinal and last physical launch for one successful consumption.
+Coder.System.ResponsesBook.localWord	L1	definition	integration	Retain the logical dispatch and session effects of a physical block.
+Coder.System.ResponsesBook.no_reopen	L3	theorem	integration	Rule out a new logical operation before the previous pending visit clears.
+Coder.System.ResponsesBook.paid	L1	definition	integration	Select a measured answer only upon successful consumption by the session.
+Coder.System.ResponsesBook.project	L3	theorem	integration	Construct the full legal session projection without assuming opening reachability.
+Coder.System.ResponsesBook.readings	L1	theorem	integration	Compute issue and payment filters from physical event lists without transition premises.
+Coder.System.ResponsesBook.silent	L1	theorem	integration	Rejected proposals have no physical launch.
+Coder.System.ResponsesPort.Allowed	L3	predicate	integration	Combines both child permissions with pre-effect rights and reply classification.
+Coder.System.ResponsesPort.Authority	L3	predicate	integration	Requires original permission, actual pending ticket and retry limits.
+Coder.System.ResponsesPort.Classified	L1	predicate	integration	Classifies only answered phases by payload eligibility.
+Coder.System.ResponsesPort.Controls.answer	L1	definition	integration	Supplies synthetic measured data without calculating price.
+Coder.System.ResponsesPort.Controls.independent	L3	theorem	integration	Exhibit a reachable wait refusal where both child steps and permissions still hold.
+Coder.System.ResponsesPort.Controls.opened	L3	theorem	integration	Checks the synthetic reachable root and send.
+Coder.System.ResponsesPort.Controls.request	L1	definition	integration	Specifies one synthetic bounded operation.
+Coder.System.ResponsesPort.Controls.witness	L4	theorem	integration	Exercises the named Responses profile with retry, stale payload and exhaustion controls.
+Coder.System.ResponsesPort.Event	L0	definition	integration	Specializes the existing port alphabet.
+Coder.System.ResponsesPort.Fits	L1	predicate	integration	Checks measurement eligibility at production.
+Coder.System.ResponsesPort.Key	L0	type	integration	Pairs the visit with its operation-local wire ordinal.
+Coder.System.ResponsesPort.Opened	L3	predicate	integration	Roots the operation in a reachable Session and its actual send.
+Coder.System.ResponsesPort.Reply	L0	type	integration	Encodes advised failure or a normalized answer.
+Coder.System.ResponsesPort.Request	L1	type	integration	Parameters of a single logical operation and its retry limits.
+Coder.System.ResponsesPort.Right	L2	predicate	integration	Relates the outstanding key to the frozen visit and retry history.
+Coder.System.ResponsesPort.State	L1	type	integration	Stores live session, observed advice and pending channel.
+Coder.System.ResponsesPort.Step	L3	predicate	integration	Synchronizes channel effects with Session moves and advice retention.
+Coder.System.ResponsesPort.Trace	L2	predicate	integration	Specializes ordered execution to unfiltered port words.
+Coder.System.ResponsesPort.Valid	L3	invariant	integration	Maintains reachability, slot rights and retirement accounting across the join.
+Coder.System.ResponsesPort.accepted	L3	theorem	integration	Recovers producer and mailbox provenance, permission and exact posting at consumption.
+Coder.System.ResponsesPort.admission	L3	theorem	integration	Extracts ticket ownership and unchanged bill from the actual send.
+Coder.System.ResponsesPort.append	L2	theorem	integration	Concatenates executions without replacing the shared residual state.
+Coder.System.ResponsesPort.authorized	L3	theorem	integration	Derives pre-effect authorization from the occupied slot relation.
+Coder.System.ResponsesPort.budget	L2	theorem	integration	Characterizes policy acceptance by count and cumulative wait.
+Coder.System.ResponsesPort.busy	L3	theorem	integration	Constructs one refused attempt and retains the pending logical session.
+Coder.System.ResponsesPort.channel	L2	definition	integration	Projects every event and the initial state to the existing port machine.
+Coder.System.ResponsesPort.check	L2	predicate	integration	Checks issue against accumulated advice and producer against reply shape.
+Coder.System.ResponsesPort.closed_room	L3	theorem	integration	Proves policy refusal leaves the logical visit pending.
+Coder.System.ResponsesPort.count	L2	theorem	integration	Checks the launch counter against all port transitions.
+Coder.System.ResponsesPort.delay	L1	definition	integration	Selects advice only at busy consumption.
+Coder.System.ResponsesPort.done	L1	definition	integration	Constructs the retired successful state.
+Coder.System.ResponsesPort.exhausted	L3	theorem	integration	Separates count or wait exhaustion from local settlement and closes the suffix.
+Coder.System.ResponsesPort.idle	L1	definition	integration	Constructs a pending boundary after consumed advice.
+Coder.System.ResponsesPort.key	L0	definition	integration	Encodes the next attempt from advice length.
+Coder.System.ResponsesPort.launch_at	L3	theorem	integration	Recovers launch pre-state rights and excludes earlier non-busy consumption.
+Coder.System.ResponsesPort.launched	L1	definition	integration	Counts launches using retirement and the current slot phase.
+Coder.System.ResponsesPort.localEvent	L1	definition	integration	Selects posts only at measured-answer consumption.
+Coder.System.ResponsesPort.order	L3	theorem	integration	Derives contiguous wire ordinals under one visit across arbitrary segments.
+Coder.System.ResponsesPort.posting	L3	theorem	integration	Identifies the unique optional post and its complete ledger update.
+Coder.System.ResponsesPort.prefixes	L3	theorem	integration	Balances both segments and binds live ticket and call count at every cut.
+Coder.System.ResponsesPort.project	L3	theorem	integration	Recovers actual port and session executions with exact ordered advice.
+Coder.System.ResponsesPort.queue	L3	theorem	integration	Builds a synchronized prefix through actual enqueue from retry room.
+Coder.System.ResponsesPort.queued	L1	definition	integration	Constructs a queued answer with the outstanding key.
+Coder.System.ResponsesPort.retries	L3	theorem	integration	Constructs every policy-admissible advice prefix without assuming a trace.
+Coder.System.ResponsesPort.room	L2	definition	integration	Replays consumed advice via the established retry policy.
+Coder.System.ResponsesPort.safe	L3	theorem	integration	Proves independent permissions and preserves the joint invariant.
+Coder.System.ResponsesPort.split	L2	theorem	integration	Splits an execution at an arbitrary label boundary.
+Coder.System.ResponsesPort.stage	L0	definition	integration	Encodes the four event prefix before consumption.
+Coder.System.ResponsesPort.start	L1	definition	integration	Initial pending snapshot with empty channel and advice.
+Coder.System.ResponsesPort.stopped	L3	theorem	integration	Excludes effective moves after settlement or policy refusal.
+Coder.System.ResponsesPort.success	L3	theorem	integration	Realizes a measured cycle with the actual matching Session post.
+Coder.System.ResponsesPort.system	L3	definition	integration	Hosts the synchronized transitions and authorization relation.
+Coder.System.ResponsesPort.terminal	L3	theorem	integration	Proves terminal suffixes contain only rejections with no local effect.
+Coder.System.ResponsesPort.wire	L0	definition	integration	Extracts physical launches only.
+Coder.System.ResponsesReplay.agreement	L4	theorem	integration	Relate controller-local settled projections and exact attempt ordinals to the constructed histories.
+Coder.System.ResponsesReplay.blocks	L1	definition	integration	Sequence the continued or exhausted operation scripts.
+Coder.System.ResponsesReplay.cap	L4	theorem	integration	Check exact cap rejection with remaining turns and goal units on the paid history.
+Coder.System.ResponsesReplay.cfg	L0	definition	integration	Four logical turns under a supplied four-cent cap.
+Coder.System.ResponsesReplay.debit	L1	definition	integration	Exclude server failures from the normalized local receipt list.
+Coder.System.ResponsesReplay.done	L2	definition	integration	Apply the second measured settlement on the carried ledger.
+Coder.System.ResponsesReplay.exhaustion	L4	theorem	integration	Exhibit exhaustion without local debit or another logical admission.
+Coder.System.ResponsesReplay.first	L1	definition	integration	Fresh session state for the local replay.
+Coder.System.ResponsesReplay.mid	L2	definition	integration	Apply the first measured settlement to the pending session.
+Coder.System.ResponsesReplay.next	L1	definition	integration	Single paid attempt in the second logical window.
+Coder.System.ResponsesReplay.observations	L1	definition	integration	Project ordered consumed envelopes from the fixture attempt word.
+Coder.System.ResponsesReplay.opened	L3	theorem	integration	Derive logical send authority at the first replay window.
+Coder.System.ResponsesReplay.opening	L1	definition	integration	Specify a first request with one server retry and two possible terminal outcomes.
+Coder.System.ResponsesReplay.priced	L0	definition	integration	Normalized measured sample with an already supplied charge in cents, not a rate calculation.
+Coder.System.ResponsesReplay.request	L1	definition	integration	Bind the pending visit and retry parameters to the supplied session.
+Coder.System.ResponsesReplay.row	L4	definition	integration	Compute a peer cut, its matching ledger projection and final journal counters.
+Coder.System.ResponsesReplay.rows	L4	definition	integration	Enumerate physical observations within one controller and terminal path.
+Coder.System.ResponsesReplay.success	L4	theorem	integration	Build the two-visit recovery-to-payment path through actual port transitions.
+Coder.System.ResponsesReplay.wait	L1	definition	integration	Prepare the pending state whose ticket is separately proved available.
+Coder.System.ResponsesReplay.word	L1	definition	integration	Construct one complete port cycle for the indicated logical and physical identities.
 Coder.System.RestartIsolation.Attempt	L0	definition	first	Encodes a slot and restart as a pair, with no dispatch semantics.
 Coder.System.RestartIsolation.Origin	L3	type	confirmed	Binds a recovery job to its owner with reachable pending session and prior model count obligations.
 Coder.System.RestartIsolation.Origin.saved	L1	definition	first	Applies the existing recovered constructor to one origin; it neither proves consistency nor compares owners.
@@ -6110,6 +6195,16 @@ Coder.System.Veto.late	L3	theorem	integration	Combine denied spending, private d
 Coder.System.Veto.nextPost	L3	definition	integration	Advance the reminded session with a second progress response and supplied charge.
 Coder.System.Veto.observation	L4	definition	integration	Derive the two live Full decision windows from the visit schedule, posted ledger and callback outcome.
 Coder.System.Veto.witness	L4	theorem	integration	Realize a successful first reminder and a second active but exact-cap decision with a spare turn.
+Coder.System.VisitBook.Balance	L3	invariant	integration	Relate pending obligations, ordered dispatch and debit lists, tickets, spending and goal usage across cuts.
+Coder.System.VisitBook.Balance.append	L2	theorem	integration	Compose two exact balance equations at a shared intermediate session.
+Coder.System.VisitBook.Trace	L2	predicate	integration	Keep complete session events over a finite segment.
+Coder.System.VisitBook.complete	L3	theorem	integration	Show local spending completeness requires all segment charges and the opening price flag.
+Coder.System.VisitBook.due	L1	definition	integration	Read the pending visit from session state at an arbitrary cut.
+Coder.System.VisitBook.history	L3	theorem	integration	Propagate ticket and charge conservation over every session segment.
+Coder.System.VisitBook.issue	L0	definition	integration	Select only logical sends, retaining their visit identity.
+Coder.System.VisitBook.one	L3	theorem	integration	Recover exact goal credit and ticket evolution from a single reachable transition.
+Coder.System.VisitBook.payment	L0	definition	integration	Pair the exact logical visit and normalized receipt at posting.
+Coder.System.VisitBook.unique	L3	theorem	integration	Derive distinct paid and outstanding visits from the admission ledger, preserving cache accounting.
 Coder.System.VisitBridge.Entry	L0	type	mixed	Stores visit ID, parent, site and outcome without a frame well-formedness condition.
 Coder.System.VisitBridge.Path	L3	invariant	mixed	History invariant aligning routed continuation, ledger-derived gating, round progression and report windows ending in a clean stop.
 Coder.System.VisitBridge.after	L1	definition	mixed	Chooses post-response classification and reservation or ordinary completion sites by tool flag.
@@ -6839,6 +6934,7 @@ Coder.goalLifecycle	L4	definition	mixed	Produces the full local goal journey for
 Coder.goalPending	L4	definition	confirmed	Evaluates all four pending-input scenarios for both controllers in the foreground profile.
 Coder.goalQuoteBoundary	L4	definition	confirmed	Evaluates both controller profiles below, at and above the protected quote threshold.
 Coder.goalRecovery	L3	definition	confirmed	Exports the same recovery computation under both controller labels across selected crash points.
+Coder.goalRequestRetry	L4	definition	integration	Enumerate four independent controller and retry schedules in observation order.
 Coder.goalResumeModel	L4	definition	confirmed	Compares native and graph saved-goal restarts at three budget and spending boundaries.
 Coder.goalRule	L1	definition	uniform	Computes available goal title and objective space for supplied widths and status sizes.
 Coder.goalRuns	L4	definition	lifecycle	The named native versus reviewed Full fixture observes progress, gated continuation and final goal usage or stopping status across five schedules.

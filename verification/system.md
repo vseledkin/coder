@@ -1585,3 +1585,48 @@ in the Sigil writer. The model freezes edits at the first answer and samples
 authority at specified boundaries. The PTY does not observe private save
 phases, prove filesystem durability or exercise every scope change. The save
 retry witness is separate from these four successful-storage histories.
+
+### One logical request through several physical attempts
+
+[VisitBook](Coder/System/VisitBook.lean) keeps a pending visit at **both** ends
+of a session segment. The opening obligation followed by all sends equals the
+ordered list of posted visits followed by the closing obligation. `unique`
+derives distinctness from the ticket history, not from distinct reply text or
+amounts. The same segment preserves the ledger fold, goal units and cache
+balance. A missing posted price leaves the local total incomplete.
+
+[ResponsesPort](Coder/System/ResponsesPort.lean) starts from an actual send.
+One nonstreaming Responses attempt can return an advised 503 or a normalized,
+measured final reply. `prefixes` retains the operation and session at each
+cut, including a queued answer. `launch_at` derives the live pending visit,
+ordinal, retry count and cumulative wait allowance from the pre-state.
+`accepted` recovers the matching issue, launch, producer and mailbox entry
+before a debit. An exhausted operation instead has an unchanged bill and a
+pending obligation. In `Controls.independent`, after 9 ms of advice against
+an 8 ms allowance, both child machines permit issuing another attempt and
+stuttering locally. The parent forbids it. Checking the children alone would
+miss this failure.
+
+[ResponsesBook](Coder/System/ResponsesBook.lean) threads serial operations
+through one session. `history` counts only consumed successful replies;
+`at_post` proves that each debit belongs to the latest launch, counting all
+prior attempts for the wire position but only settled turns for the visit.
+`no_reopen` rules out a second logical send while the first is outstanding.
+
+[ResponsesReplay](Coder/System/ResponsesReplay.lean) predicts the peer cuts
+in `goal::goal_request_retry`. For both native and reviewed Sigil, a 503 and
+two paid answers yield three POSTs, two starts, one reminder and two debits
+on requests 2 and 3. The four-cent cap stops another turn at 54 of 100 goal
+units. Two 503s exhaust the allowance with no local debit. The receipt encodes
+an absent posting as 0 and a known amount as one plus its micro-USD value.
+Controls change the body, turn, stamp, charge, reminder, usage and stop.
+
+The [Rust observer](../tests/cli/goal.rs) also runs in `foreground_screen`.
+At blocked POSTs and after exit it checks directory and lock identity, lock
+availability, session and transcript metadata, request content, ordered
+trace prefixes, usage and graph exit against the same journal. These are
+samples, not a continuous lock proof or a private activation trace.
+The exhaustion proof stops before Rust parks the goal; only the local debit
+projection agrees with an empty paid history. The test checks the error and
+pause separately. No server invoice, effective sleep, cancellation race,
+stream, tool call, persistence failure or credential change is inferred.

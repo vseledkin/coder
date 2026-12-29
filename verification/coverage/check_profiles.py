@@ -398,7 +398,7 @@ SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
 SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
     'route.catalog': 'd6f59d62e23e0fdfc35316d53b90b993bd65182d918d2a5496bf3591d60d9552',
-    'scope.reconnect': '0b27b061e74f2593597facc11f73db29940fa64579be7a2349fdd25170809ad4',
+    'scope.reconnect': '6cba50e9605a88112642a7935600da6a2a05652cd7f4f36dbc20f48c3d527f7b',
     'voice.multi': '71c1fb340fc66172b1d0d5a86fcf1a69476af9cfa70ed04817c0e313aa111dbd',
 }
 
@@ -485,6 +485,32 @@ def split_probes(lines, index):
         ('scope.reconnect', 'repair', 'before=open pair=ok after=?', 'unknown'),
         ('scope.reconnect', 'repair', 'before=open pair=ok after=closed', 'withhold-replay'),
         ('scope.reconnect', 'slot', 'match=connected space=yes', 'drop-busy'),
+        ('scope.reconnect', 'selection', 'result=changed', 'attenuate-drop-request-clear'),
+        ('scope.reconnect', 'eligibility', 'launch=bash bound=no', 'no-prepare'),
+        ('scope.reconnect', 'eligibility', 'gate=pass launch=bash bound=yes grant=denied', 'prepare-tap'),
+        ('scope.reconnect', 'prepare', 'eligible=no', 'refuse-before-replace'),
+        ('scope.reconnect', 'request', 'weak=gone', 'ended'),
+        ('scope.reconnect', 'install', 'pair=ok eligible=no', 'refuse-after-pair'),
+        ('scope.reconnect', 'pair-finish', 'result=alias-sent reaper=err', 'alias-before-reaper-error'),
+        ('scope.reconnect', 'child', 'mode=restore', 'read-alias'),
+        ('scope.reconnect', 'exit', 'notice=disconnected', 'keep-current'),
+        ('scope.reconnect', 'forward', 'next=invalid', 'stop-invalid'),
+        ('scope.reconnect', 'retry', 'due=no', 'loop'),
+        ('scope.reconnect', 'relay-read', 'record=end send=ok', 'enqueue-end-stop'),
+        ('scope.reconnect', 'relay-connect', 'output=none due=yes replay=write-error', 'receive-detached-after-ready'),
+        ('scope.reconnect', 'relay-next', 'next=end output=failed', 'detach-check-end-age'),
+        ('scope.reconnect', 'probe', 'read=other-error', 'detach'),
+        ('scope.reconnect', 'admission', 'response=ok fields=zero', 'reject-zero-after-echo'),
+        ('scope.reconnect', 'inbox', 'state=item', 'slot-before-poll'),
+        ('scope.reconnect', 'rebind', 'lease=ok entry=owned unlink=ok setup=fail', 'clear-after-unlink'),
+        ('scope.reconnect', 'fresh', 'channel=ok base=positive spawn=ok gap=ok', 'select-new-incomplete'),
+        ('scope.reconnect', 'replay-read', 'packet=totals', 'unknown'),
+        ('scope.reconnect', 'replay-read', 'skip=positive packet=totals', 'ignore-keep-skip'),
+        ('scope.reconnect', 'replay-read', 'skip=positive packet=end', 'stop-no-end'),
+        ('scope.reconnect', 'poll', 'item=gone', 'disconnect-retry'),
+        ('scope.reconnect', 'display', 'paused=yes', 'defer-display'),
+        ('scope.reconnect', 'retention', 'size=over front=root', 'evict-through-root-advance-base'),
+        ('scope.reconnect', 'retention', 'size=fit', 'retain-same-base'),
         ('route.catalog', 'target', 'operation=infer claude=yes gemini=yes separate=no', 'select-messages-strip-v1'),
         ('route.catalog', 'deployment', 'gateway=map gateway-hit=no session-hit=yes', 'keep-model'),
         ('route.catalog', 'credential', 'key=unnamed own=no', 'select-no-credential'),
@@ -509,6 +535,10 @@ def split_probes(lines, index):
     mutations = [
         ('mc:request-mc', 'mc:request-mv', 'local split drift: voice.multi'),
         ('a,b:refuse-changed', 'a,b:pin-b-attempt', 'local split drift: route.catalog'),
+        ('item:slot-before-poll', 'item:poll-before-slot', 'local split drift: scope.reconnect'),
+        ('positive,totals:ignore-keep-skip', 'positive,totals:decrement-only', 'local split drift: scope.reconnect'),
+        ('restore,*,*:read-alias', 'restore,*,*:launch-first', 'local split drift: scope.reconnect'),
+        ('gone,*:unexpected-eof', 'gone,*:finish-end', 'local split drift: scope.reconnect'),
         ('connected,*,*:drop-busy', '*,*,*:drop-busy', 'overlapping split: slot'),
         (' no,no,no:pass-placeholder-check', '', 'incomplete split: address'),
         ('accepted:return-enqueued', 'accepted:agent-honored', 'local split drift: external.permissions'),
@@ -591,9 +621,58 @@ EDGE_RULES = {
                'early:stale>consume keep:valid>keep>consume late:valid>leave>stale>consume '
                'off:valid>leave>valid>configure>clear-agent>bash-off>replay>continue '
                'on:valid>leave>valid>configure>clear-agent>bash-on>replay>continue'),
+    'run-mode': ('bench.rehearsal', 'bench.live',
+                 'live,auth,threshold,image,docker-socket,team-socket,login,cwd',
+                 'benchmarks/trajectory/coordinator.rs:23-44', 'benchmarks/trajectory/coordinator.rs:166-202',
+                 'image:offline>image-only>cli-refuse socket:offline>docker-only>cli-refuse '
+                 'auth:offline>auth>cli-refuse cap:offline>threshold>cli-refuse '
+                 'missing-pair:live>no-pair>cli-refuse missing-team:live>no-team>cli-refuse '
+                 'missing-cap:live>no-threshold>cli-refuse zero:live>experiment-start>zero>guard-refuse>no-image-check '
+                 'missing-key:live>default>key-refuse>no-image-check '
+                 'model-miss:live>codex>probe>auth-refuse>no-image-check '
+                 'host:offline>skip-login>host>skip-team>work>loopback>acp '
+                 'team:offline>skip-login>host>notify>work>loopback>acp '
+                 'pair:offline>skip-login>isolate>skip-team>shadow>loopback>acp '
+                 'isolated:offline>skip-login>isolate>notify>shadow>loopback>acp '
+                 'key:live>default>key-ok>isolate>notify>shadow>api-key>guard>acp '
+                 'codex:live>codex>probe>model-ok>isolate>notify>shadow>codex>guard>acp'),
+    'run-isolation': ('bench.rehearsal', 'bench.live-guard', 'image,client,socket,grader,team,worker,mount',
+                      'benchmarks/trajectory/coordinator.rs:316-355', 'benchmarks/trajectory/coordinator.rs:166-202',
+                      'root:root>unsafe colon:colon>unsafe absent:no-client>refuse '
+                      'socket:client>relative-socket>refuse tag:client>socket>tag>refuse '
+                      'grader:checked>grade-ro>fail>no-start starting:checked>graders-ok>start-fail>no-workers '
+                      'ready:started>open>ready-fail>no-register '
+                      'shell:wrapper>recheck>work-check>no-pull>no-net>bash-rw '
+                      'sealed:ready>register>prompt>drop-peer>grade-ro>seal>sealed-fail>skip-worker-check'),
+    'run-match': ('bench.rehearsal', 'bench.live', 'live,auth,threshold,image,task,limits',
+                  'benchmarks/trajectory/coordinator.rs:46-57', 'benchmarks/trajectory/observe.rs:42-79',
+                  'host:offline>absent-vs-a>reject-mix image:offline>a-vs-b>reject-mix '
+                  'team:offline>same-image>different-team>match mode:same-image>offline-vs-live>reject-mix '
+                  'auth:live>api-key-vs-codex>reject-mix'),
+    'scope-handoff': ('scope.reconnect', 'scope.closed-pair', 'tap,closed,alias,base,output,history',
+                      'src/coderscope/terminal/link.rs:246-262', 'crates/coder-scope/src/live/relay.rs:96-133',
+                      'before:switch>closed>no-pair paired:open>alias>switch>child-ready>inbox>closed>no-history-write '
+                      'drain:open>alias>open>write-one>switch>write-two>install '
+                      'partial:open>alias>open>write-one>write-error>no-install>defer'),
+    'scope-order': ('scope.reconnect', 'scope.alias-busy', 'alias,notice,closed,ready,inbox,disconnected,end',
+                    'crates/coder-scope/src/lib.rs:589-600', 'crates/coder-scope/src/lib.rs:542-588',
+                    'late:eof>repair>ready>enqueue>switch>write-end>draw>busy-drop>poll-disconnect '
+                    'early:eof>poll-disconnect>repair>ready>enqueue>switch>write-end>draw>resume>offer-end '
+                    'full:eof>repair>ready>full-drop>keep-listening'),
+    'scope-restart': ('scope.reconnect', 'scope.relay-end', 'chat,alias,output,age,arrival,slot,selection',
+                      'crates/coder-scope/src/live/relay.rs:36-77', 'crates/coder-scope/src/lib.rs:560-600',
+                      'old-last:switch>sleep-a>attach-b>select-b>replay-a>select-a '
+                      'old-first:switch>sleep-a>replay-a>select-a>attach-b>select-b '
+                      'expired:switch>return-a>attach-b>select-b'),
+    'scope-overlap': ('scope.reconnect', 'scope.alias-resume', 'alias,base,offset,through,cursor,skip,paused',
+                      'crates/coder-scope/src/live/terminal.rs:36-61',
+                      'crates/coder-scope/src/live/terminal.rs:114-155',
+                      'overlap:skip-two>ignore-totals>validate-skip>validate-skip>offer-totals>offer-end '
+                      'invalid:skip-two>ignore-totals>stop-invalid equal:skip-zero>reuse-paused '
+                      'gap:spawn>replace-incomplete>keep-pause'),
 }
 # Only these joins use supported parents. EDGE_RULES fixes the exact IDs.
-LOCAL_EDGES = {'acp-open', 'acp-refresh', 'return'}
+LOCAL_EDGES = {'acp-open', 'acp-refresh', 'return', 'run-mode', 'run-isolation', 'run-match'}
 EDGE_PINS = {
     'consent': '22f9712bf769942fbfb5099304bb6e037c9d8c7d527f81a85dc31a88a465275f',
     'phase': '35aeb2a73b190e94fa6bcb6ae61b9352af8aa03b30d94c4f5d01caf205758ad5',
@@ -605,6 +684,13 @@ EDGE_PINS = {
     'acp-open': 'c152a75f754d6c792bdc94c50827c845c5224104051f88e883a8cc7702b888d4',
     'acp-refresh': '7d39c5872009ccdaa5d77b0dfd87444b9e73f8e8c36ea12e6bee5d1a8d9184c4',
     'return': '4f1682dd236c0b1bab3d6d9ff8454ae9ac08b09af66381f46f7ab41d44868b39',
+    'run-mode': 'ae7acbc522bbd61342169c937d79d28a13ac55a8ac57930a890a23b1bc20c847',
+    'run-isolation': '61619e8c44952b0523544ce9a24adf3c8da7b17e2596f5a1fd69225a5715cc8c',
+    'run-match': 'f4b56b06d757dd154eb0dc149aa0abf773b8a0c13ad7f1ea41171f3a92131970',
+    'scope-handoff': '9581e775399eaee2a31f7ffe3d85e9dbd12273555809306394d09a3793ae484c',
+    'scope-overlap': '409256d8feb73f190d701d65e3d43be609d501cb53470ac96a3f50dde290d03d',
+    'scope-order': '9133af6f2bbe4ee896775ce89f95d73081d99d2e06c1eb39c6dcc2a18fcf0d84',
+    'scope-restart': '6a8157a59f1e7659bea409d36a6c25f3e310ee3f58e6b2640149b157935e3f08',
 }
 
 
@@ -687,6 +773,34 @@ def edge_probes(lines, profiles):
         ('acp-refresh', 'key-name-mismatch>reopen-32000', 'key-name-mismatch>parse', 'wrong ordered paths'),
         ('return', 'leave>stale>consume', 'leave>stale>clear-agent', 'wrong ordered paths'),
         ('return', 'bash-off>replay', 'bash-on>replay', 'wrong ordered paths'),
+        ('run-mode', 'docker-socket,team-socket', 'socket', 'wrong edge fields'),
+        ('run-mode', 'image-only>cli-refuse', 'image-only>host', 'wrong ordered paths'),
+        ('run-mode', 'no-team>cli-refuse', 'no-team>skip-team', 'wrong ordered paths'),
+        ('run-mode', 'experiment-start>zero>guard-refuse', 'zero>cli-refuse', 'wrong ordered paths'),
+        ('run-mode', 'isolate>skip-team>shadow', 'isolate>require-team>shadow', 'wrong ordered paths'),
+        ('run-mode', 'notify>shadow>loopback', 'notify>shadow>api-key', 'wrong ordered paths'),
+        ('run-mode', 'probe>auth-refuse>no-image-check', 'probe>default>key-ok', 'wrong ordered paths'),
+        ('run-isolation', 'socket>tag>refuse', 'socket>tag>pull', 'wrong ordered paths'),
+        ('run-isolation', 'grade-ro>fail>no-start', 'grade-ro>fail>host', 'wrong ordered paths'),
+        ('run-isolation', 'open>ready-fail>no-register', 'open>register>ready-fail', 'wrong ordered paths'),
+        ('run-isolation', 'no-net>bash-rw', 'no-net>bash-ro', 'wrong ordered paths'),
+        ('run-isolation', 'seal>sealed-fail', 'sealed-fail>seal', 'wrong ordered paths'),
+        ('run-match', 'absent-vs-a>reject-mix', 'absent-vs-a>match', 'wrong ordered paths'),
+        ('run-match', 'different-team>match', 'different-team>reject-mix', 'wrong ordered paths'),
+        ('run-match', 'api-key-vs-codex>reject-mix', 'api-key-vs-codex>match', 'wrong ordered paths'),
+        ('scope-handoff', 'alias,base,output', 'alias,output', 'wrong edge fields'),
+        ('scope-handoff', 'child-ready>inbox>closed', 'closed', 'wrong ordered paths'),
+        ('scope-handoff', 'inbox>closed>no-history-write', 'inbox>closed>write-one', 'wrong ordered paths'),
+        ('scope-handoff', 'switch>write-two>install', 'switch>abort', 'wrong ordered paths'),
+        ('scope-order', 'busy-drop>poll-disconnect', 'poll-disconnect>resume', 'wrong ordered paths'),
+        ('scope-order', 'draw>resume>offer-end', 'draw>busy-drop', 'wrong ordered paths'),
+        ('scope-order', 'ready>full-drop', 'ready>accept', 'wrong ordered paths'),
+        ('scope-restart', 'select-b>replay-a>select-a', 'select-b>replay-a>keep-b', 'wrong ordered paths'),
+        ('scope-restart', 'return-a>attach-b', 'retry-a>attach-b', 'wrong ordered paths'),
+        ('scope-overlap', 'through,cursor', 'cursor', 'wrong edge fields'),
+        ('scope-overlap', 'overlap:skip-two', 'overlap:skip-zero', 'wrong ordered paths'),
+        ('scope-overlap', 'ignore-totals>stop-invalid', 'ignore-totals>ignore-invalid', 'wrong ordered paths'),
+        ('scope-overlap', 'replace-incomplete>keep-pause', 'join-across-gap', 'wrong ordered paths'),
         ('image', 'one removable', 'no removable', 'edge review drift'),
     ]
     for edge, old, new, reason in cases:
@@ -701,6 +815,15 @@ def edge_probes(lines, profiles):
                ('acp-open', 'src/sdk/google.rs', 62, 'cfg!(feature = "vertex")', 'true'),
                ('acp-refresh', 'src/config.rs', 594, 'expected.select_model(&next.model);', ''),
                ('return', 'src/console/antigravity.rs', 121, 's.record.agent', 'true'),
+               ('run-mode', 'benchmarks/trajectory/coordinator.rs', 316, 'opts.image.is_some()', 'opts.live'),
+               ('run-mode', 'benchmarks/trajectory/login.rs', 62, 'n > 0.', 'n >= 0.'),
+               ('run-isolation', 'benchmarks/trajectory/sandbox.rs', 39, '"ro"', '"rw"'),
+               ('run-isolation', 'benchmarks/trajectory/sandbox.rs', 48, '--network=none', '--network=bridge'),
+               ('run-match', 'benchmarks/trajectory/observe.rs', 69, ' && profiles.len() == 1', ''),
+               ('scope-handoff', 'src/coderscope/terminal/link.rs', 253, '!closed.load', 'closed.load'),
+               ('scope-order', 'crates/coder-scope/src/lib.rs', 590, 'browser::Browser::incoming', '|_| None'),
+               ('scope-restart', 'src/console.rs', 379, 'if launch', 'if !launch'),
+               ('scope-overlap', 'crates/coder-scope/src/live/terminal.rs', 40, 'feed.source.through()', 'feed.cursor()'),
                # Only the stripped send loses the shared pin. Leave the first send intact.
                ('identity', 'src/transport.rs', 566, 'send(&body)',
                 'self.request("/chat/completions", Some(&body), None)')]
