@@ -341,6 +341,22 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::record_input", "-", "System.DialogReplay.refused", "dialogAccount"),
   ("src/transport.rs::Transport < \\'a >::request_pinned", "-", "System.DialogReplay.selected", "dialogAccount"),
   ("src/session.rs::Session::open", "-", "System.DialogReplay.reopened", "dialogAccount"),
+  ("src/console/antigravity.rs::Console < \\'_ >::external", "-", "System.HandoffReplay.same_refusal", "handoffCut"),
+  ("src/setup/models.rs::revision", "-", "System.HandoffOpen.contrast", "handoffCut"),
+  ("src/antigravity.rs::models", "-", "System.HandoffOpen.exposed", "handoffCut"),
+  ("src/antigravity/wire.rs::Wire::open", "-", "System.HandoffOpen.exposed", "handoffCut"),
+  ("src/antigravity.rs::Agent::new", "-", "System.HandoffOpen.ordered", "handoffCut"),
+  ("src/antigravity.rs::Agent::open", "-", "System.HandoffOpen.finalCut", "handoffCut"),
+  ("src/antigravity.rs::Agent::select", "-", "System.OfferReplay.agreement", "handoffCut"),
+  ("src/antigravity.rs::Agent::prepare", "-", "System.HandoffPrompt.guards", "handoffCut"),
+  ("src/antigravity.rs::Agent::prompt", "-", "System.HandoffPrompt.single", "handoffCut"),
+  ("src/console/antigravity.rs::Console < \\'_ >::external", "-", "System.HandoffReturn.exact_replay", "returnCut"),
+  ("src/setup/models.rs::Target::validate", "-", "System.LeaveGuard.detach", "returnCut"),
+  ("src/console.rs::Console < \\'_ >::slash", "-", "System.HandoffReturn.authorized", "returnCut"),
+  ("src/terminal.rs::replay", "-", "System.ReturnDisplay.sources", "returnCut"),
+  ("src/history/timeline.rs::timeline", "-", "System.ReturnReplay.distinct", "returnCut"),
+  ("src/session.rs::Session::open_locked", "-", "System.ReturnJournal.suffix", "returnCut"),
+  ("src/session.rs::Session::log", "-", "System.ReturnJournal.stable", "returnCut"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

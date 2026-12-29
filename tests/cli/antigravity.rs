@@ -559,3 +559,1386 @@ fn permission_phase() {
     assert_eq!(rows, [vec![7, 8, 0, 9], vec![10, 11, 2, 9]]);
     super::design::observe("permissionPhase.json", &rows);
 }
+
+#[test]
+fn handoff_cut() {
+    handoff::capture();
+}
+
+#[test]
+fn return_cut() {
+    handoff::capture_return();
+}
+
+mod handoff {
+    use super::*;
+    use std::{
+        env,
+        os::unix::{fs::MetadataExt, process::CommandExt},
+        path::Path,
+        time::Instant,
+    };
+    use wait_timeout::ChildExt;
+
+    const LIST: &str = "antigravity.json";
+    const LISTING: &str = r#"["other","twin"]"#;
+    const CASE: &str = "CODER_TEST_HANDOFF_CUT";
+    const ARGS: [&str; 3] = ["--exact", "antigravity::handoff_cut", "--nocapture"];
+    const PREFIX: &str = "HANDOFF_ROW:";
+
+    // Wrap the existing SERVER at its dispatch loop. Keep the actual peer's
+    // parser, replies and ordinary two-chunk turn. Do not log any raw frame.
+    const ENTRY: &str = r#"
+probe = home/'cut'
+(probe/'opens'/str(len(list((probe/'opens').iterdir())))).mkdir()
+assert sys.argv[1:] == ['acp']
+"#;
+    const PROBE: &str = r#"
+import time
+probe = home/'cut'
+case = int((probe/'case').read_text())
+workspace = (home.parent/'work').resolve()
+actual = pathlib.Path.cwd().resolve()
+issued = None
+flags = [0]*11
+flags[0] = actual == workspace and actual != home.resolve()
+flags[1] = 'LOCAL_KEY' not in os.environ and 'CODER_HOME' not in os.environ
+assert flags[0] and flags[1] and not checking
+frames = []
+original_read, original_send = receive, send
+
+def publish(name):
+    assert frame == len(frames)
+    tmp = probe/(name+'.tmp')
+    with tmp.open('x') as out:
+        json.dump([frames,list(map(int,flags))],out)
+    tmp.replace(probe/name)
+
+def hold(name):
+    gate = probe/(name+'.go')
+    assert not gate.exists()
+    publish(name)
+    deadline = time.monotonic()+8
+    while not gate.exists():
+        if time.monotonic() >= deadline: raise TimeoutError()
+        if hasattr(os,'sched_yield'): os.sched_yield()
+    assert gate.read_bytes() == b'go'
+
+def receive():
+    try:
+        packet = original_read()
+    except SystemExit:
+        publish('closed')
+        raise
+    seq, method, params = packet['id'], packet['method'], packet['params']
+    assert type(seq) is int and seq == 1 + sum(i in [1,3,5,7] for i in frames)
+    assert packet == dict(jsonrpc='2.0',id=seq,method=method,params=params)
+    flags[10] |= any(s in json.dumps(packet) for s in ('parked-question','parked-private','parked-answer'))
+    if method == 'initialize':
+        info = dict(name='coder', version=(probe/'version').read_text())
+        assert params == dict(protocolVersion=1,clientCapabilities={},clientInfo=info)
+        frames.append(1)
+    elif method == 'session/new':
+        flags[2] = pathlib.Path(params['cwd']).resolve() == actual == workspace
+        flags[3] = params['mcpServers'] == []
+        assert flags[2] and flags[3] and set(params) == {'cwd','mcpServers'}
+        frames.append(3)
+        hold('new')
+    elif method == 'session/set_config_option':
+        assert issued and params == dict(sessionId=issued,configId='model',value='twin')
+        frames.append(5)
+        hold('set')
+    elif method == 'session/prompt':
+        flags[7] = issued is not None and params['sessionId'] == issued
+        flags[8] = params == dict(sessionId=issued,prompt=[dict(type='text',text='delegate check')])
+        flags[9] += int(not (probe/'voluntary').exists())
+        frames.append(7)
+        hold('prompt')
+        assert flags[7] and flags[8]
+    else: raise AssertionError()
+    return packet
+
+def send(**packet):
+    global model, issued
+    if packet.get('method') == 'session/update':
+        assert method == 'session/prompt'
+        word = 'agent reply ' if frames[-1]==7 else 'twin'
+        update = dict(sessionUpdate='agent_message_chunk',content=dict(type='text',text=word))
+        assert packet['params']==dict(sessionId=issued,update=update)
+        code = 8
+    else:
+        assert packet['id'] == msg['id']
+        result = packet['result']
+        if method == 'initialize':
+            assert result == dict(protocolVersion=1)
+            code = 2
+        elif method == 'session/new':
+            issued = result['sessionId']
+            assert issued and result['private']=='must-not-persist'
+            option = result['configOptions'][0]
+            if case == 3: option['options'] = [dict(value='other')]
+            if case == 7:
+                model = 'twin'
+                option['currentValue'] = model
+            flags[4] = any(o['value']=='twin' for o in option['options'])
+            flags[5] = option['currentValue']=='twin'
+            code = 4
+        elif method == 'session/set_config_option':
+            option = result['configOptions'][0]
+            if case == 4: option['currentValue'] = 'other'
+            flags[6] = option['currentValue']=='twin'
+            code = 6
+        else:
+            assert method == 'session/prompt' and result==dict(stopReason='end_turn')
+            code = 9
+    original_send(**packet)
+    frames.append(code)
+
+publish('entry')
+"#;
+
+    fn install(home: &Path, case: u64) {
+        let probe = home.join("cut");
+        fs::create_dir_all(probe.join("opens")).unwrap();
+        fs::write(probe.join("case"), case.to_string()).unwrap();
+        fs::write(probe.join("version"), env!("CARGO_PKG_VERSION")).unwrap();
+        fs::write(home.join("login"), []).unwrap();
+        fs::write(home.join(LIST), LISTING).unwrap();
+        let logging = "        with (home/'rpc').open('a') as log: log.write(line)";
+        let dispatch = "\nwhile True:\n    msg = receive()";
+        assert_eq!(SERVER.matches(logging).count(), 1);
+        assert_eq!(SERVER.matches(dispatch).count(), 1);
+        let home_line = "home = pathlib.Path.home()";
+        assert_eq!(SERVER.matches(home_line).count(), 1);
+        let script = SERVER
+            .replace(home_line, &format!("{home_line}\n{ENTRY}"))
+            .replace(logging, r#"        assert line.endswith('\n')"#)
+            .replace(dispatch, &format!("\n{PROBE}{dispatch}"));
+        let agy = home.join("agy");
+        fs::write(&agy, script).unwrap();
+        fs::set_permissions(agy, fs::Permissions::from_mode(0o700)).unwrap();
+        // A saved custom list avoids model discovery. Even the base scheme
+        // cannot send HTTP. No native or Google credential is configured.
+        let mut cfg = json!({"provider":"openai-responses","model":"parked","auth":"none","api_base":"offline://fixture"});
+        cfg["connections"] =
+            json!({"native":{"name":"Parked","models":["parked"],"config":cfg.clone()}});
+        cfg["active_connection"] = json!("native");
+        cfg["session_titles"] = json!("off");
+        cfg["next_question"] = json!(false);
+        cfg["project_instructions"] = json!(false);
+        fs::write(home.join("config.json"), cfg.to_string()).unwrap();
+    }
+
+    fn terminal(home: &Path, work: &Path, args: &[&str]) -> Terminal {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_coder"));
+        cmd.env_clear()
+            .current_dir(work)
+            .env("HOME", home)
+            .env("CODER_HOME", home)
+            .env("LOCAL_KEY", "inert-fixture-marker")
+            .env("PATH", home)
+            .args(args);
+        // No duplicate PTY slave handles during finish.
+        Terminal::run(&mut cmd, 36, 220)
+    }
+    fn read(dir: &Path, name: &str) -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    }
+    fn inode(path: &Path) -> (u64, u64) {
+        let m = fs::symlink_metadata(path).unwrap();
+        assert!(!m.is_symlink());
+        (m.dev(), m.ino())
+    }
+    fn replace(home: &Path) {
+        let file = home.join(LIST);
+        let old = inode(&file);
+        let tmp = home.join("replacement");
+        fs::write(&tmp, LISTING).unwrap();
+        fs::rename(tmp, &file).unwrap();
+        assert!(inode(&file) != old && fs::read_to_string(file).unwrap() == LISTING);
+    }
+    fn opens(probe: &Path) -> u64 {
+        fs::read_dir(probe.join("opens")).unwrap().count() as u64
+    }
+    fn marker(probe: &Path, name: &str) {
+        let tmp = probe.join("release.tmp");
+        let target = probe.join(name);
+        assert!(!target.try_exists().unwrap());
+        fs::write(&tmp, b"go").unwrap();
+        fs::rename(tmp, target).unwrap();
+    }
+
+    #[derive(Default, serde::Deserialize)]
+    struct Receipt(Vec<u64>, [u64; 11]);
+    impl Receipt {
+        fn wait(probe: &Path, name: &str) -> Self {
+            let file = probe.join(name);
+            let deadline = Instant::now() + Duration::from_secs(6);
+            while !file.try_exists().unwrap() {
+                assert!(Instant::now() < deadline, "missing peer barrier");
+                std::thread::yield_now();
+            }
+            serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
+        }
+        fn count(&self, kind: u64) -> u64 {
+            self.0.iter().filter(|&&k| k == kind).count() as u64
+        }
+        fn position(&self, kind: u64) -> u64 {
+            self.0
+                .iter()
+                .position(|&k| k == kind)
+                .map_or(0, |n| n as u64 + 1)
+        }
+    }
+
+    #[derive(PartialEq)]
+    struct Parked {
+        transcript: Value,
+        log: Vec<Value>,
+        meta: Value,
+        messages: Option<Vec<u8>>,
+        config: Value,
+        info: Value,
+        directory: (u64, u64),
+    }
+    impl Parked {
+        fn load(dir: &Path) -> Self {
+            let log = fs::read_to_string(dir.join("log/journal.jsonl"))
+                .unwrap()
+                .lines()
+                .map(|s| serde_json::from_str(s).unwrap())
+                .collect();
+            let path = dir.join("messages.json");
+            let messages = path.try_exists().unwrap().then(|| fs::read(path).unwrap());
+            Self {
+                transcript: read(dir, "transcript.json"),
+                log,
+                meta: read(dir, ".state/meta.json"),
+                messages,
+                config: read(dir, "config.json"),
+                info: read(dir, "session.json"),
+                directory: inode(dir),
+            }
+        }
+        fn edited(&self, history: &Value) -> bool {
+            let edits: Vec<_> = self
+                .log
+                .iter()
+                .filter(|e| e["type"] == "context_edit")
+                .collect();
+            self.transcript == *history
+                && self.meta["transcript_edits"] == 1
+                && edits.len() == 1
+                && edits[0]["items_before"] == 0
+                && edits[0]["items_after"] == 3
+                && edits[0]["when"] == "between turns"
+        }
+        fn starts(&self) -> u64 {
+            self.log
+                .iter()
+                .filter(|e| e["type"] == "model_call")
+                .count() as u64
+        }
+    }
+
+    fn show(t: &mut Terminal, work: &Path) -> bool {
+        t.send("twin");
+        t.wait("❯ /model twin");
+        t.send("\r");
+        t.wait("Start Google Antigravity?");
+        t.wait("Start Antigravity in this folder");
+        let s = t.visible();
+        s.contains("twin · Google login")
+            && s.contains("Only continue in a trusted folder.")
+            && s.contains("agy can run tools and workspace hooks under its own rules.")
+            && s.contains("No Coder history is sent.")
+            && s.contains(&format!("{work:?}"))
+            && s.contains("❯ Keep current model")
+    }
+    fn decision(t: &mut Terminal, case: u64) -> (u64, bool) {
+        let cues = [
+            "Connection changed.",
+            "Antigravity access changed.",
+            "did not confirm the selected model",
+            "Google manages this chat",
+        ];
+        let expected = match case {
+            0 => 1,
+            1 | 2 => 2,
+            3 => 3,
+            4 => 4,
+            _ => 5,
+        };
+        if expected != 1 {
+            t.wait(cues[expected - 2]);
+        }
+        t.wait_for("? for shortcuts", "Start Google Antigravity?");
+        let screen = t.visible();
+        let outcome = cues
+            .iter()
+            .position(|s| screen.contains(*s))
+            .map_or(1, |i| i + 2);
+        assert_eq!(outcome, expected);
+        // A refused *selection* must consume its own input. Check which mode
+        // answers a local status command; do not submit another native task.
+        t.send("/status\r");
+        let delegated = "Coder does not meter this session.";
+        let parked = "context edits 1";
+        t.wait(if outcome == 5 { delegated } else { parked });
+        let screen = t.visible();
+        let active = screen.contains(delegated);
+        assert_eq!(active, outcome == 5);
+        if !active {
+            assert!(screen.lines().any(|l| {
+                l.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .windows(2)
+                    .any(|w| w == ["Model", "parked"])
+            }));
+        }
+        t.wait("? for shortcuts");
+        (outcome as u64, active)
+    }
+
+    fn exercise(case: u64) -> Vec<u64> {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().canonicalize().unwrap();
+        let home = base.join("home");
+        let work = base.join("work");
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(&work).unwrap();
+        install(&home, case);
+        let profile = read(&home, "config.json");
+        let listing = home.join(LIST);
+        let original = inode(&listing);
+        let original_listing = fs::read(&listing).unwrap();
+        assert!(
+            original_listing.as_slice() == LISTING.as_bytes()
+                && read(&home, LIST) == json!(["other", "twin"])
+        );
+        let probe = home.join("cut");
+        // Start a real empty session. Reopen the same record after a manual
+        // edit; do not synthesize a native success, request log, or charge.
+        let mut bootstrap = terminal(&home, &work, &[]);
+        bootstrap.wait("Ask anything");
+        bootstrap.finish();
+        let sessions = home.join("sessions");
+        let dir = fs::read_dir(&sessions)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        assert!(read(&dir, "transcript.json")["items"] == json!([]));
+        let history = json!({"items":[
+            {"type":"message","role":"user","content":[{"type":"input_text","text":"parked-question"}]},
+            {"type":"reasoning","encrypted_content":"parked-private"},
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":"parked-answer"}]}
+        ]});
+        fs::write(dir.join("transcript.json"), history.to_string()).unwrap();
+        let mut t = terminal(&home, &work, &["--resume", id]);
+        t.wait("Ask anything");
+        // Require the loaded native picker and linked listing, not only
+        // an initial empty composer frame, before taking the baseline.
+        t.send("\x1bp");
+        t.wait("/model parked");
+        t.wait("/model twin");
+        let native = Parked::load(&dir);
+        let shown = show(&mut t, &work);
+        let edited = native.edited(&history);
+        assert!(
+            edited
+                && shown
+                && native.starts() == 0
+                && native.meta["model_calls"] == 0
+                && native.messages.is_none()
+        );
+        assert!(
+            native.info["id"] == id
+                && native.info["cwd"] == work.to_str().unwrap()
+                && native.config["model"] == "parked"
+                && native.config["auth"] == "none"
+                && native.config["connection_id"] == "native"
+                && native.config["api_base"] == profile["api_base"]
+                && native.meta["transcript_edit_pending"] == true
+        );
+        let unchanged = || assert!(Parked::load(&dir) == native);
+        let start = case != 0;
+        let submit = case >= 6;
+        if case == 1 {
+            replace(&home);
+        }
+        if start {
+            t.send("\x1b[B");
+            t.wait_for("❯ Start Antigravity in this folder", "❯ Keep current model");
+        }
+        let before = opens(&probe) == 0 && !probe.join("entry").try_exists().unwrap();
+        let early = inode(&listing) != original;
+        assert!(before && early == (case == 1));
+        unchanged();
+        t.send("\r");
+        let mut at_set = 0;
+        let mut prefix = Vec::new();
+        let mut barrier = |name: &str, expected: &[u64]| {
+            let read = Receipt::wait(&probe, name);
+            assert!(read.0 == expected && read.0.starts_with(&prefix) && read.1[10] == 0);
+            assert!(opens(&probe) == 1 && read.1[..2] == [1, 1]);
+            if name != "entry" {
+                assert!(read.1[2..4] == [1, 1]);
+            }
+            if name == "prompt" {
+                assert!(read.1[7..10] == [1, 1, 0]);
+            }
+            unchanged();
+            prefix = read.0;
+        };
+        if case >= 2 {
+            barrier("entry", &[]);
+            barrier("new", &[1, 2, 3]);
+            assert!(inode(&listing) == original);
+            marker(&probe, "new.go");
+            if matches!(case, 2 | 4 | 5 | 6) {
+                // Receipt of set, including the returned session binding,
+                // places this cut after a successfully processed session/new.
+                barrier("set", &[1, 2, 3, 4, 5]);
+                assert!(inode(&listing) == original);
+                if case == 2 {
+                    replace(&home);
+                }
+                at_set = if inode(&listing) == original { 1 } else { 2 };
+                assert_eq!(at_set, if case == 2 { 2 } else { 1 });
+                unchanged();
+                marker(&probe, "set.go");
+            }
+        }
+        let (outcome, external) = decision(&mut t, case);
+        // A refused open must already have drained. Conversely, a successful
+        // launch must still own its child before a prompt or explicit quit.
+        assert_eq!(
+            probe.join("closed").try_exists().unwrap(),
+            matches!(case, 2..=4)
+        );
+        assert!(!probe.join("prompt").try_exists().unwrap());
+        unchanged();
+        let mut answer = false;
+        if submit {
+            marker(&probe, "voluntary");
+            t.send("delegate check\r");
+            barrier(
+                "prompt",
+                if case == 7 {
+                    &[1, 2, 3, 4, 7]
+                } else {
+                    &[1, 2, 3, 4, 5, 6, 7]
+                },
+            );
+            marker(&probe, "prompt.go");
+            t.wait("agent reply twin");
+            answer = t.visible().contains("agent reply twin");
+            t.wait_for("? for shortcuts", "esc to interrupt");
+        }
+        if external {
+            assert!(!probe.join("closed").try_exists().unwrap());
+        }
+        let raw = t.finish();
+        assert!(!raw.contains("inert-fixture-marker") && !raw.contains("must-not-persist"));
+        let opened = opens(&probe);
+        assert_eq!(opened, u64::from(case >= 2));
+        let eof = probe.join("closed").try_exists().unwrap();
+        assert_eq!(eof, opened == 1);
+        let peer = if eof {
+            Receipt::wait(&probe, "closed")
+        } else {
+            Receipt::default()
+        };
+        let expected: &[u64] = match case {
+            0 | 1 => &[],
+            3 => &[1, 2, 3, 4],
+            2 | 4 | 5 => &[1, 2, 3, 4, 5, 6],
+            6 => &[1, 2, 3, 4, 5, 6, 7, 8, 8, 9],
+            7 => &[1, 2, 3, 4, 7, 8, 8, 9],
+            _ => unreachable!(),
+        };
+        assert!(peer.0 == expected && peer.0.starts_with(&prefix));
+        let [
+            actual,
+            filtered,
+            cwd,
+            mcp,
+            offered,
+            current,
+            confirmed,
+            owned,
+            exact,
+            automatic,
+            leak,
+        ] = peer.1;
+        assert_eq!([actual, filtered, cwd, mcp], [opened; 4]);
+        assert_eq!(offered, u64::from(case >= 2 && case != 3));
+        assert_eq!(current, u64::from(case == 7));
+        assert_eq!(confirmed, u64::from(matches!(case, 2 | 5 | 6)));
+        assert_eq!([owned, exact], [u64::from(submit); 2]);
+        assert!(answer == submit && automatic == 0 && leak == 0);
+        let changed = inode(&listing) != original;
+        let listed = fs::read(&listing).unwrap() == original_listing
+            && read(&home, LIST) == json!(["other", "twin"]);
+        let end = Parked::load(&dir);
+        let starts = end.starts() - native.starts();
+        let settled = end.meta["model_calls"].as_u64().unwrap()
+            - native.meta["model_calls"].as_u64().unwrap();
+        let parked = end.transcript == native.transcript
+            && end.log == native.log
+            && end.meta == native.meta
+            && end.messages == native.messages;
+        let route = end.config == native.config
+            && end.info == native.info
+            && end.directory == native.directory
+            && fs::read_dir(sessions).unwrap().count() == 1;
+        let same = read(&home, "config.json") == profile
+            && ["auth.json", "models.json", "rpc"]
+                .iter()
+                .all(|name| !home.join(name).try_exists().unwrap());
+        assert!(listed && changed == matches!(case, 1 | 2) && parked && route && same);
+        vec![
+            case,
+            start.into(),
+            submit.into(),
+            edited.into(),
+            shown.into(),
+            before.into(),
+            early.into(),
+            at_set,
+            changed.into(),
+            listed.into(),
+            opened,
+            actual,
+            filtered,
+            peer.count(1),
+            peer.count(2),
+            peer.count(3),
+            cwd,
+            mcp,
+            peer.position(3),
+            peer.position(4),
+            offered,
+            current,
+            peer.count(5),
+            peer.position(5),
+            peer.position(6),
+            confirmed,
+            outcome,
+            external.into(),
+            peer.count(7),
+            peer.position(7),
+            owned,
+            exact,
+            peer.count(8),
+            peer.position(9),
+            answer.into(),
+            peer.0.len() as u64,
+            eof.into(),
+            automatic,
+            leak,
+            starts,
+            settled,
+            parked.into(),
+            route.into(),
+            same.into(),
+        ]
+    }
+
+    // Contain the PTY helper's possible full-screen diagnostics. A successful
+    // zero-test invocation is not evidence: require one numeric packet.
+    pub(super) fn capture() {
+        if let Some(id) = env::var_os(CASE) {
+            assert!(
+                env::args_os()
+                    .skip(1)
+                    .eq(ARGS.map(std::ffi::OsString::from))
+            );
+            assert!(env::var_os("CODER_TEST_RECEIPTS").is_none());
+            let case: u64 = id.to_str().unwrap().parse().unwrap();
+            assert!(case < 8);
+            let row = exercise(case);
+            println!("\n{PREFIX}{}", serde_json::to_string(&row).unwrap());
+            return;
+        }
+        let mut rows = Vec::new();
+        for case in 0u64..8 {
+            let root = tempfile::tempdir().unwrap();
+            let mut worker = Command::new(env::current_exe().unwrap())
+                .args(ARGS)
+                .env_clear()
+                .current_dir(root.path())
+                .env("HOME", root.path())
+                .env("TMPDIR", root.path())
+                .env(CASE, case.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let Ok(Some(status)) = worker.wait_timeout(Duration::from_secs(40)) else {
+                let _ = worker.kill();
+                let _ = worker.wait();
+                panic!("handoff cut {case} stalled");
+            };
+            assert!(status.success(), "handoff cut {case} failed");
+            let out = worker.wait_with_output().unwrap();
+            let mut packets = std::str::from_utf8(&out.stdout)
+                .unwrap()
+                .lines()
+                .filter_map(|l| l.strip_prefix(PREFIX));
+            let row: Vec<u64> =
+                serde_json::from_str(packets.next().expect("missing handoff packet")).unwrap();
+            assert!(row.len() == 44 && row[0] == case && packets.next().is_none());
+            rows.push(row);
+        }
+        receipts::observe("handoffCut.json", &rows);
+    }
+
+    pub(super) fn capture_return() {
+        returning::run();
+    }
+
+    // Each decision starts on a fresh healthy handoff. Never infer a return
+    // from historical PTY bytes or from the final saved model alone.
+    mod returning {
+        use super::*;
+        const OLD: &str = "native amber";
+        const EDIT: &str = "parked-answer";
+        const PRIVATE: &str = "parked-private";
+        const NEW: &str = "agent reply twin";
+        const AGAIN: &str = "agent encore twin";
+        const ONE: &[u64] = &[1, 2, 3, 4, 5, 6, 7, 8, 8, 9];
+        const TWO: &[u64] = &[1, 2, 3, 4, 5, 6, 7, 8, 8, 9, 7, 8, 8, 9];
+        const ROW_STALE: &str = "Connection changed. Reopen /model and select the model again.";
+        const ACTIVE_STALE: &str = "Connection changed. Select a model again.";
+        const DELEGATED: &str = "Coder does not meter this session.";
+        const CALLS: &str = "model calls 0 · tool calls 0 · context edits 1";
+
+        fn configure(home: &Path) -> Value {
+            install(home, 6);
+            let mut cfg = read(home, "config.json");
+            cfg["connections"]["native"]["models"] = json!(["parked", "cobalt"]);
+            fs::write(home.join("config.json"), cfg.to_string()).unwrap();
+            // Extend only this run's peer. Keep the ordinary dispatch and
+            // publish the first and optional second result only after flush.
+            let path = home.join("agy");
+            let mut peer = fs::read_to_string(&path).unwrap();
+            for (from, to) in [
+                (
+                    "'parked-private','parked-answer'",
+                    "'parked-private','parked-answer','native amber'",
+                ),
+                (
+                    "text='delegate check'",
+                    "text=('delegate check' if frames.count(7)==0 else 'delegate again')",
+                ),
+                (
+                    "(probe/'voluntary').exists()",
+                    "(probe/('voluntary' if frames.count(7)==0 else 'follow')).exists()",
+                ),
+                (
+                    "hold('prompt')",
+                    "assert frames.count(7) <= 2\n        hold('prompt' if frames.count(7)==1 else 'again')",
+                ),
+                (
+                    "update('agent reply ')",
+                    "update('agent encore ' if text=='delegate again' else 'agent reply ')",
+                ),
+                (
+                    "word = 'agent reply ' if",
+                    "word = ('agent reply ' if frames.count(7)==1 else 'agent encore ') if",
+                ),
+                (
+                    "frames.append(code)",
+                    "frames.append(code)\n    if code==9: publish('first' if frames.count(7)==1 else 'second')",
+                ),
+            ] {
+                assert_eq!(peer.matches(from).count(), 1);
+                peer = peer.replace(from, to);
+            }
+            fs::write(path, peer).unwrap();
+            cfg
+        }
+
+        fn seed(dir: &Path) -> (Value, [Value; 2]) {
+            assert!(read(dir, "transcript.json")["items"] == json!([]));
+            let edited = json!({"items":[
+                {"type":"message","role":"user","content":[{"type":"input_text","text":"parked-question"}]},
+                {"type":"reasoning","encrypted_content":PRIVATE},
+                {"type":"message","role":"assistant","content":[{"type":"output_text","text":EDIT}]}
+            ]});
+            // Synthetic replay input, not an observed provider completion.
+            // The journal's old public reply is NOT the edited context item.
+            let input = [
+                json!({"kind":"user","text":"parked-question"}),
+                json!({"kind":"assistant","text":OLD}),
+            ];
+            let mut log = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("log/journal.jsonl"))
+                .unwrap();
+            for row in &input {
+                writeln!(log, "{row}").unwrap();
+            }
+            drop(log);
+            fs::write(dir.join("transcript.json"), edited.to_string()).unwrap();
+            (edited, input)
+        }
+
+        // Ctrl-F computes occurrences over the current conversation rows,
+        // excluding its composer. Enter a fresh empty search each time.
+        fn hits(t: &mut Terminal, needle: &str, present: bool) -> u64 {
+            t.send("\x06");
+            t.wait("type to search · enter/n older");
+            t.send(needle);
+            t.wait(&format!("search: {needle}"));
+            t.wait(if present {
+                "1 of 1 · enter/n older"
+            } else {
+                "no match · enter/n older"
+            });
+            let screen = t.visible();
+            assert!(screen.contains(&format!("search: {needle}")));
+            let mut footers = screen
+                .lines()
+                .filter_map(|l| l.split_once(" · enter/n older").map(|(left, _)| left));
+            let left = footers.next().expect("missing search footer");
+            assert!(footers.next().is_none());
+            let count = if left.ends_with("no match") {
+                0
+            } else {
+                left.rsplit_once(" of ").unwrap().1.parse::<u64>().unwrap()
+            };
+            assert_eq!(count, u64::from(present));
+            t.send("\x03");
+            t.wait_for("? for shortcuts", "enter/n older");
+            count
+        }
+
+        fn model(v: &Value) -> u64 {
+            match v.as_str() {
+                Some("parked") => 1,
+                Some("cobalt") => 2,
+                _ => panic!("unexpected native preference"),
+            }
+        }
+
+        fn names(chat: &Parked, home: &Value) -> [u64; 3] {
+            [
+                model(&chat.config["model"]),
+                model(&home["model"]),
+                model(&home["connections"]["native"]["config"]["model"]),
+            ]
+        }
+
+        fn status(t: &mut Terminal, external: bool) -> u64 {
+            let before = t.visible();
+            assert!(!before.contains(DELEGATED) && !before.contains(CALLS));
+            t.send("/status\r");
+            t.wait(if external { DELEGATED } else { CALLS });
+            t.wait("? for shortcuts");
+            let screen = t.visible();
+            if screen.contains(DELEGATED) {
+                assert!(
+                    screen.contains("Antigravity · Google login · twin.")
+                        && !screen.contains(CALLS)
+                );
+                return 3;
+            }
+            assert!(screen.contains(CALLS));
+            let mut choices = screen.lines().filter_map(|line| {
+                let mut words = line.split_whitespace();
+                words.find(|&w| w == "Model")?;
+                words.next()
+            });
+            let code = model(&json!(choices.next().unwrap()));
+            assert!(choices.next().is_none());
+            code
+        }
+
+        fn file(probe: &Path, name: &str) -> bool {
+            probe.join(name).try_exists().unwrap()
+        }
+
+        fn sample(probe: &Path, name: &str, frames: &[u64]) -> Receipt {
+            let r = Receipt::wait(probe, name);
+            assert!(r.0 == frames && r.1[10] == 0 && r.1[9] == 0 && opens(probe) == 1);
+            r
+        }
+
+        fn prompt(
+            t: &mut Terminal,
+            probe: &Path,
+            dir: &Path,
+            work: &Path,
+            baseline: &Parked,
+        ) -> (bool, bool) {
+            t.send("\x1bp");
+            t.wait("/model parked");
+            t.wait("/model cobalt");
+            t.wait("/model twin");
+            assert!(show(t, work));
+            assert_eq!(opens(probe), 0);
+            t.send("\x1b[B");
+            t.wait_for("❯ Start Antigravity in this folder", "❯ Keep current model");
+            t.send("\r");
+            let new = sample(probe, "new", &ONE[..3]);
+            assert!(Parked::load(dir) == *baseline);
+            marker(probe, "new.go");
+            let set = sample(probe, "set", &ONE[..5]);
+            assert!(Parked::load(dir) == *baseline);
+            marker(probe, "set.go");
+            t.wait("Google manages this chat");
+            t.wait("? for shortcuts");
+            assert!(!file(probe, "prompt"));
+            marker(probe, "voluntary");
+            t.send("delegate check\r");
+            let call = sample(probe, "prompt", &ONE[..7]);
+            let bound = new.1[..4] == [1; 4] && set.1[4..6] == [1, 0] && call.1[6] == 1;
+            assert!(bound && call.1[7..9] == [1, 1] && Parked::load(dir) == *baseline);
+            marker(probe, "prompt.go");
+            let end = sample(probe, "first", ONE);
+            t.wait(NEW);
+            t.wait_for("? for shortcuts", "esc to interrupt");
+            let first =
+                end.1 == call.1 && end.count(7) == 1 && end.count(8) == 2 && end.count(9) == 1;
+            assert!(first && !file(probe, "closed") && Parked::load(dir) == *baseline);
+            (bound, first)
+        }
+
+        fn invalidate(home: &Path, bytes: &[u8]) {
+            let tmp = home.join("replacement");
+            let path = home.join("config.json");
+            let old = inode(&path);
+            fs::write(&tmp, bytes).unwrap();
+            fs::rename(tmp, &path).unwrap();
+            assert!(old != inode(&path));
+        }
+
+        fn choose(t: &mut Terminal, target: &str) -> (u64, bool) {
+            t.send("\x1bp");
+            t.wait("/model cobalt");
+            t.wait("/model parked");
+            t.wait("/model twin");
+            t.send(target);
+            t.wait_for(&format!("❯ /model {target}"), "/model twin");
+            let view = t.visible();
+            let picked = match (
+                view.contains("❯ /model parked"),
+                view.contains("❯ /model cobalt"),
+            ) {
+                (true, false) => 1,
+                (false, true) => 2,
+                _ => panic!("ambiguous native pick"),
+            };
+            t.send("\r");
+            t.wait("Leave Antigravity?");
+            t.wait("Return to Coder");
+            let view = t.visible();
+            let warning = view.contains(concat!(
+                "Its messages stay with Google. ",
+                "Resume the parked Coder conversation without importing them?"
+            )) && view.contains("❯ Keep Antigravity")
+                && view.contains("Return to Coder");
+            assert!(warning);
+            (picked, warning)
+        }
+
+        fn answer(t: &mut Terminal, target: &str, leave: bool, stale: bool) -> u64 {
+            t.send("\r");
+            let notice = format!("{target} · high");
+            if leave {
+                if stale {
+                    t.wait(ROW_STALE);
+                } else {
+                    t.wait(OLD);
+                    t.wait(&notice);
+                }
+            }
+            t.wait_for("? for shortcuts", "Leave Antigravity?");
+            let screen = t.visible();
+            let outcome = if screen.contains(ROW_STALE) {
+                3
+            } else if screen.contains(OLD) && screen.contains(&notice) {
+                2
+            } else {
+                1
+            };
+            assert_eq!(
+                outcome,
+                if !leave {
+                    1
+                } else if stale {
+                    3
+                } else {
+                    2
+                }
+            );
+            outcome
+        }
+
+        fn follow(t: &mut Terminal, probe: &Path, stale: bool) -> u64 {
+            assert!(
+                !file(probe, "closed")
+                    && !file(probe, "again")
+                    && !t.visible().contains(ACTIVE_STALE)
+            );
+            marker(probe, "follow");
+            t.send("delegate again\r");
+            if stale {
+                t.wait(ACTIVE_STALE);
+            } else {
+                let r = sample(probe, "again", &TWO[..11]);
+                assert!(r.1[7..9] == [1, 1]);
+                marker(probe, "again.go");
+                sample(probe, "second", TWO);
+                t.wait(AGAIN);
+            }
+            t.wait_for("? for shortcuts", "esc to interrupt");
+            let screen = t.visible();
+            match (screen.contains(AGAIN), screen.contains(ACTIVE_STALE)) {
+                (true, false) => 1,
+                (false, true) => 2,
+                _ => panic!("ambiguous delegated challenge"),
+            }
+        }
+
+        fn identity(before: &Parked, after: &Parked) -> bool {
+            before.directory == after.directory
+                && ["id", "cwd", "agent"]
+                    .iter()
+                    .all(|&k| before.info[k] == after.info[k])
+                && before.meta["session_id"].is_string()
+                && before.meta["session_id"] == after.meta["session_id"]
+                && [
+                    "connection_id",
+                    "provider",
+                    "auth",
+                    "api_base",
+                    "api_key_env",
+                    "gateway",
+                    "workdir",
+                    "migration_id",
+                ]
+                .iter()
+                .all(|&k| before.config[k] == after.config[k])
+        }
+
+        fn intact(before: &Parked, after: &Parked) -> bool {
+            before.transcript == after.transcript
+                && before.messages == after.messages
+                && before.log == after.log
+        }
+
+        fn imported(chat: &Parked) -> bool {
+            let data = serde_json::to_string(&(
+                &chat.transcript,
+                &chat.log,
+                &chat.config,
+                &chat.info,
+                &chat.meta,
+            ))
+            .unwrap();
+            [
+                "delegate check",
+                "delegate again",
+                "agent reply",
+                "agent encore",
+                "must-not-persist",
+            ]
+            .iter()
+            .any(|&word| data.contains(word))
+        }
+
+        fn calls(chat: &Parked) -> u64 {
+            chat.meta["model_calls"].as_u64().unwrap()
+        }
+
+        fn exercise(case: u64) -> Vec<u64> {
+            let target = if case == 1 { "parked" } else { "cobalt" };
+            let target_code = model(&json!(target));
+            let leave = matches!(case, 1..=3);
+            let stale = matches!(case, 3 | 4);
+            let challenge = matches!(case, 0 | 3 | 4);
+            let tmp = tempfile::tempdir().unwrap();
+            let base = tmp.path().canonicalize().unwrap();
+            let home = base.join("home");
+            let work = base.join("work");
+            let probe = home.join("cut");
+            fs::create_dir(&home).unwrap();
+            fs::create_dir(&work).unwrap();
+            let original = configure(&home);
+            let config = home.join("config.json");
+            let list = inode(&home.join(LIST));
+            let mut bootstrap = terminal(&home, &work, &[]);
+            bootstrap.wait("Ask anything");
+            bootstrap.finish();
+            let sessions = home.join("sessions");
+            let dir = fs::read_dir(&sessions)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            let id = dir.file_name().unwrap().to_str().unwrap();
+            let (history, input) = seed(&dir);
+            let mut t = terminal(&home, &work, &["--resume", id]);
+            t.wait(OLD);
+            t.wait("? for shortcuts");
+            let baseline = Parked::load(&dir);
+            let seeded = baseline.edited(&history)
+                && baseline
+                    .log
+                    .windows(2)
+                    .filter(|w| *w == input.as_slice())
+                    .count()
+                    == 1
+                && baseline.meta["transcript_edit_pending"] == true;
+            assert!(
+                seeded
+                    && baseline.messages.is_none()
+                    && baseline.info["id"] == id
+                    && baseline.info["cwd"] == work.to_str().unwrap()
+                    && baseline.config["connection_id"] == "native"
+                    && baseline.config["auth"] == "none"
+                    && baseline.config["api_base"] == original["api_base"]
+                    && baseline.starts() == 0
+                    && calls(&baseline) == 0
+                    && names(&baseline, &original) == [1; 3]
+            );
+            let initial_old = hits(&mut t, OLD, true);
+            let initial_edit = hits(&mut t, EDIT, false);
+            let (bound, first) = prompt(&mut t, &probe, &dir, &work, &baseline);
+            let active_old = hits(&mut t, OLD, false);
+            let active_new = hits(&mut t, NEW, true);
+            let (picked, warning) = choose(&mut t, target);
+            assert_eq!(picked, target_code);
+            let before = inode(&config);
+            let bytes = fs::read(&config).unwrap();
+            assert!(read(&home, "config.json") == original);
+            if stale {
+                invalidate(&home, &bytes);
+            }
+            t.send("\x1b[B");
+            t.wait_for("❯ Return to Coder", "❯ Keep Antigravity");
+            if !leave {
+                t.send("\x1b[A");
+                t.wait_for("❯ Keep Antigravity", "❯ Return to Coder");
+            }
+            // Sample *after* the external replacement. Even Leave → parked
+            // should publish the native preference, not just unpark a banner.
+            let chat_config = dir.join("config.json");
+            let consent_home = inode(&config);
+            let consent_chat = inode(&chat_config);
+            let changed = consent_home != before;
+            let equal = fs::read(&config).unwrap() == bytes;
+            let held = Parked::load(&dir) == baseline
+                && !file(&probe, "closed")
+                && !file(&probe, "again")
+                && sample(&probe, "first", ONE).count(9) == 1;
+            assert!(held && equal && changed == stale && inode(&home.join(LIST)) == list);
+            let outcome = answer(&mut t, target, leave, stale);
+            let early = file(&probe, "closed");
+            assert_eq!(early, outcome == 2);
+            let controller = status(&mut t, outcome != 2);
+            assert_eq!(controller, if outcome == 2 { target_code } else { 3 });
+            let native = controller != 3;
+            // A fresh /status is ordered after the command. A status update
+            // from replay alone can precede /model and its two atomic saves.
+            let published_home = inode(&config) != consent_home;
+            assert_eq!(published_home, native);
+            let published_chat = inode(&chat_config) != consent_chat;
+            assert_eq!(published_chat, native);
+            let after_old = hits(&mut t, OLD, native);
+            let after_edit = hits(&mut t, EDIT, false);
+            let after_new = hits(&mut t, NEW, !native);
+            let after_private = hits(&mut t, PRIVATE, false);
+            if native {
+                let notice = format!("{target} · high");
+                // The native banner is above the old reply; the slash-command
+                // notice must be below it, not just in the idle footer.
+                let view = t.visible();
+                let (_, below) = view.split_once(OLD).unwrap();
+                let (result, _) = below.split_once(CALLS).unwrap();
+                assert!(result.lines().any(|l| l.trim() == notice));
+            }
+            let live = Parked::load(&dir);
+            let home_live = read(&home, "config.json");
+            let models = names(&live, &home_live);
+            let mut expected = original.clone();
+            if native {
+                expected["model"] = json!(target);
+                expected["connections"]["native"]["config"]["model"] = json!(target);
+            }
+            assert!(
+                models == [if native { target_code } else { 1 }; 3]
+                    && home_live == expected
+                    && intact(&baseline, &live)
+                    && identity(&baseline, &live)
+            );
+            if !native {
+                assert!(live == baseline);
+            }
+            let follow_up = if challenge {
+                assert!(!native);
+                follow(&mut t, &probe, stale)
+            } else {
+                0
+            };
+            assert_eq!(
+                follow_up,
+                match case {
+                    0 => 1,
+                    3 | 4 => 2,
+                    _ => 0,
+                }
+            );
+            let again = hits(&mut t, AGAIN, follow_up == 1);
+            let pre_quit = file(&probe, "closed");
+            assert_eq!(pre_quit, early);
+            // Historical bytes can catch a printed marker, never prove replay.
+            let raw = t.finish();
+            assert!(!raw.contains("must-not-persist") && !raw.contains("inert-fixture-marker"));
+            let opened = opens(&probe);
+            let drained = file(&probe, "closed");
+            assert!(drained && opened == 1);
+            let closed = fs::read(probe.join("closed")).unwrap();
+            let peer = Receipt::wait(&probe, "closed");
+            let leak = peer.1[10];
+            let exact = peer.0 == (if follow_up == 1 { TWO } else { ONE })
+                && peer.1 == [1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0]
+                && file(&probe, "again") == (follow_up == 1)
+                && file(&probe, "second") == (follow_up == 1);
+            assert!(exact);
+            let end = Parked::load(&dir);
+            let joined = read(&home, "config.json");
+            let starts = end.starts() - baseline.starts();
+            let settled = calls(&end) - calls(&baseline);
+            let items = end.transcript["items"].as_array().unwrap();
+            let public = [0usize, 2]
+                .into_iter()
+                .filter(|&i| items.get(i) == Some(&history["items"][i]))
+                .count() as u64;
+            let private = items.get(1) == Some(&history["items"][1]);
+            let foreign = imported(&end);
+            let unchanged = intact(&baseline, &end);
+            let same = identity(&baseline, &end);
+            let saved = names(&end, &joined) == models && joined == expected && end == live;
+            assert!(
+                unchanged
+                    && same
+                    && saved
+                    && !foreign
+                    && public == 2
+                    && private
+                    && starts == 0
+                    && settled == 0
+            );
+            let mut restart = terminal(&home, &work, &["--resume", id]);
+            restart.wait(OLD);
+            restart.wait("? for shortcuts");
+            let restored = status(&mut restart, false);
+            assert_eq!(restored, models[0]);
+            let restart_old = hits(&mut restart, OLD, true);
+            let restart_edit = hits(&mut restart, EDIT, false);
+            let restart_new = hits(&mut restart, NEW, false);
+            let restart_again = hits(&mut restart, AGAIN, false);
+            assert_eq!(hits(&mut restart, PRIVATE, false), 0);
+            restart.finish();
+            let last = Parked::load(&dir);
+            let profile = read(&home, "config.json");
+            // Keep the failed byte-for-byte journal prediction observable.
+            // A clean explicit resume, unlike refresh, adds exactly one
+            // session marker bound to this chat without posting any work.
+            let preserved = |last: &Parked, profile: &Value| {
+                end.transcript == last.transcript
+                    && end.messages == last.messages
+                    && identity(&end, last)
+                    && names(last, profile) == models
+                    && profile == &joined
+                    && !imported(last)
+                    && fs::read_dir(&sessions).unwrap().count() == 1
+            };
+            let appended = |last: &Parked, n: usize| {
+                last.log
+                    .strip_prefix(end.log.as_slice())
+                    .is_some_and(|tail| {
+                        tail.len() == n
+                            && tail.iter().all(|row| {
+                                row["type"] == "session"
+                                    && row["kind"] == "session"
+                                    && row["schema"] == 1
+                                    && row["resumed"] == true
+                                    && row["id"] == id
+                                    && row["path"] == json!(dir)
+                                    && row["version"] == env!("CARGO_PKG_VERSION")
+                            })
+                    })
+            };
+            let idle = |last: &Parked| {
+                opens(&probe) == opened
+                    && fs::read(probe.join("closed")).unwrap() == closed
+                    && last.starts() == 0
+                    && calls(last) == 0
+                    && !last.log.iter().any(|v| {
+                        v["type"] == "usage"
+                            || matches!(v["kind"].as_str(), Some("request_start" | "model_call"))
+                    })
+                    && inode(&home.join(LIST)) == list
+                    && fs::read_to_string(home.join(LIST)).unwrap() == LISTING
+                    && ["rpc", "auth.json", "models.json"]
+                        .iter()
+                        .all(|&f| !file(&home, f))
+            };
+            let first_saved = preserved(&last, &profile);
+            let durable = intact(&end, &last) && first_saved;
+            let quiet = idle(&last);
+            let once = appended(&last, 1);
+            assert!(!durable && first_saved && once && quiet);
+            let mut repeat = terminal(&home, &work, &["--resume", id]);
+            repeat.wait(OLD);
+            repeat.wait("? for shortcuts");
+            let second = status(&mut repeat, false);
+            assert_eq!(second, models[0]);
+            let second_old = hits(&mut repeat, OLD, true);
+            let second_edit = hits(&mut repeat, EDIT, false);
+            let second_new = hits(&mut repeat, NEW, false);
+            let second_again = hits(&mut repeat, AGAIN, false);
+            assert_eq!(hits(&mut repeat, PRIVATE, false), 0);
+            repeat.finish();
+            let final_chat = Parked::load(&dir);
+            let second_saved = preserved(&final_chat, &read(&home, "config.json"));
+            let twice = appended(&final_chat, 2) && final_chat.log.starts_with(&last.log);
+            let second_quiet = idle(&final_chat);
+            assert!(second_saved && twice && second_quiet);
+            vec![
+                case,
+                target_code,
+                leave.into(),
+                challenge.into(),
+                seeded.into(),
+                initial_old,
+                initial_edit,
+                bound.into(),
+                first.into(),
+                active_old,
+                active_new,
+                picked,
+                warning.into(),
+                changed.into(),
+                equal.into(),
+                held.into(),
+                outcome,
+                early.into(),
+                controller,
+                after_old,
+                after_edit,
+                after_new,
+                after_private,
+                models[0],
+                models[1],
+                models[2],
+                follow_up,
+                again,
+                pre_quit.into(),
+                opened,
+                peer.count(3),
+                peer.count(5),
+                peer.count(7),
+                peer.count(8),
+                peer.count(9),
+                peer.0.len() as u64,
+                drained.into(),
+                exact.into(),
+                leak,
+                starts,
+                settled,
+                items.len() as u64,
+                public,
+                private.into(),
+                foreign.into(),
+                unchanged.into(),
+                same.into(),
+                saved.into(),
+                restored,
+                restart_old,
+                restart_edit,
+                restart_new,
+                restart_again,
+                durable.into(),
+                quiet.into(),
+                published_home.into(),
+                published_chat.into(),
+                first_saved.into(),
+                (last.log.len() - end.log.len()) as u64,
+                once.into(),
+                second,
+                second_old,
+                second_edit,
+                second_new,
+                second_again,
+                (final_chat.log.len() - end.log.len()) as u64,
+                twice.into(),
+                second_saved.into(),
+                second_quiet.into(),
+            ]
+        }
+
+        pub(super) fn run() {
+            const KEY: &str = "CODER_TEST_RETURN_CUT";
+            const RUN: [&str; 3] = ["--exact", "antigravity::return_cut", "--nocapture"];
+            const TAG: &str = "RETURN_ROW:";
+            if let Some(raw) = env::var_os(KEY) {
+                assert!(
+                    env::args_os().skip(1).eq(RUN.map(std::ffi::OsString::from))
+                        && env::var_os("CODER_TEST_RECEIPTS").is_none()
+                );
+                let case: u64 = raw.to_str().unwrap().parse().unwrap();
+                assert!(case < 5);
+                let row = exercise(case);
+                println!("\n{TAG}{}", serde_json::to_string(&row).unwrap());
+                return;
+            }
+            // Keep Terminal::wait's screen diagnostics out of the producer.
+            let mut rows = Vec::new();
+            for case in 0u64..5 {
+                let tmp = tempfile::tempdir().unwrap();
+                let mut child = Command::new(env::current_exe().unwrap())
+                    .args(RUN)
+                    .env_clear()
+                    .env(KEY, case.to_string())
+                    .current_dir(tmp.path())
+                    .env("HOME", tmp.path())
+                    .env("TMPDIR", tmp.path())
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .process_group(0)
+                    .spawn()
+                    .unwrap();
+                let Ok(Some(status)) = child.wait_timeout(Duration::from_secs(45)) else {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("return cut {case} timed out");
+                };
+                assert!(status.success(), "return cut {case} failed");
+                let out = child.wait_with_output().unwrap();
+                let mut packets = std::str::from_utf8(&out.stdout)
+                    .unwrap()
+                    .lines()
+                    .filter_map(|l| l.strip_prefix(TAG));
+                let row: Vec<u64> =
+                    serde_json::from_str(packets.next().expect("missing return packet")).unwrap();
+                assert!(row.len() == 69 && row[0] == case && packets.next().is_none());
+                rows.push(row);
+            }
+            receipts::observe("returnCut.json", &rows);
+        }
+    }
+}

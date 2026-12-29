@@ -1755,6 +1755,114 @@ an idle callback racing a prompt. Neither receipt nor approval proves command
 execution, enforcement by the external agent, termination, hooks, billing or
 privacy inside the agent. `external.permissions` remains open.
 
+### What leaves a parked chat?
+
+**The workspace path and the transcript have different disclosure rules.**
+For a new external selection the dialog includes the target and workspace
+in its hint, defaulting to Keep. Narrow screens can truncate that hint. [Opening](Coder/System/HandoffOpen.lean) requires eligibility,
+a fresh typed row, affirmative consent and another fresh sample before
+launch. Launch exposes the working directory to the process. An observed
+`session/new` exposes the same path in the protocol, with no MCP servers
+in this profile. The final check controls installation. It cannot take
+back either earlier disclosure. In particular, two “Connection changed”
+errors can return to the same parked chat with different peer histories.
+A selected-session count is not a process or request count.
+
+[Negotiation](Coder/System/HandoffOptions.lean) separates the offered
+models in `session/new` from those in `session/set_config_option`. The
+choice must be offered initially. If not already current, the reply must
+confirm it as current. **It can disappear from that reply’s offers and
+still be installed.** Using the initial offers at preparation would then
+permit an incorrect prompt if the drain has room and no update for that
+session arrived. Preparation instead checks the live cache. An update
+for the same session can restore agreement; a foreign update cannot.
+Even 128 harmless updates exhaust the drain because the empty poll counts.
+A failed prepare disconnects the child but keeps the external selection.
+It does not authorize a native retry.
+
+[Prompt admission](Coder/System/HandoffPrompt.lean) joins the actual
+installed picker to an explicit, ordinary draft submission and the
+permission loop. A prompt needs a matching revision, no cap, no drops and
+successful preparation. Every accepted affirmative packet, including one
+still queued, has an earlier pending question, the installed session,
+the prompt stamp, an offered one-shot choice and an affirmative decision.
+Echoing the same RPC id is insufficient. This proves a local decision,
+not execution by the peer. [Isolation](Coder/System/OfferReturn.lean)
+compares two runs: changing only parked items while holding resolved text
+and the control inputs fixed changes only the parked list. This covers
+failures as well as sends. A person can still explicitly submit earlier
+text; the same recall index need not denote the same text in two chats.
+
+**Return is not model application.** With the same parked items and
+native samples, different delegated prompts, permissions and replies
+produce the same return projection at equal idle cuts. A broken peer
+is not consent to leave. [Native return](Coder/System/HandoffReturn.lean)
+requires a valid native row before the question and again after Leave,
+plus successful menu, settings and control restoration. A failed check
+after the dialog blocks replay. A failure at the model command
+can instead leave a replayed chat and a rejected command. The target
+argument must match; even success here proves no later switch or send.
+
+[Lease composition](Coder/System/LeaveLease.lean) uses the checking key
+of the reachable refresh machine, not a session name or process id alone.
+Its metadata fast path needs separate coherence assumptions for the saved
+ledger and for transcript contents. Equal billing does not imply equal
+text. [Changed revisions](Coder/System/LeaveReload.lean) exclude that fast
+path: successful return refreshes both views under the same owner, with no
+assumption of old cache equality. The disk transcript is a supplied
+observation, not derived from the ledger.
+
+These are normalized local decisions for one new handoff, one ordinary
+submission and a typed native return. No inference of Google account,
+executable identity or physical directory identity from the path and
+listing revision is valid. Nor is this a sandbox: a launched peer can
+access files. Isolation compares runs with the stated common inputs;
+it does not cover a peer modifying the parked store, all editor origins,
+malformed frames, legacy selection, arbitrary reconnects or credential
+use inside another process.
+
+[OfferLease.joined](Coder/System/OfferLease.lean) (L4) composes the two
+negotiation replies with permission state, refresh, successful preliminary
+configuration on reload and the return decision. It requires all samples
+to describe the same acquisition, the ledger **after** any recovery and
+a still-typed choice with a nonempty local model command. Checking a key
+does not establish those premises. A failed busy reclaim is outside the
+proof: restoring a choice as `/model NAME` text can lose the destination.
+A later Enter can select a name on the active agent instead of returning.
+This requires another submission, not an automatic retry. Removal of the
+parked directory can instead lead to a new native session.
+
+[ReturnDisplay](Coder/System/ReturnDisplay.lean) separates the refreshed
+inference items from the independent journal read for terminal replay.
+With full thinking off, the modeled text projection filters private and
+context-only entries. A failed read can give no rows even with intact
+inference items. Replay invocation is not proof of delivery, rendering,
+recall contents or a stable principal between checks.
+
+**Two local PTY tests** use a synthetic stdio agent and no real account.
+[handoffCut](Coder/System/HandoffReplay.lean) checks 352 fields over eight
+openings, including byte-identical listing replacement on either side of
+launch. [returnCut](Coder/System/ReturnReplay.lean) checks Keep, same-model
+Leave, a different native model, and Leave or Keep after byte-identical
+home replacement. A real edit changes the inference answer but not the
+older public journal answer. The tests search current rows, check peer
+traffic and saved artifacts, and observe both preference file replacements
+even for the same model. Successful local I/O and these UI and file
+observations are fixture assumptions or predictions, not implementation
+proofs of rendering, atomic persistence or provider behavior.
+
+**Failed prediction retained.** The initial forecast expected the journal
+unchanged on explicit resume (field 53, zero-based). The first test stopped
+at that assertion. Diagnostic runs found an extra `session` record in all
+five cases. Comparing the original forecast with the extended runs gives
+270 matches and those five differences. [ReturnJournal](Coder/System/ReturnJournal.lean)
+now proves a clean reopen appends one marker for the same chat without
+changing the text projection. The revised comparison retains the equality
+probe (false) and checks two reopens, exact prefix, owner-bound suffix,
+unchanged transcript and messages, and no new work (345 fields in all).
+That correction is informed by observation, not an independent prediction.
+The fixtures and proofs exclude pending recovery on these two reopens.
+
 ### Which login did this request use?
 
 For a direct, explicit-plan Responses destination, distinguish three questions:

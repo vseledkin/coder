@@ -4375,6 +4375,158 @@ Coder.System.Handoff.row	L4	definition	confirmed	Serializes the actual four succ
 Coder.System.Handoff.snapshot	L0	definition	first	Serializes fields and converts cost units from one supplied Saved value; no recovery or restart is executed.
 Coder.System.Handoff.stages	L4	definition	confirmed	Executes recovered foreground state through capped refusal, uncapped submission and renewed capped attempt.
 Coder.System.Handoff.witnesses	L4	theorem	confirmed	Checks model consistency, surviving unknown spend and exact lifetime counts along concrete restart paths.
+Coder.System.HandoffOpen.Attempt	L2	type	integration	Samples one typed external row, named project, eligibility, three listing cuts, consent and a conditional opening history.
+Coder.System.HandoffOpen.Block	L0	type	integration	Names the four ordered reasons to refuse before opening a child.
+Coder.System.HandoffOpen.Controls.choice	L2	definition	integration	Supplies a viable synthetic choice whose three listing samples agree on revision and membership but not exact ordering or contents.
+Coder.System.HandoffOpen.Controls.cuts	L2	theorem	integration	Separates early rejection, child-only exposure, peer read without a session, live model mismatch, stale final refusal and installation.
+Coder.System.HandoffOpen.Controls.prompt	L3	theorem	integration	Compares stale inaccessibility with the actual selected model and session continuing through a prompt whose label also occurs in native history.
+Coder.System.HandoffOpen.Controls.swapped	L2	theorem	integration	Varying the synthetic account, executable or directory separately changes the concrete recipient without changing the projected exposure sequence.
+Coder.System.HandoffOpen.Exposure	L0	type	integration	Distinguishes the named project at child launch from the project argument read at session creation.
+Coder.System.HandoffOpen.Listing	L1	type	integration	Captures an observed listing revision and model labels without assuming an identity or atomic generation.
+Coder.System.HandoffOpen.Live	L1	type	integration	Records the returned normalized session, offered models and resulting current model, not an authenticated account.
+Coder.System.HandoffOpen.Opening	L1	type	integration	Distinguishes no launch, launch before peer read, peer read without a valid session, and a cooperative session reply.
+Coder.System.HandoffOpen.Ordered	L2	invariant	integration	Constrains the disclosure history to the correct ordered project prefix and binds its length to admission and peer progress.
+Coder.System.HandoffOpen.Outcome	L1	type	integration	Classifies the stopping cut without treating a returned or rejected session as installed.
+Coder.System.HandoffOpen.Ready	L2	predicate	integration	States the independent requirements through live agreement before the last listing sample, including exact session and model labels.
+Coder.System.HandoffOpen.Recipient	L0	type	integration	Supplies independent synthetic account, executable and physical directory labels only for the stronger observer.
+Coder.System.HandoffOpen.Report	L1	type	integration	Keeps the decision and the ordered exposure list separate so refusal does not imply no disclosure.
+Coder.System.HandoffOpen.access	L3	definition	integration	Projects the installed session, selected model and actual picker into a fresh permission loop, with no route on refusal.
+Coder.System.HandoffOpen.agreement	L2	theorem	integration	Characterizes reaching the last check for a particular agreed session as exactly stale final refusal or installation for that session.
+Coder.System.HandoffOpen.agrees	L1	definition	integration	Requires the chosen model both to be offered by the peer and to be current after local selection.
+Coder.System.HandoffOpen.allowed	L1	theorem	integration	Pre-open admission requires eligibility, two successful listing checks and explicit yes.
+Coder.System.HandoffOpen.approval	L3	theorem	integration	Relates an affirmative queue head after installation to the actual session, permission question, offered option and positive answer occurrence.
+Coder.System.HandoffOpen.audit	L1	definition	integration	Decorates each disclosure with a supplied physical recipient without changing the controller inputs.
+Coder.System.HandoffOpen.both	L1	definition	integration	Lists child launch then peer receipt of session creation for the same project label.
+Coder.System.HandoffOpen.bridge	L3	theorem	integration	Successful installation has both exposures and yields exactly PermissionLoop.initial with the picker derived from the actual row and final listing.
+Coder.System.HandoffOpen.continuation	L3	theorem	integration	A successful continuation is equivalent to an installed session and a valid run of the existing permission loop for that route.
+Coder.System.HandoffOpen.contrast	L3	theorem	integration	The same listing loss before versus after open produces identical parked pickers and no access but strictly different disclosure lengths.
+Coder.System.HandoffOpen.denied	L3	theorem	integration	All noninstalled outcomes preserve the native-only picker and deny permission-loop access.
+Coder.System.HandoffOpen.exposed	L2	theorem	integration	Nonempty effects require and suffice for successful pre-open guards and actual child launch, independent of later selection.
+Coder.System.HandoffOpen.finalCut	L2	theorem	integration	After live agreement only final freshness determines installation versus staleness and both preserve disclosure.
+Coder.System.HandoffOpen.frame	L3	theorem	integration	Every accepted continuation frames native history, preserves the selected model and derives live and final guards and the loop invariant.
+Coder.System.HandoffOpen.fresh	L1	definition	integration	Checks the row revision and chosen model membership at one listing sample.
+Coder.System.HandoffOpen.guard	L1	definition	integration	Short-circuits ineligible commands, stale initial rows, declined dialogs and stale post-dialog rows before opening.
+Coder.System.HandoffOpen.installed	L2	theorem	integration	Installation of the specified session is equivalent to pre-final readiness and final revision and model membership.
+Coder.System.HandoffOpen.irreversible	L2	theorem	integration	Changing only the final listing cannot change any earlier project disclosure.
+Coder.System.HandoffOpen.ordered	L2	theorem	integration	Every modeled opening outcome satisfies the ordered disclosure invariant.
+Coder.System.HandoffOpen.parked	L2	theorem	integration	Opening alone preserves the native transcript and adds no external prompts, including after a late refusal.
+Coder.System.HandoffOpen.picker	L2	definition	integration	Installs the selected model through AgentPicker.start only after local acceptance, without counting failed launches as selected sessions.
+Coder.System.HandoffOpen.ready	L2	theorem	integration	Connects independent pre-final requirements to pre-open guards and the matching peer reply and model agreement.
+Coder.System.HandoffOpen.resume	L3	definition	integration	Gates PermissionLoop.run on access to the installed selection even for the empty continuation.
+Coder.System.HandoffOpen.route	L3	definition	integration	Constructs the permission route from the parked native list, actual row model and returned session label.
+Coder.System.HandoffOpen.run	L2	definition	integration	Evaluates the ordered chooser, consent, launch, peer read, live agreement and final installation cuts with durable effect observations.
+Coder.System.HandoffOpen.selected	L3	theorem	integration	Characterizes access to a supplied route and state by exact installed ID, parked history, chosen model and initial loop state.
+Coder.System.HandoffOpen.unbound	L2	theorem	integration	Even a successful installation has inequivalent recipient-labeled histories that erase to the same controller-visible exposure trace.
+Coder.System.HandoffOptions.Case	L2	type	integration	Records local opening guards, normalized new-session data, conditional set reply and the final local listing separately.
+Coder.System.HandoffOptions.Controls.branches	L2	theorem	integration	Checks no call on decline, initial absence or already-current selection, wrong confirmation, final local staleness and the dropped-offer branch.
+Coder.System.HandoffOptions.Controls.counterexample	L3	theorem	integration	Distinguishes real installation followed by disconnection from both an invented prompt and a spurious installation refusal.
+Coder.System.HandoffOptions.Controls.dropped	L2	definition	integration	Supplies a viable installation with an initially offered model confirmed but omitted by the set reply.
+Coder.System.HandoffOptions.Controls.reordered	L2	theorem	integration	A real set request may return a different list with the same membership at every label.
+Coder.System.HandoffOptions.Controls.updates	L3	theorem	integration	Checks foreign and conflicting updates, restoration before the first empty poll and the resumed permission decisions on the selected route.
+Coder.System.HandoffOptions.Dropped	L2	predicate	integration	Identifies an issued set request, confirming current, missing replacement offer and fresh final local listing.
+Coder.System.HandoffOptions.Options	L1	type	integration	Represents normalized nonlegacy model options with a current label independent of membership.
+Coder.System.HandoffOptions.Ordinary	L2	predicate	integration	States resolved ordinary input, matching revision and absent cap before live preparation, without assuming its success.
+Coder.System.HandoffOptions.Restores	L2	predicate	integration	Requires room for an empty poll and both membership and current agreement in the final owned update.
+Coder.System.HandoffOptions.Selection	L1	type	integration	Separates the optional configuration call, resulting option state and success of selection.
+Coder.System.HandoffOptions.Stable	L2	predicate	integration	Assumes membership equivalence between new and post-selection option sets, not equal order or stable later updates.
+Coder.System.HandoffOptions.cache	L2	definition	integration	Supplies the actual live post-selection offers and current label to the preparation side of the interface.
+Coder.System.HandoffOptions.converge	L3	theorem	integration	A matching pending replacement suffices for identical whole prompt runs on the two prepare inputs, even on failure.
+Coder.System.HandoffOptions.correspondence	L3	theorem	integration	For stable offered sets proves report equality and complete optional prompt result equality with both existing projections.
+Coder.System.HandoffOptions.discrepancy	L2	theorem	integration	Characterizes exactly when the real installation would be reported as a live mismatch by reusing the final cache at opening.
+Coder.System.HandoffOptions.dispatch	L3	theorem	integration	Uses the actual installed pair and ordinary input to reduce arbitrary permission continuations to the live preparation decision.
+Coder.System.HandoffOptions.drain	L2	theorem	integration	Preserves the selected agreement test across any common update prefix given the same membership, session and current label.
+Coder.System.HandoffOptions.evidence	L2	definition	integration	Combines initial membership evidence with resulting current for opening only, not a live cache snapshot.
+Coder.System.HandoffOptions.first	L3	theorem	integration	Determines the first prompt or offline state exactly from restoration on a dropped offer and ordinary submission.
+Coder.System.HandoffOptions.foreign	L1	theorem	integration	No last matching update exists exactly when all supplied sessions differ.
+Coder.System.HandoffOptions.framed	L3	theorem	integration	Every returned result has a real installation and satisfies the existing editor framing and permission validity invariants including disconnection.
+Coder.System.HandoffOptions.installed	L2	theorem	integration	Installation requires pre-open guards, initial membership, resulting current, original peer session and fresh final local listing.
+Coder.System.HandoffOptions.lastOwned	L1	theorem	integration	Locates the last matching update occurrence by its session and the entirely foreign suffix.
+Coder.System.HandoffOptions.lastState	L2	theorem	integration	Relates the existing update fold to replacement by the final owned update or preservation of the starting live snapshot.
+Coder.System.HandoffOptions.latest	L1	definition	integration	Finds the rightmost pending update belonging to the given session.
+Coder.System.HandoffOptions.loss	L2	theorem	integration	Equates the dropped-offer condition with a genuine installation lacking post-selection membership.
+Coder.System.HandoffOptions.noFallback	L3	theorem	integration	Absent restoration leaves the installed model selected but offline with the parked native history and no prompt or accepted packet.
+Coder.System.HandoffOptions.oldEmpty	L2	theorem	integration	Any single-snapshot installation necessarily passes empty preparation for its own model.
+Coder.System.HandoffOptions.opening	L2	theorem	integration	Matches the operational selection report to the old opening report on the evidence projection, including its two exposure labels.
+Coder.System.HandoffOptions.owner	L3	theorem	integration	Binds any actual delegation to the installed session and model, singleton submitted text, original native list and valid permission state.
+Coder.System.HandoffOptions.pick	L1	definition	integration	Specializes the selection rule to the initial session and chosen row using the conditional answer.
+Coder.System.HandoffOptions.prepareGap	L2	theorem	integration	Characterizes evidence-only preparation success versus real failure by lost offer, available budget and no owned update.
+Coder.System.HandoffOptions.projects	L3	theorem	integration	Every actual delegated permission trace projects to the same result in the evidence-only prompt model, including after restoration.
+Coder.System.HandoffOptions.promptGap	L3	theorem	integration	Gives the exact first ordinary submission conditions for an evidence-only prompt instead of the actual disconnection.
+Coder.System.HandoffOptions.repair	L2	theorem	integration	Equates live preparation after a dropped offer with bounded last-owned restoration.
+Coder.System.HandoffOptions.report	L2	definition	integration	Checks the opening guard, actual selection success and final local freshness before installation, separate from preparation.
+Coder.System.HandoffOptions.request	L2	definition	integration	Projects the set request only if the guarded opening reached live selection.
+Coder.System.HandoffOptions.run	L3	definition	integration	Binds opening access from negotiation evidence and drives the ordinary editor decision from the live cache on that same permission route.
+Coder.System.HandoffOptions.sameAccess	L3	theorem	integration	Selected membership stability preserves the entire optional route and picker pair across opening projections.
+Coder.System.HandoffOptions.samePrepare	L2	theorem	integration	Selected membership stability preserves the bounded preparation test through the same pending list.
+Coder.System.HandoffOptions.sameReport	L2	theorem	integration	Selected membership stability alone permits use of the final snapshot for the opening result.
+Coder.System.HandoffOptions.select	L1	definition	integration	Checks initial offer first, takes the already-current shortcut or replaces options on set and checks only the returned current.
+Coder.System.HandoffOptions.selected	L1	theorem	integration	Selection succeeds precisely with initial membership and resulting current equal to the requested model.
+Coder.System.HandoffOptions.sent	L2	theorem	integration	The guarded set call occurs exactly for an initially offered noncurrent model and carries the actual session and target.
+Coder.System.HandoffOptions.separation	L2	theorem	integration	No single old attempt for the selected model can preserve both this installed report and the failed empty preparation.
+Coder.System.HandoffOptions.view	L2	definition	integration	Projects a choice and offer list to the old opening interface without changing session, row, local checks or resulting current.
+Coder.System.HandoffPrompt.Authorized	L3	predicate	integration	States opening agreement, final listing, editor admission, prompt revision, cap, drain limit and updated live model requirements independently of the evaluator.
+Coder.System.HandoffPrompt.Controls.bound	L3	theorem	integration	Checks the last possible successful empty poll after 127 benign updates against disconnection after 128 on the same installed selection.
+Coder.System.HandoffPrompt.Controls.copyDetected	L3	theorem	integration	A faulty encoder prepending parked messages breaks two-run equality despite equal submitted text and unchanged in-memory history.
+Coder.System.HandoffPrompt.Controls.edit	L2	definition	integration	Supplies an idle ordinary draft context with fixed normalized labels for excluded forms.
+Coder.System.HandoffPrompt.Controls.owned	L3	theorem	integration	Contrasts a foreign callback and an owned one sharing an RPC ID through actual modeled reads, and rules out another prompt or failed installation.
+Coder.System.HandoffPrompt.Controls.question	L1	definition	integration	Offers persistent and one-shot options on a synthetic request with an independently varying session label.
+Coder.System.HandoffPrompt.Controls.recalled	L3	theorem	integration	Explicit recall agrees with equal typed text but a fixed recall index does not fix the submitted label; missing Enter or entry cannot delegate.
+Coder.System.HandoffPrompt.Controls.refusals	L3	theorem	integration	Checks editor restrictions, stale revision, cap, foreign updates, independent live mismatches and recovery before the last prepare poll.
+Coder.System.HandoffPrompt.Controls.replies	L2	definition	integration	Exercises repeated RPC labels, foreign and matching sessions, report before answer, two peer reads and cancellation.
+Coder.System.HandoffPrompt.Draft	L1	type	integration	Distinguishes directly supplied text from an explicit earlier draft selection by position.
+Coder.System.HandoffPrompt.Form	L0	type	integration	Classifies normalized text as ordinary, blank, bang or slash for this slice.
+Coder.System.HandoffPrompt.Framed	L3	invariant	integration	Preserves the native list and external selection, with exactly the installed prompt or empty exposure and permission histories on guard refusal.
+Coder.System.HandoffPrompt.Input	L2	type	integration	Collects normalized editor observations, revision sample, cap and pending model updates at the prompt boundary.
+Coder.System.HandoffPrompt.Origin	L0	type	integration	Names draft and non-draft input sources, erasing unrelated payloads.
+Coder.System.HandoffPrompt.Result	L3	type	integration	Pairs an editor disposition with the resulting permission loop state on the installed picker.
+Coder.System.HandoffPrompt.Update	L1	type	integration	Records a normalized configuration update with its session, offered models and current model.
+Coder.System.HandoffPrompt.Verdict	L1	type	integration	Distinguishes non-admission, stale revision, cap, disconnection and one model-bound prompt proposal.
+Coder.System.HandoffPrompt.applyUpdate	L1	definition	integration	Applies the normalized model snapshot only when the update belongs to the original peer session.
+Coder.System.HandoffPrompt.callback	L1	definition	integration	Excludes further client submissions from the permission suffix.
+Coder.System.HandoffPrompt.commute	L2	theorem	integration	Changing only the parked list in state and route commutes with each non-prompt permission event, including invalid steps.
+Coder.System.HandoffPrompt.delegated	L3	theorem	integration	Gives necessary and sufficient admission and actual resume conditions for a delegated result with the resolved text and selected model.
+Coder.System.HandoffPrompt.finish	L3	definition	integration	Runs one ordinary text submission and a callback-only suffix on the supplied route and state, or records a pre-send refusal.
+Coder.System.HandoffPrompt.framed	L3	theorem	integration	Establishes the history and selection invariant for every returned result, including guard refusals.
+Coder.System.HandoffPrompt.guards	L3	theorem	integration	Derives all prompt requirements and the exact session from real installation access and normalized editor input in both directions.
+Coder.System.HandoffPrompt.judge	L3	definition	integration	Checks ordinary editor eligibility, stored revision, cap and prepared live model before proposing the route-specific prompt.
+Coder.System.HandoffPrompt.liftFinish	L3	theorem	integration	Lifts transcript substitution across the first prompt and callback suffix or a guard refusal for the corresponding installed initial state.
+Coder.System.HandoffPrompt.mismatch	L3	theorem	integration	Failed preparation leaves the external route selected but offline, with parked native history and no prompt.
+Coder.System.HandoffPrompt.noninterference	L3	theorem	integration	Equal resolved text and coupled opening and callback inputs change only the parked list in the complete optional result.
+Coder.System.HandoffPrompt.ordinary	L1	definition	integration	Requires explicit idle submission of an ordinary draft without attachments or model selection.
+Coder.System.HandoffPrompt.packet	L3	theorem	integration	Binds every read or queued packet to its actual issue and answer and characterizes approval by installed session, first prompt, offered option and yes.
+Coder.System.HandoffPrompt.prepared	L2	definition	integration	Replays bounded configuration updates from the opening reply before checking membership and current model agreement.
+Coder.System.HandoffPrompt.repark	L3	definition	integration	Changes only the parked field of the full editor and permission result.
+Coder.System.HandoffPrompt.replace	L2	definition	integration	Substitutes the native field of a permission loop picker while retaining external state and both packet histories.
+Coder.System.HandoffPrompt.resolve	L1	definition	integration	Obtains explicit text directly or by checked lookup for an explicitly recalled earlier draft.
+Coder.System.HandoffPrompt.retained	L1	theorem	integration	No sequence of normalized configuration updates can change the installed session identifier.
+Coder.System.HandoffPrompt.run	L3	definition	integration	Executes editor admission and permission processing on the actual access pair from opening, with no independent re-selection.
+Coder.System.HandoffPrompt.single	L3	theorem	integration	A delegated trace has one prompt, the original native list, the installed session and selected model, and valid permission state.
+Coder.System.HandoffPrompt.stale	L3	theorem	integration	Revision mismatch preserves the installed ready state with no delegated or native prompt and no accepted permission replies.
+Coder.System.HandoffPrompt.stream	L2	theorem	integration	Extends the parked-list substitution law over arbitrary non-prompt callback schedules.
+Coder.System.HandoffPrompt.unchanged	L2	theorem	integration	Any successful callback-only suffix preserves the complete picker.
+Coder.System.HandoffPrompt.visible	L3	theorem	integration	Hiding only the parked list yields identical results for two runs coupled at resolved text and all remaining inputs.
+Coder.System.HandoffReplay.Cut	L0	type	integration	Distinguishes eight synthetic picker decisions and live reply schedules.
+Coder.System.HandoffReplay.Frame	L0	type	integration	Names the projected request and response kinds on the cooperating stdio fixture.
+Coder.System.HandoffReplay.attempt	L2	definition	integration	Binds the displayed row and three listing samples to the decision and live session.
+Coder.System.HandoffReplay.frames	L1	definition	integration	Constructs ordered complete frame expectations for an optional selection and optional two-chunk prompt.
+Coder.System.HandoffReplay.initial	L1	definition	integration	Chooses normalized offers and current model from a successful new-session reply.
+Coder.System.HandoffReplay.negotiated	L1	definition	integration	Projects confirmation or refusal on the stable-offer test domain.
+Coder.System.HandoffReplay.ordinal	L1	definition	integration	Projects first occurrence to a one-based position, reserving zero for absence.
+Coder.System.HandoffReplay.outcome	L1	definition	integration	Encodes dismissal, stale listing and installation observations independently of process entry.
+Coder.System.HandoffReplay.response	L3	definition	integration	Runs the actual permission loop on typed fixture text only when explicitly submitted.
+Coder.System.HandoffReplay.row	L3	definition	integration	Joins launch disclosure, model selection, prompt and parked-history projections with explicit environment and storage expectations.
+Coder.System.HandoffReplay.same_refusal	L3	theorem	integration	Equal stale-selection diagnostics hide different launch and session disclosure histories without either sending a prompt.
+Coder.System.HandoffReplay.setting	L1	definition	integration	Predicts a selection request only for an offered but noncurrent model.
+Coder.System.HandoffReplay.submit	L1	definition	integration	Requests explicit ordinary text only on the two prompt schedules.
+Coder.System.HandoffReturn.Consent	L2	predicate	integration	States the authorization conditions required before leaving an external selection.
+Coder.System.HandoffReturn.Replay	L1	type	integration	Records the restored inference items and an optional command target, not a completed conversion.
+Coder.System.HandoffReturn.authorized	L3	theorem	integration	Derives latest native text, session and workspace agreement, consent and the final checked target together.
+Coder.System.HandoffReturn.exact_replay	L3	theorem	integration	Characterizes both the refreshed items and command result on the preserved frame.
+Coder.System.HandoffReturn.idle	L1	definition	integration	Tests whether the permission loop has returned control without a pending question.
+Coder.System.HandoffReturn.independent	L4	theorem	integration	Compares two distinct delegated and permission histories at equal idle cuts for a common parked chat.
+Coder.System.HandoffReturn.late_failure	L3	theorem	integration	Distinguishes an invalidation after replay from the same invalidation while still delegated.
+Coder.System.HandoffReturn.projection	L3	theorem	integration	Eliminates the external data from the native return except for the control cut.
+Coder.System.HandoffReturn.replay	L2	definition	integration	Composes delegated prompt completion, idle refresh and explicit detachment before a command check.
 Coder.System.Hierarchy.Area	L0	type	second	Five navigation labels, not a behavioral relation among the areas.
 Coder.System.Hierarchy.Domain	L1	type	second	Local schema for one ownership record, without checking uniqueness or completeness.
 Coder.System.Hierarchy.defaults	L1	definition	mixed	Registers the local fallback classification for each module, not review of its declarations.
@@ -4595,6 +4747,39 @@ Coder.System.Lease.serial	L3	theorem	writer	Shows current-holder writes agree wi
 Coder.System.Lease.snapshot	L0	definition	mixed	Encodes saved calls, usage, scaled cost, model count and supplied exits.
 Coder.System.Lease.system	L3	definition	writer	Ties epoch-checked publication to the session restart transition.
 Coder.System.Lease.witnesses	L4	theorem	writer	Model restart and contention histories with spending and controller outcomes for the named session profile.
+Coder.System.LeaveChallenge.changed	L3	theorem	integration	Challenges stale cached text, changed revision, forced reload and a different session identity.
+Coder.System.LeaveChallenge.choose	L2	definition	integration	Supplies three successful validations around explicit Leave and restored console settings.
+Coder.System.LeaveChallenge.cuts	L3	theorem	integration	Separates pre-replay vetoes from late target, argument and credential failures.
+Coder.System.LeaveChallenge.good	L1	definition	integration	Supplies one eligible native target sample.
+Coder.System.LeaveChallenge.replaced	L1	definition	integration	Replaces only the revision while keeping target and credential status fixed.
+Coder.System.LeaveChallenge.test	L3	definition	integration	Runs a real delegated permission schedule before evaluating the native return.
+Coder.System.LeaveChallenge.witness	L3	theorem	integration	Exhibits reachable reclamation and successful return after delegated disconnection while rejecting an older key.
+Coder.System.LeaveGuard.Allowed	L1	predicate	integration	States required target and revision identity, current-route compatibility and credential eligibility.
+Coder.System.LeaveGuard.Coherent	L2	predicate	integration	Makes cached text agreement an explicit assumption only on the metadata fast path.
+Coder.System.LeaveGuard.Idle	L1	type	integration	Couples the forced refresh bit and checks with the native transcript sampled on disk.
+Coder.System.LeaveGuard.Pick	L1	type	integration	A native row paired with whether it identifies the current route.
+Coder.System.LeaveGuard.Request	L2	type	integration	Combines a native selection, dialog, restoration results and a later model-command attempt.
+Coder.System.LeaveGuard.Sample	L1	type	integration	Models one validation observation including scope, refresh compatibility and credential eligibility.
+Coder.System.LeaveGuard.Stop	L0	type	integration	Classifies the first exit denial before the replay cut.
+Coder.System.LeaveGuard.allowed	L1	theorem	integration	Validation checks exactly the permitted scope and eligibility conditions.
+Coder.System.LeaveGuard.attempted	L2	theorem	integration	Binds a successful command check to both the original typed row and the supplied argument.
+Coder.System.LeaveGuard.command	L1	definition	integration	Checks the selected argument and validates the row at the later command cut.
+Coder.System.LeaveGuard.detach	L2	theorem	integration	Characterizes the complete guard for detaching the peer before model application.
+Coder.System.LeaveGuard.latest	L2	theorem	integration	Successful coherent reads identify the disk contents and require the same session and workspace.
+Coder.System.LeaveGuard.read	L2	definition	integration	Chooses between cached and reloaded native text using the shared idle refresh result.
+Coder.System.LeaveGuard.stop	L1	definition	integration	Orders validation, explicit Leave, repeat validation and console restoration prerequisites.
+Coder.System.LeaveGuard.validate	L1	definition	integration	Tests row identity, current-route compatibility and sampled eligibility.
+Coder.System.LeaveLease.exitAt	L3	definition	integration	Permits the delegated return check only for the currently checking lease key.
+Coder.System.LeaveLease.guard	L3	theorem	integration	Successful return requires readiness of the same key, consent and a successful native read.
+Coder.System.LeaveLease.idleInput	L2	definition	integration	Samples force from the requesting process rather than an independent console flag.
+Coder.System.LeaveLease.owned	L3	theorem	integration	Joins reachable lock identity and ledger coherence to a separate transcript coherence rely at return.
+Coder.System.LeaveLease.stale	L3	theorem	integration	Excludes every nonchecking key even when the peer and native validation would permit replay.
+Coder.System.LeaveLease.status	L2	definition	integration	Evaluates the shared refresh outcome under the selected key.
+Coder.System.LeaveReload.Controls.compare	L3	theorem	integration	Shows agreement after revision change, disagreement without fast-path coherence and refusal on incompatible reloads.
+Coder.System.LeaveReload.Controls.readBack	L3	definition	integration	Exercises the real lease and delegated return checks for a supplied cached history and callback schedule.
+Coder.System.LeaveReload.discard	L3	theorem	integration	Reduces a changed-revision return to the reload result, actual checking key, idle cut and exit guards.
+Coder.System.LeaveReload.erase	L4	theorem	integration	Different cached transcripts and permission histories cannot affect return under a changed revision and common disk observation.
+Coder.System.LeaveReload.repair	L3	theorem	integration	Successful return after revision change repairs both native projections without assuming either cached value current.
 Coder.System.Levels.Level	L0	type	confirmed	Enumeration of the available abstraction labels, not a classification decision.
 Coder.System.Levels.label	L0	definition	confirmed	Maps each abstraction constructor to a display string.
 Coder.System.Levels.resolve	L0	definition	confirmed	Returns the optional override or its supplied fallback by option elimination.
@@ -5082,6 +5267,15 @@ Coder.System.Observe.shown_bound	L2	theorem	mixed	Derives source and reader curs
 Coder.System.Observe.stop	L1	definition	mixed	One local shutdown update seals the link and closes the reader.
 Coder.System.Observe.sync	L3	definition	mixed	Carries producer retention loss into the stream snapshot reader.
 Coder.System.Observe.sync_safe	L2	theorem	mixed	Only needs snapshot acceptance or prior prefix for accuracy, independent of the loss bit.
+Coder.System.OfferLease.attempt	L3	definition	integration	Blocks the return path before the Leave guard if reconfiguring the newly reloaded route fails.
+Coder.System.OfferLease.disconnected	L3	theorem	integration	Demonstrates actual offer loss, refused early configuration, Keep and successful changed-revision return.
+Coder.System.OfferLease.joined	L4	theorem	integration	Derives permission-loop validity, ready lock evidence, ledger view, inference items, consent and independent timeline for split negotiation.
+Coder.System.OfferLease.replaced	L4	theorem	integration	Discards both old caches on changed revisions even when installation dropped the selected offer.
+Coder.System.OfferReplay.agreement	L3	theorem	integration	The two-stage selection agrees on opening effects, the session and model of each setting request and all subsequent prompt results.
+Coder.System.OfferReplay.sample	L2	definition	integration	Separates normalized new-session options from conditional setting replies on the eight opening schedules.
+Coder.System.OfferReplay.stable	L2	theorem	integration	Proves stable offer membership and equality to the original evidence projection for each schedule.
+Coder.System.OfferReturn.inward	L4	theorem	integration	At a common idle cut, changing the live selection, offer cache and callback history cannot change the native return decision.
+Coder.System.OfferReturn.outward	L3	theorem	integration	Varying native items with equal explicit text changes only the parked list, including failed or refused schedules and unstable offers.
 Coder.System.OwnerChallenge.Checks.again	L1	definition	integration	Extends the return-to-ancestor schedule with a reservation at the next journal position and a send.
 Coder.System.OwnerChallenge.Checks.ancestor	L4	theorem	integration	Exhibits a reachable base branch cycle restoring the old grant and turn but rejecting the old occurrence before a new send.
 Coder.System.OwnerChallenge.Checks.back	L1	definition	integration	Scripts revocation, two adjacent splits, equal-policy regrant and a fresh goal command after a posting.
@@ -6557,6 +6751,37 @@ Coder.System.RetryScreen.retry	L0	definition	integration	Constructs the second p
 Coder.System.RetryScreen.row	L4	definition	integration	Predicts observable transport, screen and accounting fields across controller choices.
 Coder.System.RetryScreen.samples	L1	definition	integration	Encodes actual enqueue and cancellation rather than unsent editor text.
 Coder.System.RetryScreen.waits	L1	definition	integration	Selects the two countdown interventions.
+Coder.System.ReturnDisplay.Entry	L0	type	integration	Separates ordinary text entries from private and context-only records in a normalized journal.
+Coder.System.ReturnDisplay.Native	L1	type	integration	Keeps separate the active inference items, timeline rows and optional checked command target.
+Coder.System.ReturnDisplay.different	L2	theorem	integration	The same inference items can produce distinct log projections including an empty one on read failure.
+Coder.System.ReturnDisplay.isolated	L4	theorem	integration	Varying split negotiation and callbacks preserves requested log and command at equal idle cuts with a common journal.
+Coder.System.ReturnDisplay.restore	L2	definition	integration	Joins the independently observed log with the restored native view.
+Coder.System.ReturnDisplay.sources	L3	theorem	integration	Couples the checking key and coherent transcript to the separately sampled timeline on successful return.
+Coder.System.ReturnDisplay.text	L1	definition	integration	Projects one eligible user or assistant row with full thinking disabled.
+Coder.System.ReturnDisplay.timeline	L1	definition	integration	Filters supplied rows in order and models an empty log on read failure.
+Coder.System.ReturnDisplay.visible	L3	definition	integration	Computes the rows requested at return, not a rendering acknowledgement.
+Coder.System.ReturnJournal.Record	L0	type	integration	Distinguishes a normalized timeline entry from a clean explicit resume for a specific chat.
+Coder.System.ReturnJournal.Saved	L1	type	integration	Retains chat identity separately from inference items and journal entries.
+Coder.System.ReturnJournal.foreign	L2	theorem	integration	Shows that correct row counts and text alone cannot identify the resumed chat.
+Coder.System.ReturnJournal.lines	L1	definition	integration	Projects timeline inputs without exposing session markers as text.
+Coder.System.ReturnJournal.reopen	L2	definition	integration	Appends one session marker on a clean explicit local reopen.
+Coder.System.ReturnJournal.repeatOpen	L2	definition	integration	Iterates successful explicit resumes of the same saved chat.
+Coder.System.ReturnJournal.stable	L3	theorem	integration	Joins the native restoration projection to positive journal growth after any nonempty sequence of resumes.
+Coder.System.ReturnJournal.suffix	L2	theorem	integration	Proves ordered prefix preservation with exactly one same-chat marker per reopen and unchanged timeline inputs.
+Coder.System.ReturnReplay.Cut	L0	type	integration	Enumerates Keep, same-model Leave, model change and two listing-replacement schedules.
+Coder.System.ReturnReplay.again	L3	definition	integration	Tests whether the external controller will admit a second prompt after a refused return.
+Coder.System.ReturnReplay.back	L3	definition	integration	Attempts typed native return with separate inference and timeline inputs.
+Coder.System.ReturnReplay.challenge	L1	definition	integration	Schedules a second voluntary prompt only in the three refusal arms.
+Coder.System.ReturnReplay.changed	L1	definition	integration	Identifies home replacement during the consent dialog.
+Coder.System.ReturnReplay.distinct	L3	theorem	integration	Contrasts Keep, stale Keep, stale Leave and the successful switch decision across both histories.
+Coder.System.ReturnReplay.initial	L3	definition	integration	Installs the selected peer and completes one ordinary prompt with an idle loop.
+Coder.System.ReturnReplay.items	L1	definition	integration	Supplies an edited transcript including a private middle item.
+Coder.System.ReturnReplay.leave	L1	definition	integration	Records explicit Leave input independently of the decision outcome.
+Coder.System.ReturnReplay.log	L1	definition	integration	Supplies two synthetic public timeline entries with a distinct old answer.
+Coder.System.ReturnReplay.opening	L2	definition	integration	Chooses the healthy delegated prompt from the opening schedules.
+Coder.System.ReturnReplay.request	L2	definition	integration	Combines the selected native row with three eligibility samples and the model argument.
+Coder.System.ReturnReplay.row	L3	definition	integration	Predicts the receipt with explicit successful local I/O and same-profile persistence assumptions.
+Coder.System.ReturnReplay.target	L1	definition	integration	Encodes the same or alternate native model on the common profile.
 Coder.System.Revoke.Allowed	L1	predicate	mixed	Effect-specific precondition on latch, phase and history, not an invariant.
 Coder.System.Revoke.Effect	L1	type	mixed	Local relay output describes silence, launch or counted replay.
 Coder.System.Revoke.Input	L1	type	mixed	Input alphabet for a single relay including pairing outcome.
@@ -8535,6 +8760,7 @@ Coder.goalSummaryInterrupted	L4	definition	mixed	Enumerates budgeted and unbudge
 Coder.goalWindowUnknown	L4	definition	mixed	Enumerates complete Full replay rows over controller labels, budgets, missing readings and progress choices.
 Coder.goalWorkspace	L3	definition	confirmed	Exports both controller grant and goal settlement comparisons without modeling workspace effects.
 Coder.handoff	L2	definition	uniform	Compares completed and interrupted journal slots alongside saved counters, with API and order labels only.
+Coder.handoffCut	L3	definition	integration	Enumerates eight fixed synthetic handoff receipt predictions in published order.
 Coder.harborLocal	L4	definition	integration	Local host-double comparison across setup failure, identity, entry, launch, wire and task outcomes.
 Coder.harborLocalLoopback	L4	definition	integration	Local host-double comparison across setup failure, identity, entry, launch, wire and task outcomes.
 Coder.heartbeatDeadlines	L1	definition	uniform	Computes the last qualifying packet time and remaining heartbeat deadlines, not a retry history.
@@ -8611,6 +8837,7 @@ Coder.resolvedCatalog	L3	definition	uniform	Applies compaction threshold policy 
 Coder.restartIsolation	L4	definition	confirmed	Exports the complete disjoint restart schedule under both native and graph controllers.
 Coder.retryIdentity	L4	definition	integration	Flatten the ordered scenario projections for comparison to independent Rust observations.
 Coder.retryLayers	L2	definition	uniform	Follows retries through competing server and stream allowances, delay caps and final outcome.
+Coder.returnCut	L3	definition	integration	Lists five native return schedules in the fixed observation order.
 Coder.riskReplay	L1	definition	uniform	Exports the local risk comparison samples including the exact penalty boundary.
 Coder.roundedUsage	L1	definition	uniform	Records one small priced call to expose the ledger rounding rule.
 Coder.rulerLabels	L3	definition	uniform	Uses price-derived reserve geometry to position terminal usage and reserve labels without overlap assumptions.
