@@ -383,6 +383,21 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::finish_turn", "-", "System.RefusedPost.live", "ttyPark"),
   ("src/agent/loopback.rs::run_session", "-", "System.RefusedPost.conserve", "ttyPark"),
   ("src/session.rs::Session::open_locked", "-", "System.RefusedPost.repeated", "ttyPark"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.Authority.BoundRequest.stopping", "ttyRefusal"),
+  ("src/agent/loopback.rs::Local < \\'a >::account_pending", "-", "System.Authority.BoundRequest.rejected_debt", "ttyRefusal"),
+  ("src/session.rs::Session::finish_turn", "-", "System.Authority.RouteDebt.corrected", "ttyRefusal"),
+  ("src/agent/loopback.rs::run_session", "-", "System.Authority.BoundRequest.recovered", "ttyRefusal"),
+  ("src/session.rs::Session::open_locked", "-", "System.Authority.RefusalReplay.stable", "ttyRefusal"),
+  ("src/session/shared.rs::revision", "-", "System.DirtyRefresh.current", "dirtyRefresh"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.DirtyRefresh.reclaimed", "dirtyRefresh"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.DirtyRefresh.barrier", "dirtyRefresh"),
+  ("src/session.rs::Session::open_locked", "-", "System.DirtyRefresh.all_cuts", "dirtyRefresh"),
+  ("src/session.rs::Session::submit", "-", "System.DirtyRefresh.lost", "dirtyRefresh"),
+  ("src/session/billing.rs::Session::submit_summary", "-", "System.DirtyRefresh.serialized", "dirtyRefresh"),
+  ("src/session.rs::Session::checkpoint", "-", "System.CheckpointGate.finish", "checkpointRefresh"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.CheckpointGate.guarded", "checkpointRefresh"),
+  ("src/session.rs::Session::load_shared", "-", "System.CheckpointGate.external_edit", "checkpointRefresh"),
+  ("src/session.rs::Session::prepare_edit", "-", "System.CheckpointGate.stable", "checkpointRefresh"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

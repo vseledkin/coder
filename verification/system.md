@@ -1025,6 +1025,40 @@ status. A clean open records a session event but does not rewrite that status;
 the test requires the original error on both opens. The fixtures use local
 peers, not real credentials. They do not prove all Rust executions refine Lean.
 
+### Why reload if the session files have not changed?
+
+A failed save can leave work on disk **before** the terminal releases its
+lock. Two identical file samples say nothing about whether that work was
+finished. [Revision](../src/session/shared.rs) now records the presence of
+`pending.json` or `checkpoint.json` during its existing probes. Either one
+requires the normal guarded reload under the reclaimed descriptor. A failed
+revision read remains an error. Clean transcript-only edits still go through
+`prepare`; they are not a reason to discard the live session.
+
+| What would go wrong | What to compare |
+| --- | --- |
+| A new user input advances the transcript generation. Recovery now treats an unpaid turn as stale. | [DirtyRefresh.lost](Coder/System/DirtyRefresh.lean): check the interrupted placeholder and original charge **before** accepting input. |
+| After a failed journal append, posting a summary replaces the last billing ID while the pending turn is still current. | [duplicate and serialized](Coder/System/LastStamp.lean): the old raw usage order was **turn, summary, turn**. Repair and merge first to obtain **turn, summary**. A summary charge here does not install new history. |
+| A save installs the transcript but cannot replace the last-good file. A later passive open can hide a missed repair at reclaim. | [CheckpointGate](Coder/System/CheckpointGate.lean): check the surviving checkpoint and both generations at the gate. Finish an unchanged save. Preserve a valid intervening edit distinct from both saved versions, with the old accepted transcript available for rollback. Neither preparation nor another reopen should count that edit again. |
+| A saved route changes without changing the connection ID. Coarse launch and refused-launch histories can agree on spending. | [RouteDebt.indistinguishable](Coder/System/RouteDebt.lean) and [BoundRequest.recovered](Coder/System/FineSettlement.lean): check token ownership, shell exclusion, pending stamp, interrupted result and goal units, not just the lifetime ledger. Refusal precedes the budget veto even at exact exhaustion. |
+
+[DirtyLease.author and reclaimed](Coder/System/DirtyLease.lean) connect
+pending recovery to the lease machine. A commit after this check needs the
+same writer key and the normalized saved state. There is a positive execution
+from initialization through the restart attempt; a commit is not permission
+to send. The logical disk projection assumes an intact pending image and a
+matching prior model history. It does not prove that a live filesystem is
+atomic or that a process will always succeed in recovering.
+
+Reproduce with `dirty_refresh` → `dirtyRefresh` (5 × 6 × 32),
+`checkpoint_refresh` → `checkpointRefresh` (8 × 6 × 32) and
+`sigil_tty_guard::goal_refusal` → `ttyRefusal` (4 × 7 × 72). The first two
+use direct session calls, real local filesystem obstructions removed before
+the wait, and two subsequent passive opens. They do **not** cover intervening
+console error handlers, a failed first checkpoint write with no recovery
+file, migration, or another I/O fault during recovery. The terminal fixture
+uses local peers and successful writes. None proves provider-side billing.
+
 ### Which request paid for this entry?
 
 **A request number is local to its trace.** A child can issue request 1 after inheriting usage for request 1. The [two-controller test](../src/agent/tool_cut/goal.rs) makes the child send a new prompt, holds the request while checking its owner and input, then returns HTTP 400. It observes the parent's files, the child journal, request trace, metadata and `coder stats`. The denied request is on turn 2. It creates a call start, but no usage, new stamp or tool invocation.

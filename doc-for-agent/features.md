@@ -25,6 +25,11 @@ For a [refused goal launch](../verification/system.md#who-pays-when-a-goal-loses
 run `sigil_tty_guard::goal_park` as well as `goal_prefix`. Check usage **before**
 reopen and after two reopens. A single lifetime charge can hide lost goal units.
 
+For [idle recovery](../verification/system.md#why-reload-if-the-session-files-have-not-changed),
+run `dirty_refresh` and `checkpoint_refresh`. Keep the same revision across
+unlock and reclaim. Inspect the first gate, not just the final reopen. Compare
+raw usage IDs in order. Use `goal_refusal` for a route-only change.
+
 For [Chat retries](../verification/system.md#credential-changes-during-chat-retries),
 keep one credential selection per `chat_request`, not per body. Check both
 `gateway::retry_identity` and `System.ChatAttempts.bridge`. A local trace slot

@@ -83,6 +83,12 @@ can say “complete” even if Coder stopped before saving the goal status.
 In that case the goal can reopen paused, with that reply’s usage counted.
 Check the work already done before asking Coder to continue.
 
+If a save fails, check the transcript and `/goal` before repeating work.
+When the terminal takes the session lock again, a pending turn or unfinished
+checkpoint makes it reload the session before accepting new work. If reload
+fails, resolve the reported problem and reopen the chat. A missing tool
+result does not mean a command had no effect.
+
 The token budget counts new input, including cache writes, plus output.
 Reported cache reads are excluded. With unknown cache reads Coder counts
 all input and marks the estimate. Missing usage stops a budgeted run. The

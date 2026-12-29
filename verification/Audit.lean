@@ -104,6 +104,34 @@ end SourceCheck
 -- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.Authority.BoundRequest.cleanup_iff,
+  ``System.Authority.BoundRequest.rejected_debt,
+  ``System.Authority.BoundRequest.coarse,
+  ``System.Authority.BoundRequest.recovered,
+  ``System.Authority.BoundRequest.stopping,
+  ``System.Authority.RouteDebt.indistinguishable,
+  ``System.Authority.RouteDebt.corrected,
+  ``System.Authority.RefusalReplay.refused,
+  ``System.Authority.RefusalReplay.stable,
+  ``System.Authority.RefusalReplay.priority,
+  ``System.DirtyRefresh.probe_failure,
+  ``System.DirtyRefresh.current,
+  ``System.DirtyRefresh.barrier,
+  ``System.DirtyRefresh.all_cuts,
+  ``System.DirtyRefresh.lost,
+  ``System.DirtyRefresh.duplicate,
+  ``System.DirtyRefresh.serialized,
+  ``System.DirtyRefresh.consistent,
+  ``System.DirtyRefresh.checked,
+  ``System.DirtyRefresh.author,
+  ``System.DirtyRefresh.reclaimed,
+  ``System.CheckpointGate.stable,
+  ``System.CheckpointGate.finish,
+  ``System.CheckpointGate.external_edit,
+  ``System.CheckpointGate.guarded]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.Authority.LeaseEnroll.blank_iff,
   ``System.Authority.LeaseEnroll.init_iff,
   ``System.Authority.LeaseEnroll.cold,
@@ -3337,6 +3365,15 @@ private partial def reachesPricing (env : Environment) (n : Name) : StateM NameS
 run_cmd Lean.Elab.Command.liftCoreM do
   let env ← getEnv
   let economic := [``Accounting.pricedCall, ``Pricing.call, ``Pricing.flat_rate,
+    ``System.Authority.RefusalReplay.answer,
+    ``System.Authority.RefusalReplay.job,
+    ``System.Authority.RefusalReplay.task,
+    ``System.Authority.RefusalReplay.disk,
+    ``System.Authority.RefusalReplay.refused,
+    ``System.Authority.RefusalReplay.stable,
+    ``System.Authority.RefusalReplay.priority,
+    ``System.Authority.RefusalReplay.row,
+    ``ttyRefusal,
     ``System.LaunchWindow.Replay.answer, ``System.LaunchWindow.Replay.reserve,
     ``System.LaunchWindow.Replay.primary, ``System.LaunchWindow.Replay.row, ``ttyLaunch,
     ``System.LaunchWindow.Replay.paired, ``System.LaunchWindow.Replay.contrast,

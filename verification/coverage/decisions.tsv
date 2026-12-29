@@ -2843,18 +2843,23 @@ Coder.System.Authority.BoundRequest.accepts	L3	theorem	integration	Characterizes
 Coder.System.Authority.BoundRequest.advance	L3	theorem	integration	Establishes the six-event authority trace with the current grant and unmodified environment.
 Coder.System.Authority.BoundRequest.aligned	L3	theorem	integration	Derives alignment from a validated sample without assuming its untagged epoch is correct.
 Coder.System.Authority.BoundRequest.atGate	L3	theorem	integration	Combines the spawn decision with the joined writer projection, aligned reads and goal preview.
+Coder.System.Authority.BoundRequest.atRefusal	L3	definition	integration	Project a retained reply before any slot enters dispatch.
 Coder.System.Authority.BoundRequest.augment	L1	definition	integration	Checks a workspace read against the goal-capable host projection.
 Coder.System.Authority.BoundRequest.availability	L3	theorem	integration	Derives both available observations and all three conflicting peer attempts from lock state.
 Coder.System.Authority.BoundRequest.book	L3	definition	integration	Projects the reserved logical request before physical launch.
 Coder.System.Authority.BoundRequest.budget	L2	theorem	integration	Identifies the pending goal cap with the original writer turn budget.
 Coder.System.Authority.BoundRequest.chain	L3	theorem	integration	Identifies the writer projection at each live transition through settlement.
 Coder.System.Authority.BoundRequest.checks	L1	definition	integration	Lists all console and host samples preceding the provider send.
+Coder.System.Authority.BoundRequest.cleanup	L3	definition	integration	Distinguish a failed Perform with a token from a failed Reserve or consumed slot.
+Coder.System.Authority.BoundRequest.cleanup_iff	L3	theorem	integration	Relate reservation ownership exactly to the detailed Perform refusal on decoded replies.
 Coder.System.Authority.BoundRequest.closed	L3	definition	integration	Projects the settled writer after consuming the received answer.
+Coder.System.Authority.BoundRequest.coarse	L3	theorem	integration	Recover the older disk projection only under its stability premise.
 Coder.System.Authority.BoundRequest.debt	L3	definition	integration	Projects receipt retention before settlement and local posting.
 Coder.System.Authority.BoundRequest.edit	L1	definition	integration	Names the opening goal update to the selected writer.
 Coder.System.Authority.BoundRequest.enabled	L2	theorem	integration	Produces the exact live selection authority for this job.
 Coder.System.Authority.BoundRequest.execute	L3	theorem	integration	Constructs a full cold-to-settled execution and derives authority at the final state.
 Coder.System.Authority.BoundRequest.gate	L3	theorem	integration	Derives both path checks, clear cancellation and aligned samples from a successful spawn gate.
+Coder.System.Authority.BoundRequest.heldReply	L3	definition	integration	Preserve the original posting stamp and observed command in a reservation.
 Coder.System.Authority.BoundRequest.history	L3	definition	integration	Names the six live work events for one pending goal and supplied reply.
 Coder.System.Authority.BoundRequest.interrupted	L3	theorem	integration	Links pre-Perform failure to the exact reserved disk, writer journal, lifetime meter and original goal units.
 Coder.System.Authority.BoundRequest.issue	L3	definition	integration	Implements the short-circuit host and offer checks before the physical request.
@@ -2869,8 +2874,10 @@ Coder.System.Authority.BoundRequest.posted	L2	definition	integration	Computes th
 Coder.System.Authority.BoundRequest.preview	L3	theorem	integration	Equates the pre-execution goal preview with the eventual progress-only session posting.
 Coder.System.Authority.BoundRequest.probe	L1	definition	integration	Encodes held versus available lock samples at one descriptor cut.
 Coder.System.Authority.BoundRequest.reconcile	L3	theorem	integration	Reconciles both late outcomes with one posting on recovery and stability across further reopens.
+Coder.System.Authority.BoundRequest.recovered	L3	theorem	integration	Join arbitrary modeled cleanup cuts to a unique writer payment and parked objective.
 Coder.System.Authority.BoundRequest.recovery	L2	definition	integration	Reuses the receipt and stamp from the granted request at the interrupted disk cut.
 Coder.System.Authority.BoundRequest.regrant	L3	theorem	integration	Preserves the booked request but denies its physical send after an identical policy rotation.
+Coder.System.Authority.BoundRequest.rejected_debt	L3	theorem	integration	Derive aligned reserve, unpaid writer and untouched result prefix from the actual refusal.
 Coder.System.Authority.BoundRequest.request	L2	definition	integration	Pairs the current permit with one logical request identifier and channel.
 Coder.System.Authority.BoundRequest.response	L3	theorem	integration	Characterizes reaching a terminal result by all preceding decisions and the response run.
 Coder.System.Authority.BoundRequest.result	L3	definition	integration	Refuses response processing without a preceding accepted send.
@@ -2882,6 +2889,7 @@ Coder.System.Authority.BoundRequest.sent	L3	theorem	integration	Proves success r
 Coder.System.Authority.BoundRequest.sentAt	L3	definition	integration	Projects the submitted request waiting for a matching reply.
 Coder.System.Authority.BoundRequest.source	L3	theorem	integration	Derives current authority and exact tool offer for a dispatch reached through both console reads.
 Coder.System.Authority.BoundRequest.start	L3	definition	integration	Projects the pre-goal authority state from the job's authenticated dialog.
+Coder.System.Authority.BoundRequest.stopping	L3	theorem	integration	Separate a stopped preview from a prior authority failure despite identical shell exclusion.
 Coder.System.Authority.BoundRequest.sync	L3	theorem	integration	Derives writer and session agreement and exact retained journal from the shared transition chain.
 Coder.System.Authority.BoundRequest.through	L3	theorem	integration	Derives the exact earlier action kinds and aligned reads from a later response.
 Coder.System.Authority.BoundRequest.turn	L2	definition	integration	Constructs the pending goal session from the writer turn parameters.
@@ -3221,6 +3229,20 @@ Coder.System.Authority.QuietCycles.last	L2	theorem	integration	Excludes every ea
 Coder.System.Authority.QuietCycles.owned	L1	definition	integration	Captures the refreshed foreground ticket with unchanged cache contents.
 Coder.System.Authority.QuietCycles.ticket	L0	definition	integration	Names the claim after a supplied count of local input rejections.
 Coder.System.Authority.QuietCycles.valid	L3	theorem	integration	Transfers refresh safety along initial acquisition and the entire idle history.
+Coder.System.Authority.RefusalReplay.Case	L0	type	integration	Distinguish four usage positions relative to the active objective.
+Coder.System.Authority.RefusalReplay.answer	L2	definition	integration	Use shared cache pricing with unavailable rates and measured output.
+Coder.System.Authority.RefusalReplay.counts	L1	definition	integration	Supply measured reads for each direct Responses reply.
+Coder.System.Authority.RefusalReplay.disk	L3	definition	integration	Follow refusal through live posting and subsequent passive opens.
+Coder.System.Authority.RefusalReplay.job	L2	definition	integration	Replace the borrowed terminal reply without changing the authority history.
+Coder.System.Authority.RefusalReplay.priority	L4	theorem	integration	Compare unchanged and changed route decisions at the budget boundary.
+Coder.System.Authority.RefusalReplay.refused	L3	theorem	integration	Check all route variants keep an unpaid reservation at entry to cleanup.
+Coder.System.Authority.RefusalReplay.row	L3	definition	integration	Observe grant samples, budget, pending token, journal and transcript before and after refusal.
+Coder.System.Authority.RefusalReplay.stable	L3	theorem	integration	Relate every settled observation to the writer, exact usage and goal status.
+Coder.System.Authority.RefusalReplay.task	L2	definition	integration	Bind the rejected reservation to the saved transcript prefix.
+Coder.System.Authority.RouteDebt.changed	L2	definition	integration	Change only the saved route at the last permission check.
+Coder.System.Authority.RouteDebt.coarseImage	L3	definition	integration	Compute the restricted command projection without adding missing route checks.
+Coder.System.Authority.RouteDebt.corrected	L4	theorem	integration	Recover the right goal payment without the coarse image's phantom execution.
+Coder.System.Authority.RouteDebt.indistinguishable	L4	theorem	integration	Exhibit equal coarse images with different launch permissions and token ownership.
 Coder.System.Authority.RouteSelection.inherited	L3	theorem	integration	Locates the matching durable Enable in the prefix before a cross-route restoration.
 Coder.System.Authority.RouteSelection.project	L2	definition	integration	Maps eligible terminal choices to the corresponding native menu operations.
 Coder.System.Authority.RouteSelection.rotate	L3	theorem	integration	Preserves liabilities and denies a stale launch even under a restored permission.
@@ -3679,6 +3701,19 @@ Coder.System.ChatReplay.row	L4	definition	integration	Join the wire projection t
 Coder.System.ChatReplay.status	L4	theorem	integration	Separate retry status from peer status for local and typed errors in the receipt.
 Coder.System.ChatReplay.trial	L4	definition	integration	Offer a final successful peer barrier after the scheduled errors.
 Coder.System.ChatReplay.witnesses	L4	theorem	integration	Check reachable stopped executions with their peer, retry and usage projections.
+Coder.System.CheckpointGate.Image	L1	type	integration	Track transcript bytes symbolically with generation and edit metadata.
+Coder.System.CheckpointGate.State	L1	type	integration	Separate live, raw, accepted, persisted and staged images.
+Coder.System.CheckpointGate.clean	L1	definition	integration	Start a synchronized user transcript without a staged replacement.
+Coder.System.CheckpointGate.digits	L0	definition	integration	Encode a fixture transcript as consecutive item identifiers.
+Coder.System.CheckpointGate.external_edit	L3	theorem	integration	Preserve a distinct edit with the prior accepted image available for rollback.
+Coder.System.CheckpointGate.finish	L3	theorem	integration	Match interrupted and clean publication on an unchanged transcript.
+Coder.System.CheckpointGate.guarded	L3	theorem	integration	Couple selective reload with stable checkpoint removal under compatible identity and options.
+Coder.System.CheckpointGate.load	L2	definition	integration	Choose checkpoint installation or edit preservation by the two image comparisons.
+Coder.System.CheckpointGate.prepare	L2	definition	integration	Apply a deferred transcript-only edit and note on the clean path.
+Coder.System.CheckpointGate.row	L3	definition	integration	Compare staged data, rollback, metadata, edit counts and prior receipt identity.
+Coder.System.CheckpointGate.rows	L3	definition	integration	Vary last-good failure, opening mode and intervening transcript replacement.
+Coder.System.CheckpointGate.save	L2	definition	integration	Distinguish a completed save from a failed last-good replacement.
+Coder.System.CheckpointGate.stable	L3	theorem	integration	Show repair is stable under both preparation and another passive load.
 Coder.System.Chronology.complete	L4	predicate	integration	Check exact projections and common chronological equality across the six schedule pairs.
 Coder.System.Chronology.joined	L4	theorem	integration	Check exact projections and common chronological equality across the six schedule pairs.
 Coder.System.Chronology.lossless	L3	predicate	integration	Require both source histories recoverable from the interleaving without omissions.
@@ -4056,6 +4091,30 @@ Coder.System.DialogTrail.disclose	L4	theorem	integration	Derives confirmed conve
 Coder.System.DialogTrail.project	L3	theorem	integration	Projects split login actions during the dialog onto a fixed chat with a separately updated credential store.
 Coder.System.DialogTrail.read	L2	definition	integration	Projects a store from a complete split execution rather than reinitializing pending slots at a dialog cut.
 Coder.System.DialogTrail.screen	L3	definition	integration	Samples the billing label and eventual store at different prefixes of a common account trace.
+Coder.System.DirtyRefresh.Combined	L2	type	integration	Pair the pending image with ordered local usage identities.
+Coder.System.DirtyRefresh.Replay.job	L1	definition	integration	Bind an active measured objective to the interrupted local reply.
+Coder.System.DirtyRefresh.Replay.rows	L3	definition	integration	Compare a competing input or summary with passive recovery on the same failure.
+Coder.System.DirtyRefresh.Replay.sample	L3	definition	integration	Project live and persisted views at each pending fixture cut.
+Coder.System.DirtyRefresh.Replay.status	L0	definition	integration	Encode observed goal outcomes independently of billing totals.
+Coder.System.DirtyRefresh.admit	L2	definition	integration	Project a successful gate to the original or repaired pending disk.
+Coder.System.DirtyRefresh.advance	L2	definition	integration	Project the generation change of a new input without a provider reply.
+Coder.System.DirtyRefresh.all_cuts	L3	theorem	integration	Derive balanced durable recovery and idempotence across all pending interruption points.
+Coder.System.DirtyRefresh.author	L3	theorem	integration	Derive exact writer key and recovered commit source under the held lock.
+Coder.System.DirtyRefresh.barrier	L3	theorem	integration	Require full compatibility and repair before another action on a pending disk.
+Coder.System.DirtyRefresh.check	L2	definition	integration	Treat either recovery file as incompatible with cache reuse without swallowing probe errors.
+Coder.System.DirtyRefresh.checked	L3	theorem	integration	Construct the refresh step without trusting a dirty process cache.
+Coder.System.DirtyRefresh.consistent	L3	theorem	integration	Join durable recovery to the existing model history and call-count invariant.
+Coder.System.DirtyRefresh.current	L3	theorem	integration	Characterize fast admission as original eligibility plus an empty recovery set.
+Coder.System.DirtyRefresh.duplicate	L3	theorem	integration	Expose two postings of the same turn around a different summary ID.
+Coder.System.DirtyRefresh.failed	L2	definition	integration	Select a durable debit with an outstanding journal receipt.
+Coder.System.DirtyRefresh.lost	L3	theorem	integration	Exhibit a stale pending loss if generation advances before repair.
+Coder.System.DirtyRefresh.probe_failure	L2	theorem	integration	Preserve failed revision reads even with an outstanding obligation.
+Coder.System.DirtyRefresh.reclaimed	L3	theorem	integration	Construct a complete positive lease execution from initialization through restart attempt.
+Coder.System.DirtyRefresh.restore	L2	definition	integration	Record whether a reopen posts the original stamp again.
+Coder.System.DirtyRefresh.serialized	L3	theorem	integration	Show a guarded repair before summary prevents a second posting on reopen.
+Coder.System.DirtyRefresh.snapshot	L3	definition	integration	Normalize interrupted work into the lease's logical saved image.
+Coder.System.DirtyRefresh.summarize	L3	definition	integration	Repair a receipt then settle a distinct summary without installing a transcript.
+Coder.System.DirtyRefresh.tested	L2	definition	integration	Feed the recovery-aware probe into the lock machine.
 Coder.System.Documentation.Entry	L0	type	confirmed	Encodes supplied section, mention and image presence bits without finding documentation.
 Coder.System.Documentation.Visual	L0	type	second	Four visual-decision tags; the coverage rule is in accepted.
 Coder.System.Documentation.accepted	L1	definition	confirmed	Tests section and mention evidence and conditionally requires an image under the selected visual policy.
@@ -9160,6 +9219,7 @@ Coder.cachePrices	L3	definition	uniform	Exercises pricing and quote fallback thr
 Coder.cacheWire	L1	definition	uniform	Exports the forecast evidence rows without a transport or provider execution.
 Coder.catalogRates	L0	definition	uniform	Checks signs of optional rate vectors and encodes approval as one bit per sample.
 Coder.channelSample	L2	definition	integration	Encode five closed-channel scripts; no terminal or model calls.
+Coder.checkpointRefresh	L3	definition	integration	Enumerate eight checkpoint schedules including two additional passive opens.
 Coder.checkpointReplay	L3	definition	uniform	Exports the combined cache simulation and provider charge comparison without a product run.
 Coder.choicePackets	L1	definition	uniform	Enumerates small index packets through the primary selection rule including malformed cases.
 Coder.choices	L2	definition	uniform	Threads explicit model or effort choice after a flag override through submit and saved settings.
@@ -9179,6 +9239,7 @@ Coder.coreReplay	L2	definition	uniform	Exports the evolving file-result projecti
 Coder.deliveryFailureSites	L3	definition	mixed	Collects the coupled session and delivery probes under the fixed answer adapter.
 Coder.deliveryWindow	L4	definition	confirmed	Exports all nine bounded graph window schedules including stale, exhausted and queued paths, not runtime visit authentication.
 Coder.dialogAccount	L3	definition	integration	Enumerates six direct switch and keep histories with a fixed intervening command.
+Coder.dirtyRefresh	L3	definition	integration	Enumerate the protected pending schedules and clean control.
 Coder.discarded	L2	definition	uniform	Compares retained history and archives when edits, unusable output or size invalidate replacement.
 Coder.discovery	L1	definition	uniform	Chooses discovery endpoint and header from gateway, protocol and key class.
 Coder.documentationChecks	L1	definition	confirmed	Runs the local image-required guide predicate on fixed examples without verifying any actual feature behavior.
@@ -9475,6 +9536,7 @@ Coder.ttyLaunch	L3	definition	integration	Enumerates native and graph histories 
 Coder.ttyOrigin	L3	definition	integration	Exports paired command-origin predictions for native and reviewed graph terminals.
 Coder.ttyPark	L3	definition	integration	Orders the measured Perform failure from the initial offer through two clean reopens.
 Coder.ttyPrefix	L3	definition	integration	Orders the unchanged and late-replacement terminal schedules for independent comparison.
+Coder.ttyRefusal	L3	definition	integration	Enumerate four route refusals over seven terminal cuts.
 Coder.uniqueUsage	L2	definition	uniform	Accumulates import totals through repeated counters, a carried last entry and revised per-message usage.
 Coder.unusable	L3	definition	uniform	Feeds main-call measurement and cost availability into subsequent spending and prompt admission.
 Coder.usageQuotes	L1	definition	uniform	Compares the local accounting update under alternative protected quote amounts.

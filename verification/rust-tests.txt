@@ -673,6 +673,8 @@ core agent::tool_cut::goal::restart_isolation restartIsolation
 core agent::tool_cut::goal::pending_image pendingImage
 core agent::tool_cut::goal::pending_fork pendingFork
 core agent::tool_cut::goal::fork_ordinal forkOrdinal
+core agent::tool_cut::goal::dirty::dirty_refresh dirtyRefresh
+core agent::tool_cut::goal::checkpoint::checkpoint_refresh checkpointRefresh
 core agent::tool_cut::goal::save_return saveReturn
 core agent::tool_cut::interrupted_tool sigilToolCut
 core sigil_manual::explicit_retry sigilManualSession
@@ -700,6 +702,7 @@ core sigil_tty_guard::admission sigilTtyAdmission
 core sigil_tty_guard::switch sigilTtySwitch
 core sigil_tty_guard::moved sigilTtyMoved
 core sigil_tty_guard::goal_park ttyPark
+core sigil_tty_guard::goal_refusal ttyRefusal
 core sigil_tty_guard::goal_prefix ttyPrefix
 core sigil_tty_guard::launch_window ttyLaunch
 core sigil_tty_guard::compact sigilTtyCompact

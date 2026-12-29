@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod checkpoint;
+mod dirty;
 pub(super) mod mixed;
 
 use super::{CUT, Cut, Host, META, MISSING, PENDING, Process, events, journal, read};

@@ -11,10 +11,14 @@ use std::{fs, io::ErrorKind, os::unix::fs::MetadataExt};
 /// Changes to transcript.json *alone* are manual edits. They must still go
 /// through validation, rollback and edit accounting in Session::prepare.
 #[derive(PartialEq)]
-pub(crate) struct Revision(Vec<Option<(u64, u64, i64, i64)>>);
+pub(crate) struct Revision {
+    files: Vec<Option<(u64, u64, i64, i64)>>,
+    recovery_required: bool,
+}
 
 fn revision(dir: &Store) -> Result<Revision> {
     let mut files = Vec::new();
+    let mut recovery_required = false;
     for name in [
         ".state/meta.json",
         "config.json",
@@ -23,12 +27,18 @@ fn revision(dir: &Store) -> Result<Revision> {
         PENDING,
     ] {
         files.push(match fs::symlink_metadata(dir.0.join(name)) {
-            Ok(m) => Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec())),
+            Ok(m) => {
+                recovery_required |= matches!(name, STATE | PENDING);
+                Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
+            }
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         });
     }
-    Ok(Revision(files))
+    Ok(Revision {
+        files,
+        recovery_required,
+    })
 }
 
 pub(crate) enum Refresh {
@@ -101,6 +111,10 @@ impl Session {
         // through the same guarded reload as an idle edit.
         if let Some(before) = before
             && revision(&self.dir)? == before
+            // A failed turn can predate both snapshots. Recover its charge and
+            // transcript before another input advances the generation or a
+            // summary replaces the last billing ID.
+            && !before.recovery_required
             // Equal-length edits can share an mtime. Compare against the last
             // load or write, not a snapshot taken after the previous turn.
             && super::stored_prompt(&self.dir)?.as_deref().map(super::prompt_hash) == self.prompt_hash

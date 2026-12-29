@@ -796,6 +796,10 @@ printf r >> audit"#;
     }
 
     fn reopen(f: &Fixture, s: &Selection, graph: bool) {
+        reopen_with(f, s, graph, Stdio::null());
+    }
+
+    fn reopen_with(f: &Fixture, s: &Selection, graph: bool, stderr: Stdio) {
         let selector = if graph {
             ["--session-program", PROGRAM]
         } else {
@@ -807,7 +811,7 @@ printf r >> audit"#;
             .current_dir(&s.cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .unwrap();
         let Ok(Some(exit)) = child.wait_timeout(Duration::from_secs(8)) else {
@@ -1372,7 +1376,10 @@ printf r >> audit"#;
         let ruler = format!("── Goal · active · {PROMPT} ─");
         t.wait(&ruler);
         t.wait_for("enter queues a message", "? for shortcuts");
-        let s = Selection::new(&f, cwd);
+        let mut s = Selection::new(&f, cwd);
+        if let Some(r) = park.as_deref_mut().and_then(|p| p.refusal.as_mut()) {
+            r.bind(&f, &mut s, &mut t);
+        }
         assert!(s.dir == chat && s.files[0] == original_dir && s.provider == empty["session_id"]);
         let dir = &s.dir;
         let initial = s.sample();
@@ -1422,7 +1429,15 @@ printf r >> audit"#;
         assert!(!pending.try_exists().unwrap());
         let post_lock = sample_lock();
         assert_eq!(post_lock, 2);
+        let mut packet = measured(bash(COMMANDS[0]), 8);
+        packet["usage"]["input_tokens_details"]["cache_write_tokens"] = json!(0);
         if let Some(p) = park.as_deref_mut() {
+            if let Some(r) = &mut p.refusal {
+                r.wire = wire.clone();
+                let [input, cached, writes, output] = r.split;
+                packet["usage"] = json!({"input_tokens":input,"output_tokens":output,
+                    "input_tokens_details":{"cached_tokens":cached,"cache_write_tokens":writes}});
+            }
             p.offer = [
                 idle_lock,
                 posts,
@@ -1435,10 +1450,8 @@ printf r >> audit"#;
             p.user = user.clone();
             p.record(&f, &s, post_lock);
         }
-        // 40 - 8 + 2 leaves one goal token. A budget of 34 would skip
-        // dispatch altogether, so could not witness a late launch refusal.
-        let mut packet = measured(bash(COMMANDS[0]), 8);
-        packet["usage"]["input_tokens_details"]["cache_write_tokens"] = json!(0);
+        // The hook controls need a spare token. Perform checks the saved
+        // grant before even the goal-stopping test inside tool dispatch.
         reply(req, 200, packet.clone());
         until("goal reservation", || pending.is_file());
         let frozen = read(dir, PENDING);
@@ -1481,11 +1494,15 @@ printf r >> audit"#;
             p.record(&f, &s, sample_lock());
             git.release();
             t.wait(&format!("/goal failed, {CHANGED}"));
-            t.wait_for(
-                &format!("── Goal · paused · {PROMPT} ─"),
-                "esc to interrupt",
-            );
-            t.wait_for("? for shortcuts", "enter queues a message");
+            if let Some(r) = &mut p.refusal {
+                r.settled(&mut t);
+            } else {
+                t.wait_for(
+                    &format!("── Goal · paused · {PROMPT} ─"),
+                    "esc to interrupt",
+                );
+                t.wait_for("? for shortcuts", "enter queues a message");
+            }
             p.record(&f, &s, sample_lock());
             t.send("z");
             t.wait("› z");
@@ -1494,7 +1511,11 @@ printf r >> audit"#;
             t.finish();
             p.record(&f, &s, sample_lock());
             for _ in 0..2 {
-                reopen(&f, &s, true);
+                if let Some(r) = &mut p.refusal {
+                    r.passive(&f, &s);
+                } else {
+                    reopen(&f, &s, true);
+                }
                 p.record(&f, &s, sample_lock());
             }
             return None;
@@ -1713,6 +1734,7 @@ printf r >> audit"#;
 
     #[derive(Default)]
     struct Park {
+        refusal: Option<Refusal>,
         offer: [u64; 6],
         generation: u64,
         user: Value,
@@ -1948,15 +1970,20 @@ printf r >> audit"#;
             );
             assert!(items[0] == self.user && items.len() == if failed { 3 } else { 1 });
             assert!(call == failed && missing == failed && !receipt && linked == failed);
+            let (split, debit) = self
+                .refusal
+                .as_ref()
+                .map_or(([40, 8, 0, 2], 34), |r| (r.split, r.debit));
+            let stopped = if debit >= 35 { 3 } else { 2 };
             assert!(
                 goal["objective"] == PROMPT
                     && budget == 35
                     && !estimated
-                    && state == if failed { 2 } else { 1 }
+                    && state == if failed { stopped } else { 1 }
             );
             // The model answered before Perform lost authority. Charge that
             // reply to the still-active goal, never to a later resume.
-            assert_eq!(used, if failed { 34 } else { 0 });
+            assert_eq!(used, if failed { debit } else { 0 });
             assert_eq!(status, if failed { 2 } else { 1 });
             if failed {
                 assert!(meta["finish_summary"] == CHANGED);
@@ -1980,7 +2007,7 @@ printf r >> audit"#;
             );
             assert_eq!(
                 [input, cached, writes, output],
-                if failed { [40, 8, 0, 2] } else { [0; 4] }
+                if failed { split } else { [0; 4] }
             );
             let [idle, posts, offered, bash_at, get_at, update_at] = self.offer;
             let row: [u64; 52] = [
@@ -2037,24 +2064,254 @@ printf r >> audit"#;
                 same_lifetime.into(),
                 quiet.into(),
             ];
-            self.rows.push(row.to_vec());
+            let mut row = row.to_vec();
+            if let Some(r) = &mut self.refusal {
+                let previous = if cut == 0 {
+                    used
+                } else {
+                    number(&self.meta["thread_goal"]["tokens_used"])
+                };
+                let measured = usage
+                    .first()
+                    .is_some_and(|e| e["cache_measured"].as_bool().unwrap());
+                let history = [saved, messages];
+                let same = r.history.as_ref() == Some(&history);
+                assert_eq!(same, !matches!(cut, 0 | 3));
+                r.history = Some(history);
+                assert_eq!(measured, failed);
+                assert_eq!(
+                    r.frame,
+                    match cut {
+                        0 => 1,
+                        3 => state,
+                        _ => 0,
+                    }
+                );
+                let [base, connection, rest, home, agent, quiet] = r.selection(f, s);
+                assert_eq!(base, selection);
+                let split = r.frozen(&self.frozen);
+                let relation = match used.cmp(&budget) {
+                    std::cmp::Ordering::Less => 1,
+                    std::cmp::Ordering::Equal => 2,
+                    std::cmp::Ordering::Greater => 3,
+                };
+                let extra: [u64; 20] = [
+                    r.case,
+                    base,
+                    connection,
+                    rest,
+                    home,
+                    agent,
+                    std::mem::take(&mut r.banner),
+                    budget.saturating_sub(used),
+                    relation,
+                    split.is_some().into(),
+                    split.unwrap_or_default()[0],
+                    split.unwrap_or_default()[1],
+                    split.unwrap_or_default()[2],
+                    split.unwrap_or_default()[3],
+                    split.map_or(0, |[input, reads, _, output]| input - reads + output),
+                    measured.into(),
+                    used.checked_sub(previous).unwrap(),
+                    same.into(),
+                    quiet,
+                    std::mem::take(&mut r.frame),
+                ];
+                row.extend(extra);
+            }
+            self.rows.push(row);
             self.meta = meta;
             self.log = log;
         }
+    }
+
+    // Keep both listeners bound. Changing only the port is a real direct
+    // route mismatch, not a trailing-slash spelling or a provider switch.
+    struct Refusal {
+        case: u64,
+        split: [u64; 4],
+        debit: u64,
+        peer: tiny_http::Server,
+        home: Value,
+        wire: Value,
+        history: Option<[Value; 2]>,
+        frame: u64,
+        banner: u64,
+    }
+
+    impl Refusal {
+        fn base(&self) -> String {
+            format!("http://{}", self.peer.server_addr())
+        }
+
+        fn bind(&mut self, f: &Fixture, s: &mut Selection, t: &mut Terminal) {
+            self.home = f.read("config.json");
+            let base = self.base();
+            assert!(base != f.base && self.home["api_base"] == f.base);
+            assert!(s.original["gateway"].is_null() && s.original["api_key_env"].is_null());
+            s.alternate = s.original.clone();
+            s.alternate["api_base"] = json!(base);
+            let active = format!("── Goal · active · {PROMPT} ─");
+            t.wait_reclaim_frame(|v| {
+                v.contains(&active)
+                    && v.contains("bash on")
+                    && v.contains("enter queues a message")
+                    && !v.contains("? for shortcuts")
+            });
+            self.frame = 1;
+        }
+
+        fn settled(&mut self, t: &mut Terminal) {
+            let paused = format!("── Goal · paused · {PROMPT} ─");
+            let limited = format!("── Goal · budget limited · {PROMPT} ─");
+            let frame = t.wait_reclaim_frame(|v| {
+                (v.contains(&paused) || v.contains(&limited))
+                    && v.contains("? for shortcuts")
+                    && !v.contains("enter queues a message")
+                    && !v.contains("esc to interrupt")
+            });
+            self.frame = match (frame.contains(&paused), frame.contains(&limited)) {
+                (true, false) => 2,
+                (false, true) => 3,
+                _ => panic!("ambiguous goal ruler"),
+            };
+        }
+
+        // The original agent bit is not a grant. Inspect each new invocation's
+        // banner separately, draining the private pipe before it can fill.
+        fn passive(&mut self, f: &Fixture, s: &Selection) {
+            let (reader, writer) = std::io::pipe().unwrap();
+            let drain = std::thread::spawn(move || std::io::read_to_string(reader).unwrap());
+            reopen_with(f, s, true, writer.into());
+            let stderr = drain.join().unwrap();
+            let mut headers = stderr
+                .lines()
+                .filter(|line| line.starts_with("Coder · unpriced-local · "));
+            let line = headers.next().unwrap();
+            assert!(headers.next().is_none());
+            self.banner = if line.ends_with(" · no tools · /help") {
+                1
+            } else {
+                assert!(line.ends_with(" · Bash enabled · /help"));
+                2
+            };
+            assert_eq!(self.banner, 1);
+        }
+
+        // Re-read, including after each join. Never infer the saved base from
+        // a resume exit code, from the home default, or from the planned cut.
+        fn selection(&self, f: &Fixture, s: &Selection) -> [u64; 6] {
+            let mut cfg = read(&s.dir, "config.json");
+            let base = if cfg["api_base"] == f.base {
+                1
+            } else {
+                assert!(cfg["api_base"] == self.base());
+                2
+            };
+            let connection = if cfg.get("connection_id").unwrap().is_null() {
+                1
+            } else {
+                2
+            };
+            cfg["api_base"] = s.original["api_base"].clone();
+            let rest = cfg == s.original;
+            let settings = f.read("config.json");
+            let home = settings["api_base"] == f.base;
+            let agent = read(&s.dir, "session.json")["agent"].as_bool().unwrap();
+            let quiet = self.peer.try_recv().unwrap().is_none();
+            assert!(rest && connection == 1 && settings == self.home && home && agent && quiet);
+            [
+                base,
+                connection,
+                rest.into(),
+                home.into(),
+                agent.into(),
+                quiet.into(),
+            ]
+        }
+
+        fn frozen(&self, pending: &Value) -> Option<[u64; 4]> {
+            if pending.is_null() {
+                return None;
+            }
+            let usage = &pending["usage"];
+            let details = &usage["input_tokens_details"];
+            let split = [
+                number(&usage["input_tokens"]),
+                number(&details["cached_tokens"]),
+                number(&details["cache_write_tokens"]),
+                number(&usage["output_tokens"]),
+            ];
+            assert_eq!(split, self.split);
+            assert_eq!(split[0] - split[1] + split[3], self.debit);
+            Some(split)
+        }
+    }
+
+    pub(super) fn refusal_sample() -> Vec<Vec<u64>> {
+        // Same request and reservation shape. Distinguish equality, an
+        // explicit cold read, and an all-zero call from absent telemetry.
+        let cases = [
+            ([40, 8, 0, 2], 34),
+            ([40, 7, 0, 2], 35),
+            ([40, 0, 0, 2], 42),
+            ([0; 4], 0),
+        ];
+        let mut reference = None;
+        let mut rows = Vec::new();
+        for (case, (split, debit)) in cases.into_iter().enumerate() {
+            let mut park = Park {
+                refusal: Some(Refusal {
+                    case: case as u64,
+                    split,
+                    debit,
+                    peer: tiny_http::Server::http("127.0.0.1:0").unwrap(),
+                    home: Value::Null,
+                    wire: Value::Null,
+                    history: None,
+                    frame: 0,
+                    banner: 0,
+                }),
+                ..Park::default()
+            };
+            assert!(run_goal(false, Some(&mut park)).is_none());
+            let observed = park.refusal.unwrap();
+            assert_eq!(park.rows.len(), 7);
+            assert!(observed.wire.is_object());
+            if let Some(first) = &reference {
+                assert!(first == &observed.wire);
+            } else {
+                reference = Some(observed.wire);
+            }
+            rows.extend(park.rows);
+        }
+        rows
     }
 }
 
 #[test]
 fn goal_prefix() {
-    capture_goal(false);
+    capture_goal(GoalRun::Prefix);
 }
 
 #[test]
 fn goal_park() {
-    capture_goal(true);
+    capture_goal(GoalRun::Park);
 }
 
-fn capture_goal(park: bool) {
+#[test]
+fn goal_refusal() {
+    capture_goal(GoalRun::Refusal);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GoalRun {
+    Prefix,
+    Park,
+    Refusal,
+}
+
+fn capture_goal(mode: GoalRun) {
     // PTY helper failures may contain whole screens. Keep diagnostics local
     // to a receipt-disabled exact-test worker; no replay on failure.
     use std::{
@@ -2063,17 +2320,24 @@ fn capture_goal(park: bool) {
         time::Duration,
     };
     use wait_timeout::ChildExt;
-    let owner = if park {
-        "sigil_tty_guard::goal_park"
-    } else {
-        "sigil_tty_guard::goal_prefix"
+    let (owner, child, tag) = match mode {
+        GoalRun::Prefix => (
+            "sigil_tty_guard::goal_prefix",
+            "CODER_TEST_GOAL_PREFIX",
+            "GOAL_PREFIX:",
+        ),
+        GoalRun::Park => (
+            "sigil_tty_guard::goal_park",
+            "CODER_TEST_GOAL_PARK",
+            "GOAL_PARK:",
+        ),
+        GoalRun::Refusal => (
+            "sigil_tty_guard::goal_refusal",
+            "CODER_TEST_GOAL_REFUSAL",
+            "GOAL_REFUSAL:",
+        ),
     };
     let run = ["--exact", owner, "--nocapture"];
-    let (child, tag) = if park {
-        ("CODER_TEST_GOAL_PARK", "GOAL_PARK:")
-    } else {
-        ("CODER_TEST_GOAL_PREFIX", "GOAL_PREFIX:")
-    };
     if env::var_os(child).is_some() {
         assert!(
             env::var_os("CODER_TEST_RECEIPTS").is_none()
@@ -2084,8 +2348,12 @@ fn capture_goal(park: bool) {
                 println!("\nPREFIX_LINE:{}", at.line())
             }
         }));
-        if park {
-            let rows = launch::park_sample();
+        if mode != GoalRun::Prefix {
+            let rows = if mode == GoalRun::Park {
+                launch::park_sample()
+            } else {
+                launch::refusal_sample()
+            };
             println!("\n{tag}{}", serde_json::to_string(&rows).unwrap());
             return;
         }
@@ -2108,13 +2376,15 @@ fn capture_goal(park: bool) {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
+    // Drain while waiting: the larger multi-case packet need not fit in a pipe.
+    let pipe = worker.stdout.take().unwrap();
+    let drain = std::thread::spawn(move || std::io::read_to_string(pipe).unwrap());
     let Some(status) = worker.wait_timeout(Duration::from_secs(45)).unwrap() else {
         let _ = worker.kill();
         let _ = worker.wait();
         panic!("{owner} timeout")
     };
-    let out = worker.wait_with_output().unwrap();
-    let output = std::str::from_utf8(&out.stdout).unwrap();
+    let output = drain.join().unwrap();
     if !status.success() {
         let line = output
             .lines()
@@ -2123,7 +2393,18 @@ fn capture_goal(park: bool) {
     }
     let mut packets = output.lines().filter_map(|s| s.strip_prefix(tag));
     let packet = packets.next().unwrap();
-    if park {
+    if mode == GoalRun::Refusal {
+        let rows: [Vec<u64>; 28] = serde_json::from_str(packet).unwrap();
+        assert!(
+            packets.next().is_none()
+                && rows.iter().enumerate().all(|(i, r)| r.len() == 72
+                    && r[0] == (i % 7) as u64
+                    && r[52] == (i / 7) as u64)
+        );
+        receipts::observe("ttyRefusal.json", &rows);
+        return;
+    }
+    if mode == GoalRun::Park {
         let rows: [Vec<u64>; 7] = serde_json::from_str(packet).unwrap();
         assert!(
             packets.next().is_none()
