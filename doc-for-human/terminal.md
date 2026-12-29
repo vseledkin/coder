@@ -11,8 +11,9 @@ When using a [Sigil terminal agent](sigil.md#terminal-agents), `/tools`
 changes only the initial open chat. The tool-free `--session-program`
 profile cannot enable Bash from the menu.
 
-Use [`/coderscope`](coder-scope.md#watch-a-terminal-chat) to open the shared
-read-only viewer. In a local full-screen `--session-program` chat or the
+After [installing the experimental Coder Scope viewer from source](coder-scope.md#install-the-viewer),
+use [`/coderscope`](coder-scope.md#watch-a-terminal-chat) to open its shared
+read-only window. In a local full-screen `--session-program` chat or the
 initial `--terminal-program ... --allow-bash` chat, this also watches live
 execution, including when you invoke it during an answer. Repeating it
 reopens the window without restarting the feed. Native chats and `--scope off`

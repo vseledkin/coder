@@ -52,7 +52,7 @@ request used. `/usage` shows totals for the whole session.
 ## Explore programmable agents
 
 - [Run a chat or task with Sigil](sigil.md)
-- [Browse sessions and watch a live graph in Coder Scope](coder-scope.md)
+- [Browse sessions and watch a live graph in Coder Scope](coder-scope.md) (experimental, source build only)
 - [Edit Sigil files in Winc](../editors/winc/sigil/README.md)
 
 ---

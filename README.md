@@ -25,10 +25,10 @@ coder --version
 
 Use the full formula name. Homebrew's `coder` is a different application.
 The current 0.1.2 tap installs the CLI. The [0.1.3 release plan](doc-for-human/releases/0.1.3.md)
-adds the `coder-voice` executable to the same package. For Coder Scope or
-to use voice before the tap updates, follow the
-[installation guide](doc-for-human/getting-started.md#install-from-a-checkout)
-and run `make install`.
+adds the `coder-voice` executable to the same package. To use voice before
+the tap updates, [install from a checkout](doc-for-human/getting-started.md#install-from-a-checkout).
+The experimental [Coder Scope viewer](#inspect-a-session-with-coder-scope)
+is available only from source.
 
 ## Quick start
 
@@ -89,6 +89,11 @@ The second command sends the staged diff to your provider. See the
 [scripting guide](doc-for-human/scripting.md) for deadlines and spending limits.
 
 ### Inspect a session with Coder Scope
+
+**Coder Scope is experimental.** Neither Homebrew nor the v0.1.3 release
+archives include the desktop viewer. To add it to an existing installation,
+run `make install-scope` from a [source checkout](doc-for-human/getting-started.md#install-from-a-checkout)
+that matches your CLI version.
 
 Run `coder coderscope` to browse saved sessions in a read-only desktop
 viewer. In a [Sigil terminal session](doc-for-human/coder-scope.md#watch-a-terminal-chat),

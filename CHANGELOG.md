@@ -8,8 +8,9 @@
   Stop and clear actions stay bound to the goal visible when requested.
 - Choose models across saved connections and sign in through Google Antigravity.
 - Preserve reported usage across failed requests, retries and session recovery.
-- Run experimental Sigil workflows. Follow eligible sessions in the optional
-  Coder Scope desktop viewer installed from a checkout.
+- Run experimental Sigil workflows. To watch a session live, build
+  [Coder Scope](doc-for-human/coder-scope.md) from source. The experimental
+  viewer is excluded from the 0.1.3 archives and Homebrew package.
 
 See the [0.1.3 release notes](doc-for-human/releases/0.1.3.md) for upgrade
 instructions, supported platforms, model sizes and shortcut behavior.

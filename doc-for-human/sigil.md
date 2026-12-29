@@ -101,7 +101,9 @@ The reviewed graph finalizes each progress reply before `DeliverNext` can
 request a continuation. `queue.delivered` goes back through `BeginTurn`,
 context preparation and spending checks. There is no second controller or
 unmetered fallback. A finished or paused goal, a waiting message, or the
-turn limit stops automatic delivery. Use `/coderscope` to observe the graph.
+turn limit stops automatic delivery. If you have [built the experimental
+Coder Scope viewer from source](coder-scope.md#install-the-viewer), use
+`/coderscope` to observe the graph.
 
 ## Standalone tasks
 

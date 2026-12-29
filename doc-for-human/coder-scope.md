@@ -2,14 +2,19 @@
 
 [All guides](README.md) · [Run a Sigil session](sigil.md)
 
+**Coder Scope is experimental.** The 0.1.3 release archives and Homebrew
+package do not include the viewer. [Install it from source](#install-the-viewer)
+before using the commands below.
+
 Open **Sessions** with `coder coderscope` or type `/coderscope` in a chat.
 [Watch a terminal chat](#watch-a-terminal-chat) to see real execution.
 
 ## Install the viewer
 
-From a trusted Coder checkout, `make install` installs the CLI, voice helper
-and Coder Scope together. To install only the viewer, run `make install-scope`
-from the same revision as the CLI. Launch it with `coder-scope`.
+If you already have the CLI, run `make install-scope` from a
+[source checkout](getting-started.md#install-from-a-checkout) at the same
+revision as the CLI. To install the CLI, voice helper and viewer together,
+run `make install`. Launch the viewer with `coder-scope`.
 
 ## Appearance
 
