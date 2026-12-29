@@ -122,6 +122,15 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::merge_turn", "-", "System.Lineage.restored", "mixedRecovery"),
   ("src/session.rs::Session::open_locked", "-", "System.Mixed.witness", "mixedRecovery"),
   ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.VisitSettlement.joined", "foregroundDelivery"),
+  ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.Activation.unwind", "fullActivationLimit"),
+  ("crates/sigil-runtime/src/lib.rs::execute_observed", "-", "System.Activation.callbacks_exact", "fullActivationLimit"),
+  ("crates/sigil-runtime/src/lib.rs::Host < \\'_ >::ask", "-", "System.Activation.witnesses", "fullActivationLimit"),
+  ("crates/sigil-runtime/src/summary.rs::Host < \\'_ >::summary_step", "-", "System.Activation.accounting", "fullActivationLimit"),
+  ("crates/sigil-runtime/src/full.rs::Host < \\'_ >::full_step", "-", "System.FailureSites.superseded", "deliveryFailureSites"),
+  ("crates/sigil-runtime/src/lib.rs::Host < \\'_ >::primitive", "-", "System.FailureSites.refusal", "deliveryFailureSites"),
+  ("crates/sigil-runtime/src/text.rs::execute_observed", "-", "System.FailureSites.witnesses", "deliveryFailureSites"),
+  ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.FailureSites.stop", "deliveryFailureSites"),
+  ("crates/sigil-runtime/src/text.rs::turn_script", "-", "System.LiveBudget.witness", "foregroundDelivery"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

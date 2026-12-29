@@ -1,3 +1,7 @@
+import Coder.System.LiveBudget
+import Coder.System.VisitFuel
+import Coder.System.Activation
+import Coder.System.FailureSites
 import Coder.System.Footprint
 import Coder.System.LineageFrame
 import Coder.System.VisitSettlement
