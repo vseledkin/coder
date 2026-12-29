@@ -1097,6 +1097,19 @@ reject_changed_observation goalLifecycle 'resuming an exhausted objective' 's/1,
 reject_changed_observation goalLifecycle 'forgetting journal entries on clear' 's/1,8,0,0,0,0,0,0,6,21,0,0,6,0,0,0,0/1,8,0,0,0,0,0,0,6,21,0,0,0,0,0,0,0/'
 reject_changed_observation goalLifecycle 'sending at the retained session cap' 's/1,9,0,3,0,0,0,0,6,21,0,0,6,0,0,0,0/1,9,1,3,0,0,0,0,6,21,0,0,6,0,0,0,0/'
 reject_changed_observation goalLifecycle 'reporting a graph exit after local denial' 's/1,9,0,3,0,0,0,0,6,21,0,0,6,0,0,0,0/1,9,0,3,0,0,0,0,6,21,0,0,6,1,0,0,0/'
+reject_changed_observation goalBlocker 'advancing after a tool error' 's/0,271,1,5,271,2,217,3,163,0,0,1,1,5,135,5,5,2,0/0,271,1,5,271,3,217,3,163,0,0,1,1,5,135,5,5,2,0/'
+reject_changed_observation goalBlocker 'crediting turn one after resume' 's/0,271,2,5,136,2,82,3,28,0,0,1,1,10,270,10,10,2,0/0,271,2,5,136,2,82,3,28,1,0,1,1,10,270,10,10,2,0/'
+reject_changed_observation goalBlocker 'counting three calls as three turns' 's/1,271,1,5,271,2,217,3,163,0,0,1,1,5,135,5,5,2,1/1,271,1,5,271,2,217,3,163,0,1,1,1,5,135,5,5,2,1/'
+reject_changed_observation goalBlocker 'blocking despite exact exhaustion' 's/1,270,2,5,135,2,81,3,27,0,0,2,2,10,270,10,10,2,1/1,270,2,5,135,2,81,3,27,0,0,2,1,10,270,10,10,2,1/'
+reject_changed_observation goalBlocker 'losing an early rejected debit' 's/0,270,1,5,270,2,216,3,162,0,0,1,1,5,135,5,5,2,0/0,270,1,5,270,2,216,3,162,0,0,1,1,5,108,5,5,2,0/'
+reject_changed_observation goalBlocker 'billing once per logical turn' 's/1,270,1,5,270,2,216,3,162,0,0,1,1,5,135,5,5,2,1/1,270,1,5,270,2,216,3,162,0,0,1,1,5,135,5,3,2,1/'
+reject_changed_observation goalBlocker 'adding an unauthorized reminder' 's/1,271,2,5,136,2,82,3,28,0,0,1,1,10,270,10,10,2,1/1,271,2,5,136,2,82,3,28,0,0,1,1,10,270,10,10,3,1/'
+reject_changed_observation goalConfirmation 'choosing Replace instead of Keep' 's/0,0,1,0,0,1,0,0,0,0,0,1,2,27,100,1,1/0,0,1,1,0,1,0,0,0,0,0,1,2,27,100,1,1/'
+reject_changed_observation goalConfirmation 'admitting an escaped replacement' 's/0,0,2,1,0,1,0,0,0,0,0,1,2,27,100,1,1/0,0,2,1,0,1,1,0,0,0,0,1,2,27,100,1,1/'
+reject_changed_observation goalConfirmation 'discarding approved prior spending' 's/0,0,3,1,0,0,1,55,0,1,1,4,3,27,55,2,3/0,0,3,1,0,0,1,55,0,1,0,4,3,27,55,2,3/'
+reject_changed_observation goalConfirmation 'suppressing approved launch' 's/1,0,3,1,0,0,1,55,0,1,1,4,3,27,55,2,3/1,0,3,1,0,0,0,55,0,1,1,4,3,27,55,2,3/'
+reject_changed_observation goalConfirmation 'using consent as a cap bypass' 's/1,1,3,1,1,1,0,0,0,0,0,1,2,27,100,1,1/1,1,3,1,0,1,0,0,0,0,0,1,2,27,100,1,1/'
+reject_changed_observation goalConfirmation 'erasing prior units on denial' 's/0,1,3,1,1,1,0,0,0,0,0,1,2,27,100,1,1/0,1,3,1,1,1,0,0,0,0,0,1,2,0,100,1,1/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

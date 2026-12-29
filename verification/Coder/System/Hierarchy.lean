@@ -41,7 +41,7 @@ namespace Coder.System.Hierarchy
     "coderscope crates/coder-scope crates/coder-observe crates/scope-window"⟩,
   ⟨.interfaces, "voice", "SharedVoice Voice", "voice"⟩,
   ⟨.assurance, "operations", "BuildReuse ControlPool EvidencePool Pareto Release SchedulerRepair TaskRegistry Trajectory UsageRepair WorkPlanner", "receipts"⟩,
-  ⟨.assurance, "composition", "System System.Composition System.Refinement System.Delivery System.DeliveryReplay System.ImageReplay System.LeaseReplay System.LockReplay System.PendingReplay System.TurnReplay System.GoalQuote System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.GoalBatch System.GoalResume System.Handoff System.PendingInputs System.PendingDraft System.Progress System.Attempts System.Slice System.Image System.Reservation System.Lease System.LockIdentity System.Transfer System.Protected System.Refresh System.Reconnect System.Observe System.ReadOnly System.Revoke System.Selection System.DeskReplay System.Lifecycle System.Lifetime System.AccountedGoal System.LifeReplay System.Challenges System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay", ""⟩]
+  ⟨.assurance, "composition", "System System.Composition System.Refinement System.Delivery System.DeliveryReplay System.ImageReplay System.LeaseReplay System.LockReplay System.PendingReplay System.TurnReplay System.GoalQuote System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.GoalBatch System.GoalResume System.Handoff System.PendingInputs System.PendingDraft System.Progress System.Attempts System.Slice System.Image System.Reservation System.Lease System.LockIdentity System.Transfer System.Protected System.Refresh System.Reconnect System.Observe System.ReadOnly System.Revoke System.Selection System.DeskReplay System.ObjectiveAudit System.GoalProtocol System.BlockAudit System.Exchanges System.ExchangeAudit System.BlockReplay System.Confirmation System.Lifecycle System.Lifetime System.AccountedGoal System.LifeReplay System.Challenges System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay", ""⟩]
 
 -- Each model has one reviewed default. A mixed module can narrow or raise
 -- individual claims with @[coder_level n]. Never infer scope from counts.
@@ -65,16 +65,16 @@ namespace Coder.System.Hierarchy
     "ScopeStream ScopeWorkspace SemanticMemory SessionEconomics Startup Switch Terminal " ++
     "Transcript Transport Voice WorkPlanner Sigil.Authority Sigil.Checkpoint Sigil.Disconnect " ++
     "Sigil.History Sigil.Lease Sigil.Overhead Sigil.Persistence Sigil.Progress Sigil.Projection " ++
-    "Sigil.Protocol Sigil.Recovery Sigil.Repair Sigil.Storage Sigil.ToolCut Sigil.Tools System.Lifecycle"),
+    "Sigil.Protocol Sigil.Recovery Sigil.Repair Sigil.Storage Sigil.ToolCut Sigil.Tools System.Lifecycle System.BlockAudit System.ObjectiveAudit"),
   (.interaction,
     "Design SigilCoder Trajectory Sigil.Compaction Sigil.Consistency Sigil.EditorGuard Sigil.Goal " ++
     "Sigil.Hosts Sigil.Joint Sigil.Loopback Sigil.Manual Sigil.ManualSession Sigil.Provider " ++
     "Sigil.PublishCut Sigil.Replay Sigil.Spending Sigil.StandaloneGuard Sigil.Steered " ++
     "Sigil.TerminalGuard Sigil.WorkspaceGuard System.Composition System.Hierarchy " ++
-    "System.Refinement System.Delivery System.Interleave System.Proofs System.Session System.GoalBatch System.GoalResume System.Handoff System.PendingInputs System.PendingDraft System.Progress System.Attempts System.Slice System.Image System.Reservation System.Lease System.LockIdentity System.Transfer System.Protected System.Refresh System.Reconnect System.Observe System.ReadOnly System.Revoke System.Selection System.DeskReplay System.Lifetime System.AccountedGoal System.Challenges System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay"),
+    "System.Refinement System.Delivery System.Interleave System.Proofs System.Session System.GoalBatch System.GoalResume System.Handoff System.PendingInputs System.PendingDraft System.Progress System.Attempts System.Slice System.Image System.Reservation System.Lease System.LockIdentity System.Transfer System.Protected System.Refresh System.Reconnect System.Observe System.ReadOnly System.Revoke System.Selection System.DeskReplay System.GoalProtocol System.Exchanges System.ExchangeAudit System.Confirmation System.Lifetime System.AccountedGoal System.Challenges System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay"),
   (.profile,
     "Product Interactive Sigil.Editor Sigil.Full Sigil.Session Sigil.Standalone " ++
-    "Sigil.TerminalAgent Sigil.Workspace System.LifeReplay System.DeliveryReplay System.ImageReplay System.LeaseReplay System.LockReplay System.PendingReplay System.TurnReplay System.GoalQuote System")]
+    "Sigil.TerminalAgent Sigil.Workspace System.BlockReplay System.LifeReplay System.DeliveryReplay System.ImageReplay System.LeaseReplay System.LockReplay System.PendingReplay System.TurnReplay System.GoalQuote System")]
 
 @[coder_level 0] def words (s : String) := (s.splitOn " ").filter (!·.isEmpty)
 

@@ -20,9 +20,11 @@ REQUIRED = {
     'editor': ('native agent inactive chat sigil mcp', 'no-optin chat-mcp flag chat-bash sse replaced busy lease capacity', ''),
     'route': ('responses plan codex chat messages gateway vertex-chat vertex-claude minimal copilot websocket',
               'codex-key vertex-off vertex-base vertex-protocol vertex-list copilot-base copilot-options other changed', 'catalog'),
-    'external': ('agy', 'restricted input login', 'permissions'),
-    'scope': ('saved chat agent', 'trust display local flags native', 'reconnect'),
-    'voice': ('composer custom restore cpu metal cuda vulkan', 'plain warmup checksum commands', 'multi'),
+    'external': ('agy allow-once', 'restricted input login deny-once cancel-once inactive duplicate-option', 'permissions'),
+    'scope': ('saved chat agent alias-resume alias-gap alias-append alias-replace',
+              'trust display local flags native alias-zero alias-busy alias-full agent-switch', 'reconnect'),
+    'voice': ('composer custom restore cpu metal cuda vulkan serve-cpu serve-auto',
+              'plain warmup checksum commands backend-option backend-null', 'multi'),
     'offline': ('inspect script loop compact', 'stdin invalid mixed directory command entry steering', ''),
     'bench': ('offline history rehearsal live harbor', 'planned live-guard harbor-reuse', ''),
     'install': ('checkout mac linux', 'glibc intel', 'windows'),
@@ -36,15 +38,15 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 PINS = {
     'bench': 'abff85d441ff345143d879da01247a010c3db3273baf434d564e130d4312b47e',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
-    'external': '1c4154dc9f53d61c25e2702ebf41ff0129b08173cecad67ad28abcaaba063044',
-    'install': 'b11b72636c0819be297473237774c23644e6a83d5298e3c45f68b0b1508491ac',
+    'external': '3e551ab9cc7a7c3dfcda59f7795344cc168c69044637b8c61effa23367ab8e6d',
+    'install': '04656358afd090046bdc3746e805d3e8406f5c18041a06ab216503413b3b0faa',
     'native': 'e2fc1bb09633dd922f7ac52faca888dd1373a0309f94f5dacea89e29ddfe4b8d',
     'offline': '33909a28de07453787305a9a2b6aeea0e461d4864f52ac8ee0da882362eaf0a5',
     'release': '08deb134b7693c5fc559e06970cbcf4dc5d330627ec94889538e30fdf1e1bcc9',
-    'route': 'cff1a12b31cb7574c4e07f2876c0650379b36437708889ede4414507c7926ef8',
-    'scope': '326d0ac057c37fffbfb4fd779845d8ef90c6df158cfa1b05dcb4afb0b05d685b',
+    'route': 'abc605bf9514cc8838a22fe3d04fabdcb3663b6f3776c56dada2befc566d7234',
+    'scope': '2b3da397bdfbc02e369244133d14213dfd54e567849e5f3f49b28c6cf176d454',
     'sigil': '8a277cd63c3d57a9ee30300b693a4f2f64eb2a0546d269ea95e9fdeb1258371d',
-    'voice': '253011ab99c2a8aa1a6fcf5e2102b17ac3779f105965f621b31beb8cebf0acb2',
+    'voice': '0a0648155bf92d5954ca636e334a4a03543bcc79b28a5c889292c7ff410e4501',
 }
 
 
@@ -120,7 +122,6 @@ def probes(lines):
         ('native.context-mix', 'status', 'unreviewed', 'wrong classification: native.context-mix'),
         ('voice.cuda', 'status', 'unreviewed', 'wrong classification: voice.cuda'),
         ('voice.vulkan', 'status', 'unreviewed', 'wrong classification: voice.vulkan'),
-        ('voice.multi', 'status', 'supported', 'wrong classification: voice.multi'),
         ('release.draft', 'status', 'supported', 'wrong classification: release.draft'),
         ('sigil.task-chat', 'permission', 'bash', 'standalone grant: sigil.task-chat'),
         ('sigil.workspace', 'provider', 'chat', 'wrong Sigil protocol: sigil.workspace'),
@@ -131,7 +132,23 @@ def probes(lines):
         ('bench.live', 'selection', 'no isolation needed', 'review drift: bench'),
         ('release.mac', 'platform', 'linux', 'review drift: release'),
         ('offline.script', 'outcome', '', 'empty or wildcard field'),
+        ('scope.alias-replace', 'drop', '', 'missing IDs: scope.alias-replace'),
+        ('scope.alias-full', 'status', 'supported', 'wrong classification: scope.alias-full'),
+        ('scope.alias-busy', 'outcome', 'Use another free slot', 'review drift: scope'),
+        ('scope.alias-gap', 'marker', 'fresh.incomplete = false', 'missing primary marker: scope.alias-gap'),
+        ('scope.agent-switch', 'status', 'supported', 'wrong classification: scope.agent-switch'),
+        ('external.allow-once', 'duplicate', '', 'duplicate ID: external.allow-once'),
+        ('external.deny-once', 'outcome', 'Always cancel', 'review drift: external'),
+        ('external.duplicate-option', 'status', 'supported', 'wrong classification: external.duplicate-option'),
+        ('voice.backend-option', 'status', 'supported', 'wrong classification: voice.backend-option'),
+        ('voice.serve-auto', 'outcome', 'Device guaranteed', 'review drift: voice'),
+        ('release.other', 'status', 'supported', 'wrong classification: release.other'),
     ]
+    # Neither a positive local guard nor an absent service proves the broad profile.
+    for key, classification in STATUS.items():
+        if classification == 'unreviewed':
+            for status in ('supported', 'rejected'):
+                cases.append((key, 'status', status, 'wrong classification: ' + key))
     for key, field, value, message in cases:
         trial = lines.copy()
         index = next(i for i, line in enumerate(lines) if line.startswith(key + '\t'))

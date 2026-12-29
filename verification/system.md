@@ -154,6 +154,60 @@ Every accepted reply must match the owner, objective revision, run and turn. An 
 
 [LifeReplay](Coder/System/LifeReplay.lean) predicts `goalLifecycle` for [nine CLI processes per controller](../tests/cli/goal.rs). Each row records controller, step, requests, denial, objective label, status, used, budget, calls, cents, two wire balances, usage records, graph exits and the first held request's prior units, calls and cents. Local steps have no held request. The fixture checks prompt and journal prefixes, one session, distinct billing IDs and matching update results. Prices are supplied charges, not estimates. Ten mutations target unauthorized substitution, lost usage, stale reminders, skipped relaunch, dropped spending, wrong budget priority, exhausted resume, missing history, cap bypass and a fabricated graph exit.
 
+### Multiple charges in a blocked turn
+
+A rejected tool call is neither a free response nor a completed turn. In
+[Exchanges](Coder/System/Exchanges.lean), `history` preserves the lifetime
+partition and folds every physical call into the ledger in order. Only the
+goal projection combines measured units. `refine_turn` shows that the final
+batch decision and that sum give the same goal as settling each exchange.
+`Legal` requires an active goal and spending approval before **each** call;
+intermediate packets contain tools. A single cap applies throughout a
+[GoalProtocol](Coder/System/GoalProtocol.lean) history. `cut` and `history`
+cover every prefix at a logical step boundary. `stutter` excludes both
+state changes and charges on busy commands and stale delivery notices.
+A stale notice is not a fresh unrecorded provider execution.
+
+[BlockAudit](Coder/System/BlockAudit.lean) derives two distinct accepted
+predecessors since the last successful launch. Its `Demo.changed_revision`
+shows why this alone is insufficient: an edit in a gap with no pending
+request can keep the run number. [ObjectiveAudit](Coder/System/ObjectiveAudit.lean)
+refuses direct edit, pause and clear commands throughout foreground activity,
+not just during dispatch. An explicit successful relaunch starts another
+run. `GoalProtocol.blocked` joins the audit to actual settlement and the
+ordered bill. The accepted predecessors share the owner, run, revision and
+objective at their respective pre-states. `Demo.path` and `Demo.witness`
+include a denied edit between turns and reach blocked with five charges.
+This guard models foreground ownership, not key handling or cancellation.
+
+[BlockReplay](Coder/System/BlockReplay.lean) predicts eight rows for
+[`goal::goal_blocker`](../tests/cli/goal.rs). Both controllers reject
+blocking on calls one and three. Calls two and four finish those turns;
+only then are reminders appended. Call five can block. Inspecting the
+saved session sends nothing. Explicit resume starts the audit over but
+keeps the 135 units already charged. At 270 units the second run exhausts
+an exact budget instead of blocking; at 271 it blocks. Seven controls
+challenge turn count, reset, exhaustion, reminders and billing. The two
+text replies describe **different** obstacles: persistence of the same
+real-world obstacle remains a model judgment, not an enforced condition.
+The proof assumes correct grouping and normalized measured receipts, no
+shell grant, no lost transport outcome and no interleaved storage failure.
+The predictions exercise a particular schedule, not general Rust refinement.
+
+### Interactive replacement and spending
+
+[Confirmation](Coder/System/Confirmation.lean) starts the two-row selector
+at Keep. For an unfinished goal, `requires_both` needs Enter on Replace
+and admission against the **existing** ledger. `denied` leaves the joint
+state untouched if either is absent. `goal::goal_confirmation` compares
+12 terminal checkpoints: both controllers, two caps, Keep after navigating,
+Escape on Replace, and affirmative replacement. Only the last choice with
+room left launches. The held POST shows a new 55-unit budget, zero goal
+usage and the prior one-cent charge. Six controls challenge selection,
+escape, retained cost, positive launch, cap enforcement and prior usage.
+The proof does not provide durable consent, session refresh or concurrency
+control. The dialog shows the old goal summary, not a saved replacement ID.
+
 ## Restarting under a different model
 
 [GoalResume](Coder/System/GoalResume.lean) separates run-local visit serials from lifetime model calls. `preserve` proves that one explicit resume either leaves the saved goal and ledger unchanged or authorizes a send, appends one model entry, and settles the admitted reply. `history` composes those steps: prior model entries remain a prefix, usage and protected spending never decrease, and the goal and session totals stay balanced. `stale` requires a distinct run key: an old reply cannot consume the pending visit, and the matching reply cannot be applied twice. This is a model assumption about identity, not evidence that a Rust callback carries such a key.

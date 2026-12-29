@@ -2,14 +2,14 @@
 foreground	src/console/goal.rs::Console < \'_ >::goal	Console / Session.goal	/goal	parse intent, start or stop goal and persist status
 foreground	src/console/goal.rs::save	Session.goal	/goal	save metadata or restore prior goal
 foreground	src/console.rs::Console < \'_ >::turn	Console / Session	/goal	submit turn and invoke controller
-foreground	src/program.rs::check_session	SessionProgram	/goal	check host and session grant
+foreground	src/program.rs::check_session	SessionProgram	/goal	check host and session grant; bound hosts may pin workspace state
 foreground	src/program.rs::run_turn	Control.session_program	/goal	choose native or Sigil execution
 foreground	src/agent.rs::run	Session / Control	/goal	native admission and turn loop
 foreground	src/agent/loopback.rs::run_session	Local / Session	/goal	bind session to Sigil host
 foreground	src/agent/loopback.rs::Local < \'a >::apply	Local.phase	/goal	Begin, Send, FinishView and DeliverNext transitions
 foreground	src/agent.rs::check_cost	Session.meter / Control	/goal	check spending before requesting
 foreground	src/agent.rs::request	Transport	/goal	dispatch provider request
-foreground	src/agent.rs::ProviderReply::decode	ProviderReply	/goal	decode response into turn or error
+foreground	src/agent.rs::ProviderReply::decode	ProviderReply	/goal	decode response into turn or error; on Messages success also update retained cache ends
 foreground	src/session.rs::Session::finish_turn	Session	/goal	finish transcript and usage
 foreground	src/session.rs::Session::account	Session.meter	/goal	post usage to session and goal
 foreground	src/goal.rs::Goal::account	Session.goal	/goal	settle token budget
@@ -96,3 +96,47 @@ adapter	src/coderscope/terminal.rs::Tap::observe	Scope terminal link	--scope	pre
 adapter	src/coderscope/terminal.rs::Tap::totals	Scope terminal link	--scope	report settled calls after completion or refusal
 foreground	src/console/goal.rs::replace	Session.goal	/goal	reject unconfirmed unfinished substitution
 foreground	src/goal.rs::Goal::edit	Session.goal	/goal	edit objective without discarding prior usage
+foreground	src/terminal/dialog.rs::Dialog::event	Dialog.selected / reply	/goal	select a row without authorizing on escape
+foreground	src/console/goal.rs::show	borrowed Goal / terminal output	/goal status	select summary or absence notice and always emit help via UI macros; no save
+foreground	src/goal.rs::Status::label	Goal.status value	/goal status	map six statuses to display labels, using spaces for usage and budget limits
+foreground	src/goal.rs::Goal::new	local Goal candidate	/goal OBJECTIVE	create paused candidate with supplied cap and zero usage; delegate objective validation to edit
+foreground	src/goal.rs::Goal::active	Goal.status / started	/goal	require both Active and a live start instant; saved status alone does not suffice
+foreground	src/goal.rs::Goal::tick	Goal.elapsed_ms / started	/goal	if running clock exists, saturating-add elapsed milliseconds and reset its origin
+foreground	src/goal.rs::Goal::ended	Goal.started / status	/goal	test for live start instant with non-Active status; compaction caller blocks another part
+foreground	src/goal.rs::Goal::summary	borrowed Goal	/goal status	format status, cleaned objective, elapsed seconds, usage, optional cap and estimate warning; no tick
+foreground	src/goal.rs::Goal::prompt	borrowed Goal	/goal	compose objective, instructions and budget text; does not send or enforce instructions
+foreground	src/goal.rs::tools	local goal tool schemas	/goal	build non-strict get_goal and update_goal descriptors with status enum; no grant or tool execution
+foreground	src/program.rs::session_file	CLI value parser / SessionProgram	/goal Sigil	build parser: callback opens graph, delegates bounded read, checks FULL_REVISION hash and loads Chat program
+foreground	src/program.rs::read	input reader / local byte buffer	/goal Sigil	read at most SOURCE_LIMIT plus one byte and reject oversize; caller opens and checks revision
+foreground	src/program.rs::SessionProgram::workspace_enabled	SessionProgram.authority	/goal Sigil	classify all but Chat and Task as workspace-enabled including templates; not a launch check
+foreground	src/program.rs::SessionProgram::check_declaration	SessionProgram.graph	/goal Sigil terminal	require Coder needs[workspace.shell] equal true; does not confer runtime permission
+foreground	src/program.rs::SessionProgram::for_terminal	SessionProgram.authority	/goal Sigil terminal	delegate declaration check, canonicalize current directory and capture its identity in a TerminalTemplate
+foreground	src/program.rs::identity	filesystem directory metadata	/goal Sigil terminal	read symlink metadata, require directory and return device/inode; does not pin a handle
+foreground	src/program.rs::check_profile	CLI session program / effective policy	/goal Sigil	when selected, delegate route check and policy resolution then require Full; no session grant
+foreground	src/program.rs::SessionProgram::check_route	SessionProgram.authority / Route	/goal Sigil	require Responses on non-Task authority; direct Chat or Anthropic exceptions apply only to matching Task authority
+foreground	src/program.rs::SessionProgram::select_terminal	returned SessionProgram.authority	/goal Sigil terminal	bind fresh matching terminal launch to session, route and directories; downgrade later template use to Chat
+foreground	src/program.rs::SessionProgram::terminal_bound	SessionProgram.authority	/goal Sigil terminal	test for Bound with Terminal host only; does not revalidate paths or current Bash permission
+foreground	src/program.rs::SessionProgram::check_launch	bound Workspace / Control	/goal Sigil terminal	require matching host and cwd, Bash allowed, no task or check directory; delegate path verification, no spawn
+foreground	src/program.rs::Workspace::check_paths	Workspace.session / cwd and saved Record	/goal Sigil terminal	check bound paths and device/inodes; for Terminal reload and compare saved session, cwd, connection and route
+foreground	src/agent.rs::prepare_context	Session.extra	/goal	delegate task-age reset; remove core_anchor for non-host policies and context_memory when notes are off
+foreground	src/agent.rs::responses_body	Transport options / local Responses body	/goal Responses	build store=false body, normalize images, strip scoped IDs and reasoning lacking ciphertext; no send
+foreground	src/agent.rs::chat_body	Transport options / local Chat body	/goal native Chat	delegate history and reasoning conversion, wrap tools, set stream/cap options and filter extras; no send
+foreground	src/agent.rs::anthropic_body	Transport options / local Messages body	/goal native Anthropic	delegate message and cache shaping, set tools, cap and thinking; return body and message count, no send
+foreground	src/agent.rs::ProviderReply::usage	borrowed ProviderReply	/goal	borrow usage field across reply variants before consuming decode; no validation or debit
+foreground	src/agent.rs::ProviderReply::refusal_metadata	borrowed ProviderReply	/goal	filter category to 1–64 ASCII letters, digits, _ or - and count output blocks or object; no logging
+foreground	src/agent.rs::decode_response	owned Responses reply / local Turn	/goal Responses	check status, surface refusals with usage, normalize output and collect text, cutoff and calls; no dispatch
+foreground	src/agent.rs::reply_text	borrowed message content	/goal	copy string or concatenate nonempty text and output_text parts; does not decide visibility
+foreground	src/agent.rs::call	borrowed tool item / local Call	/goal	require nonempty ID and name, flag incomplete states and extract inputs or arguments; no grant check
+foreground	src/agent.rs::decode_chat	owned Chat reply / local message	/goal native Chat	inspect first choice for refusal and cutoff, normalize fields and delegate missing ID repair and turn assembly
+foreground	src/agent.rs::decode_copilot	owned Copilot reply	/goal native Copilot	separate usage and refusal, check status and assistant role, then delegate turn assembly; no SDK call
+foreground	src/agent.rs::chat_turn	owned assistant message / local Turn	/goal native Chat or Copilot	collect parsed tool calls or propagate error, extract reply text and package one message with usage and cutoff
+foreground	src/agent.rs::decode_anthropic	owned Messages reply / local Turn	/goal native Anthropic	classify stop or refusal, strip null fields, flag max_tokens tool calls incomplete; caller updates cache ends
+foreground	src/agent.rs::omit_reasoning	Turn.items	/goal	remove reasoning items, thinking blocks or reasoning fields in place by provider; caller selects policy and persists
+foreground	src/agent.rs::Turn::record_cutoff	Turn.items	/goal	if cut off, encode details and delegate provider-specific note insertion into the turn tail; no durable write
+foreground	src/agent.rs::SummaryAttempt::sent	SummaryAttempt.result / submission	/goal Sigil compaction	test for Ok or any submission other than Unsent, including Rejected and Uncertain; no transport or settlement
+foreground	src/agent.rs::SummaryAttempt::reported	SummaryAttempt.result / submission	/goal Sigil compaction	test for Ok or Reported before settlement; caller classifies settlement failure, not proof of a debit
+foreground	src/agent.rs::SummaryReply::decode	consumed SummaryReply / local Turn	/goal compaction	decode with temporary cache ends, reject cutoff, calls or invisible text and return trimmed summary; no commit
+foreground	src/agent.rs::context_full	Session.meter snapshot	/goal overflow	format optional window and last context token count for overflow diagnostics; no token admission decision
+foreground	src/agent.rs::stop_status	borrowed turn error	/goal failure	classify typed turn, cost, plan, refusal and overflow errors or fallback; caller selects goal stop and session result
+foreground	src/agent.rs::<Limit as std :: fmt :: Display>::fmt	Limit / output formatter	/goal failure	write turn-count or cost-limit diagnostic; does not enforce the limit
+foreground	src/agent.rs::<Refusal as std :: fmt :: Display>::fmt	Refusal / output formatter	/goal failure	write fixed refusal diagnostic without rendering embedded usage; no billing or journal action

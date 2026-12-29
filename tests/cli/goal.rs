@@ -2429,3 +2429,580 @@ fn goal_lifecycle() {
     }
     design::observe("goalLifecycle.json", &rows);
 }
+
+// Three goal turns, five provider calls. A tool error isn't a continuation.
+const BLOCKER_OBJECTIVE: &str = "verify both sources";
+const BLOCKER_PROGRESS: [&str; 2] = [
+    "First source unavailable.",
+    "First restored; second unavailable.",
+];
+
+fn blocker_exit(f: &Fixture, mut child: Child) -> String {
+    use wait_timeout::ChildExt;
+    if child
+        .wait_timeout(Duration::from_secs(7))
+        .unwrap()
+        .is_none()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("blocker process stalled or issued an extra request");
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("/goal failed,"));
+    assert!(f.server.try_recv().unwrap().is_none());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn blocker_status(goal: &Value) -> u64 {
+    match goal["status"].as_str() {
+        Some("blocked") => 1,
+        Some("budget_limited") => 2,
+        _ => panic!("unexpected blocker status"),
+    }
+}
+
+// Decode the one new item, never a reminder from a prior exchange or run.
+fn blocker_note(
+    note: &Value,
+    seed: &Value,
+    budget: u64,
+    n: usize,
+    reminders: &mut Vec<u64>,
+) -> u64 {
+    let i = n % 5;
+    let role = if i == 0 { "user" } else { "developer" };
+    let content = note["content"][0]["text"].as_str().unwrap();
+    let room = content
+        .rsplit_once("remaining: ")
+        .unwrap()
+        .1
+        .strip_suffix('.')
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert_eq!(room, budget - 27 * n as u64);
+    let suffix = format!("Token budget: {budget}; remaining: {room}.");
+    assert!(content.ends_with(&suffix));
+    if i == 0 {
+        assert!(content.starts_with(&format!(
+            "Pursue this session goal: {BLOCKER_OBJECTIVE}\n\n"
+        )));
+
+        if n != 0 {
+            let seed = seed["content"][0]["text"].as_str().unwrap();
+            assert_eq!(
+                content.rsplit_once("remaining: ").unwrap().0,
+                seed.rsplit_once("remaining: ").unwrap().0
+            );
+        }
+    } else {
+        let turn = content
+            .strip_prefix("[harness] Goal turn ")
+            .unwrap()
+            .split_once('.')
+            .unwrap()
+            .0
+            .parse::<u64>()
+            .unwrap();
+        assert_eq!(turn, 1 + (i / 2) as u64);
+        assert_eq!(
+            content,
+            format!(
+                "[harness] Goal turn {turn}. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. {suffix}"
+            )
+        );
+        reminders.push(turn);
+    }
+    reminders.push(room);
+    assert!(
+        *note
+            == json!({"type":"message","role":role,"content":[{"type":"input_text","text":content}]})
+    );
+    room
+}
+
+// Join actual journal results to the sent calls and the exact provider history.
+// The last result has no follow-up POST, so require it on disk too.
+fn blocker_history(
+    graph: bool,
+    budget: u64,
+    requests: &[Value],
+    events: &[Value],
+    prior: &mut Vec<Value>,
+    goal: &Value,
+) -> Vec<u64> {
+    let resumed = requests.len() > 5;
+    let start = requests.len() - 5;
+    let mut order = vec!["session", "user"];
+    for i in 0..5 {
+        order.push("model_call");
+        if i % 2 == 0 {
+            order.extend(["tool_start", "tool_end", "usage"]);
+        } else {
+            order.extend(["assistant", "usage", "goal_continuation"]);
+        }
+    }
+    if graph {
+        order.push("sigil_graph");
+    }
+    order.push("result");
+    let kinds: Vec<_> = events.iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, order);
+    assert_eq!(events[0]["resumed"], resumed);
+    if graph {
+        assert_eq!(events[events.len() - 2]["exit"], "success");
+    }
+    let last = events.last().unwrap();
+    assert_eq!(last["status"], "done");
+    assert_eq!(last["usage"]["model_calls"], requests.len());
+    let mut reminders = Vec::new();
+    let mut outcomes = Vec::new();
+    for (i, packet) in requests[start..].iter().enumerate() {
+        let n = start + i;
+        let input = packet["input"].as_array().unwrap();
+        let tail = input
+            .strip_prefix(prior.as_slice())
+            .expect("changed blocker history");
+        // Each exchange is one model_call, two effects and one usage (in the order above).
+        let batch = &events[2 + 4 * i..2 + 4 * (i + 1)];
+        assert_eq!(batch[0]["turn"], n + 1);
+        if i % 2 == 1 {
+            // Rejected update -> call and output only; no new user or developer item.
+            assert!(tail.is_empty());
+            let progress = BLOCKER_PROGRESS[i / 2];
+            assert_eq!(batch[1]["text"], progress);
+            prior.push(text(progress)["output"][0].clone());
+            continue;
+        }
+        let [note] = tail else {
+            panic!("missing or duplicated goal prompt")
+        };
+        if i == 0 {
+            assert_eq!(events[1]["text"], note["content"][0]["text"]);
+        }
+        let room = blocker_note(note, &requests[0]["input"][0], budget, n, &mut reminders);
+        prior.push(note.clone());
+        let id = format!("block{n}");
+        let call = update(&id, "blocked")["output"][0].clone();
+        assert_eq!(batch[1]["name"], "update_goal");
+        assert_eq!(batch[2]["name"], "update_goal");
+        assert!(batch[1]["call_id"] == id && batch[2]["call_id"] == id);
+        assert!(batch[1]["args"] == call["arguments"]);
+        let raw = batch[2]["result"].as_str().unwrap();
+        let result: Value = serde_json::from_str(raw).unwrap();
+        let outcome = if result.get("error").is_some() {
+            assert_eq!(
+                result,
+                json!({"error":"Check the same blocker for three consecutive goal turns before stopping"})
+            );
+            0
+        } else {
+            for key in [
+                "objective",
+                "token_budget",
+                "tokens_used",
+                "estimated",
+                "status",
+            ] {
+                assert!(result[key] == goal[key]);
+            }
+            assert_eq!(result["remaining_tokens"], room - 27);
+            blocker_status(&result)
+        };
+        outcomes.push(outcome);
+        prior.push(call);
+        prior.push(json!({"type":"function_call_output","call_id":id,"output":raw}));
+    }
+    assert_eq!(outcomes, [0, 0, blocker_status(goal)]);
+    reminders.extend(outcomes);
+    reminders
+}
+
+fn blocker_case(graph: bool, budget: u64) -> Vec<Vec<u64>> {
+    let f = setup();
+    let mut args = vec!["--max-turns", "7", "--timeout-s", "12"];
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    } else {
+        args.extend(["--context-policy", "full"]);
+    }
+    let create = format!("/goal --budget {budget} {BLOCKER_OBJECTIVE}");
+    let mut rows = Vec::new();
+    let mut wire = Vec::new();
+    let mut prior = Vec::new();
+    let mut journal = Vec::new();
+    let mut id = String::new();
+    for run in 1..=2u64 {
+        let child = if run == 1 {
+            plain(&f, &args, &create)
+        } else {
+            let mut flags = args.clone();
+            flags.extend(["--resume", id.as_str()]);
+            // Reopening a blocked goal is not authority to run it.
+            let before = metadata(&f);
+            let read = |name: &str| fs::read(session(&f).join(name)).unwrap();
+            let saved = [read("transcript.json"), read("messages.json")];
+            let status = blocker_exit(&f, plain(&f, &flags, "/goal status"));
+            assert_eq!(status.matches("Goal · blocked").count(), 2); // opening and /goal status
+            assert!(!status.contains("Goal active"));
+            assert!(saved == [read("transcript.json"), read("messages.json")]);
+            let after = metadata(&f);
+            for key in [
+                "thread_goal",
+                "session_id",
+                "model_calls",
+                "tool_calls",
+                "last_billing_id",
+                "cost_usd",
+            ] {
+                assert!(before[key] == after[key]);
+            }
+            let log = pending_goal_log(&f);
+            let Some([open]) = log.strip_prefix(journal.as_slice()) else {
+                panic!("nonlocal status probe")
+            };
+            assert!(open["type"] == "session" && open["resumed"] == true && open["id"] == id);
+            journal = log;
+            plain(&f, &flags, "/goal resume")
+        };
+        let start = wire.len();
+        for i in 0..5 {
+            let n = wire.len();
+            let req = pending_goal_request(&f, &mut wire);
+            let packet = &wire[n];
+            assert!(packet["prompt_cache_key"] == wire[0]["prompt_cache_key"]);
+            assert!(
+                packet["tools"] == wire[0]["tools"]
+                    && packet["instructions"] == wire[0]["instructions"]
+            );
+            assert_eq!(packet["tools"].as_array().unwrap().len(), 2);
+            assert_eq!(packet["tools"][0]["name"], "get_goal");
+            assert_eq!(packet["tools"][1]["name"], "update_goal");
+            let meta = metadata(&f);
+            let goal = &meta["thread_goal"];
+            assert_eq!(goal["objective"], BLOCKER_OBJECTIVE);
+            assert_eq!(goal["status"], "active");
+            assert_eq!(goal["token_budget"], budget);
+            assert_eq!(goal["tokens_used"], 27 * n);
+            assert_eq!(meta["model_calls"], n);
+            let mut answer = if i % 2 == 0 {
+                update(&format!("block{n}"), "blocked")
+            } else {
+                measured(text(BLOCKER_PROGRESS[i / 2]))
+            };
+            answer["usage"]["cost_usd"] = json!(0.01);
+            reply(req, 200, answer);
+        }
+        let stdout = blocker_exit(&f, child);
+        assert_eq!(stdout.matches("Goal active ·").count(), 1);
+        let dir = session(&f);
+        if run == 1 {
+            id = dir.file_name().unwrap().to_str().unwrap().to_owned();
+        }
+        assert!(dir == f.home.path().join("sessions").join(&id));
+        assert_eq!(
+            fs::read_dir(f.home.path().join("sessions"))
+                .unwrap()
+                .count(),
+            1
+        );
+        let meta = metadata(&f);
+        let goal = &meta["thread_goal"];
+        let calls = wire.len() as u64;
+        assert_eq!(goal["objective"], BLOCKER_OBJECTIVE);
+        assert_eq!(goal["token_budget"], budget);
+        assert_eq!(goal["tokens_used"], 27 * calls);
+        assert_eq!(goal["estimated"], false);
+        assert!(goal.get("turn").is_none() && goal.get("requested").is_none());
+        let status = blocker_status(goal);
+        assert_eq!(status, if budget == 27 * calls { 2 } else { 1 });
+        assert_eq!(meta["model_calls"], calls);
+        assert_eq!(meta["tool_calls"], 3 * run);
+        assert_eq!(meta["usage_complete"], true);
+        assert_eq!(meta["input_tokens"], 100 * calls);
+        assert_eq!(meta["cached_tokens"], 80 * calls);
+        assert_eq!(meta["cache_write_tokens"], 5 * calls);
+        assert_eq!(meta["output_tokens"], 7 * calls);
+        assert_eq!(meta["bash_calls"], 0);
+        assert_eq!(meta["cost_known"], true);
+        assert_eq!(meta["cost_usd"], calls as f64 / 100.0);
+        assert!(
+            meta["billing_receipt"].is_null()
+                && !dir.join(".state/pending.json").try_exists().unwrap()
+        );
+        let log = pending_goal_log(&f);
+        let added = log
+            .strip_prefix(journal.as_slice())
+            .expect("lost journal prefix");
+        assert!(added[0]["id"] == id);
+        let messages: Vec<Value> =
+            serde_json::from_slice(&fs::read(dir.join("messages.json")).unwrap()).unwrap();
+        assert_eq!(messages.len() as u64, run);
+        let entry = messages.last().unwrap();
+        assert_eq!(entry["items"], prior.len());
+        assert!(entry["text"] == added[1]["text"]);
+        let command = if run == 1 {
+            create.as_str()
+        } else {
+            "/goal resume"
+        };
+        assert_eq!(entry["recall_text"], command);
+        assert_eq!(added[1]["recall_text"], command);
+        assert!(added[1]["queued"] == false && added[1]["steered"] == false);
+        let trace = blocker_history(graph, budget, &wire, added, &mut prior, goal);
+        let saved: Value =
+            serde_json::from_slice(&fs::read(dir.join("transcript.json")).unwrap()).unwrap();
+        let mut items = saved["items"].as_array().unwrap().clone();
+        for item in &mut items {
+            if item["role"] == "assistant" {
+                assert_eq!(
+                    item.as_object_mut().unwrap().remove("id"),
+                    Some(Value::Null)
+                );
+            }
+        }
+        assert!(items == prior);
+        let mut stamps = Vec::new();
+        for e in log.iter().filter(|e| e["type"] == "usage") {
+            let stamp = e["billing_id"].as_str().unwrap();
+            assert!(!stamp.is_empty() && !stamps.contains(&stamp));
+            stamps.push(stamp);
+            assert_eq!(e["turn"], stamps.len());
+            assert_eq!(e["cost_usd"], 0.01);
+            assert!(e["usage_complete"] == true && e["cache_measured"] == true);
+        }
+        assert_eq!(stamps.len(), wire.len());
+        assert!(meta["last_billing_id"] == *stamps.last().unwrap());
+        let count = |kind: &str| added.iter().filter(|e| e["type"] == kind).count() as u64;
+        let mut row = vec![graph.into(), budget, run, (wire.len() - start) as u64];
+        row.extend(trace);
+        row.extend([
+            status,
+            meta["model_calls"].as_u64().unwrap(),
+            goal["tokens_used"].as_u64().unwrap(),
+            (meta["cost_usd"].as_f64().unwrap() * 100.0).round() as u64,
+            stamps.len() as u64,
+            count("goal_continuation"),
+            count("sigil_graph"),
+        ]);
+        assert_eq!(row.len(), 19);
+        rows.push(row);
+        journal = log;
+    }
+    rows
+}
+
+#[test]
+fn goal_blocker() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for budget in [271, 270] {
+            rows.extend(blocker_case(graph, budget));
+        }
+    }
+    design::observe("goalBlocker.json", &rows);
+}
+
+// Only Enter on the second row authorizes replacement. Admission is separate.
+fn confirmation_picker(t: &mut terminal::Terminal, command: &str, keep: bool) -> bool {
+    t.send(command);
+    t.wait(&format!("› {command}"));
+    t.send("\r");
+    t.wait("Replace unfinished goal?");
+    t.wait("Goal · paused");
+    t.wait("Objective: inspect alpha");
+    t.wait("Tokens used: 27 / 100");
+    t.wait("esc cancel · ↑↓ move · enter select");
+    // Even the picker after cancelling on Replace must start back on Keep.
+    let first = "❯ Keep current goal";
+    let second = "❯ Replace goal and reset usage";
+    t.wait_for(first, second);
+    t.send("\x1b[B");
+    t.wait_for(second, first);
+    if keep {
+        t.send("\x1b[A");
+        t.wait_for(first, second);
+    }
+    t.visible().contains(second)
+}
+
+fn confirmation_case(graph: bool, tight: bool) -> Vec<Vec<u64>> {
+    let f = setup();
+    let mut t = lease_terminal(&f, graph, None, if tight { "0.01" } else { "0.03" });
+    let mut wire = Vec::new();
+    t.send("/goal --budget 100 inspect alpha\r");
+    let (seed, _, _) = lifecycle_request(&f, &mut wire, &[], 1, 0, 100, false);
+    t.wait("esc to interrupt");
+    let mut pause = update("seed", "paused");
+    pause["usage"]["cost_usd"] = json!(0.01);
+    reply(seed, 200, pause);
+    let paused = "── Goal · paused · inspect alpha";
+    t.wait_for(paused, "esc to interrupt");
+    t.wait("? for shortcuts");
+    let saved = lifecycle_snapshot(&metadata(&f));
+    assert_eq!(saved, [1, 2, 27, 100, 1, 1]);
+    let dir = session(&f);
+    let lock = fs::File::open(dir.join(".state/session.lock")).unwrap();
+    let files = || {
+        [
+            ".state/meta.json",
+            "log/journal.jsonl",
+            "messages.json",
+            "transcript.json",
+            "session.json",
+        ]
+        .map(|name| fs::read(dir.join(name)).unwrap())
+    };
+    let before = files();
+    let log = pending_goal_log(&f);
+    lifecycle_log(&log, graph, 1, 1, false);
+    let prior = lifecycle_input(lifecycle_items(&f));
+    assert_eq!(prior.len(), 3);
+    assert!(prior[0] == wire[0]["input"][0] && prior[1] == update("seed", "paused")["output"][0]);
+    assert!(
+        prior[2]
+            == json!({"type":"function_call_output","call_id":"seed","output":log[4]["result"]})
+    );
+    assert_eq!(log[5]["cost_usd"], 0.01);
+    let mut rows = Vec::new();
+    for (step, command) in [
+        (1, "/goal --budget 41 verify beta"),
+        (2, "/goal --budget 48 audit gamma"),
+        (3, "/goal --budget 55 review delta"),
+    ] {
+        let selected = confirmation_picker(&mut t, command, step == 1);
+        assert_eq!(selected, step != 1);
+        assert!(lease_held(&lock) && files() == before);
+        assert!(f.server.try_recv().unwrap().is_none());
+        let start = wire.len();
+        t.send(if step == 2 { "\x1b" } else { "\r" });
+        let limit = "Reached cost limit of $0.01";
+        let mut admission = [0; 4];
+        if step == 3 && !tight {
+            let (req, room, active) = lifecycle_request(&f, &mut wire, &prior, 4, 0, 55, false);
+            admission = [room, active[2], active[4], active[5]];
+            t.wait("esc to interrupt");
+            t.wait("── Goal · active · review delta");
+            assert!(lease_held(&lock));
+            let mut finish = update("approved", "complete");
+            finish["usage"]["cost_usd"] = json!(0.02);
+            reply(req, 200, finish);
+            t.wait_for("── Goal · complete · review delta", "esc to interrupt");
+        } else {
+            if step == 3 {
+                t.wait(limit);
+            }
+            t.wait_for(paused, "Replace unfinished goal?");
+        }
+        t.wait("Ask anything");
+        t.wait("? for shortcuts");
+        let denied = t.visible().contains(limit);
+        let unchanged = files() == before;
+        let posts = wire.len() - start;
+        let snapshot = lifecycle_snapshot(&metadata(&f));
+        assert_eq!(denied, step == 3 && tight);
+        assert_eq!(unchanged, step != 3 || tight);
+        assert_eq!(posts, usize::from(!unchanged));
+        assert_eq!(
+            snapshot,
+            if unchanged {
+                saved
+            } else {
+                [4, 3, 27, 55, 2, 3]
+            }
+        );
+        assert!(f.server.try_recv().unwrap().is_none());
+        let mut row = vec![
+            graph.into(),
+            tight.into(),
+            step,
+            selected.into(),
+            denied.into(),
+            unchanged.into(),
+            posts as u64,
+        ];
+        row.extend(admission);
+        row.extend(snapshot);
+        rows.push(row);
+    }
+    t.finish();
+    assert!(!lease_held(&lock) && f.server.try_recv().unwrap().is_none());
+    assert_eq!(
+        fs::read_dir(f.home.path().join("sessions"))
+            .unwrap()
+            .count(),
+        1
+    );
+    let meta = metadata(&f);
+    assert!(meta["session_id"] == wire[0]["prompt_cache_key"]);
+    assert_eq!(meta["model_calls"], wire.len());
+    assert_eq!(meta["tool_calls"], wire.len());
+    assert_eq!(meta["bash_calls"], 0);
+    assert!(
+        meta["billing_receipt"].is_null() && !dir.join(".state/pending.json").try_exists().unwrap()
+    );
+    let after = pending_goal_log(&f);
+    let delta = after
+        .strip_prefix(log.as_slice())
+        .expect("changed seed journal");
+    if tight {
+        assert!(delta.is_empty() && files() == before);
+    } else {
+        let mut order = vec!["user", "model_call", "tool_start", "tool_end", "usage"];
+        if graph {
+            order.push("sigil_graph");
+            assert_eq!(delta[5]["exit"], "success");
+        }
+        order.push("result");
+        assert_eq!(
+            delta
+                .iter()
+                .map(|e| e["type"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            order
+        );
+        let messages: Vec<Value> =
+            serde_json::from_slice(&fs::read(dir.join("messages.json")).unwrap()).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1]["items"], prior.len());
+        assert_eq!(delta[0]["recall_text"], "/goal --budget 55 review delta");
+        assert!(
+            messages[1]["recall_text"] == delta[0]["recall_text"]
+                && messages[1]["text"] == delta[0]["text"]
+        );
+        assert!(delta[0]["text"] == wire[1]["input"][3]["content"][0]["text"]);
+        assert_eq!(delta[4]["cost_usd"], 0.02);
+        assert!(
+            delta[4]["billing_id"].is_string() && delta[4]["billing_id"] != log[5]["billing_id"]
+        );
+        assert!(meta["last_billing_id"] == delta[4]["billing_id"]);
+        assert_eq!(delta.last().unwrap()["status"], "done");
+        let items = lifecycle_items(&f);
+        let Some([call, result]) =
+            items.strip_prefix(wire[1]["input"].as_array().unwrap().as_slice())
+        else {
+            panic!("unexpected replacement transcript")
+        };
+        assert!(call["call_id"] == "approved" && result["call_id"] == call["call_id"]);
+        assert!(result["output"] == delta[3]["result"]);
+        let preview: Value = serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+        assert_eq!(preview["objective"], "review delta");
+        assert_eq!(preview["status"], "complete");
+        assert_eq!(preview["remaining_tokens"], 28);
+        assert_eq!(lifecycle_snapshot(&meta), [4, 3, 27, 55, 2, 3]);
+    }
+    rows
+}
+
+#[test]
+fn goal_confirmation() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for tight in [false, true] {
+            rows.extend(confirmation_case(graph, tight));
+        }
+    }
+    design::observe("goalConfirmation.json", &rows);
+}

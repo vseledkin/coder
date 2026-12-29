@@ -5,14 +5,14 @@ foreground profile** in `verification/system.md` (A1–A7). It describes the
 conditions under which a claim can be used, not extra Lean axioms or a new
 support decision. Reviewed local working files with HEAD `749aa3abff3a70792b83e2b83f7094910deb22f0`;
 this is not a clean-commit assertion. Integrated `verification/coverage/profiles.tsv`
-includes the Copilot recovery SDK premise (SHA-256 `a45bc4d67c8d1c13bdca2ecc0865fe98a3bfb70a804fdbc0446dcc01891c16b6`).
+includes the Copilot recovery SDK premise and local permission, feed and helper decisions (SHA-256 `9952cac3bee2c0ca8577e866732d80f0ad9b0e5bc3ef1d5d8743cb37333c7d1a`).
 
 ## Reading a claim
 
 1. Look up the exact profile ID, status, selection, outcome and source ranges
    in `profiles.tsv`. Split `assumptions` on commas. Each token joins to one
    `scope=profile` row by `key`. Its `profiles` field lists the exact reverse
-   links, sorted by ID. There are 22 such keys and 258 links across 148 rows,
+   links, sorted by ID. There are 22 such keys and 298 links across 165 rows,
    including rejected and unreviewed rows. These are direct annotations, not
    a transitive dependency analysis. Follow other boundaries actually entered.
 2. Consider all 12 `scope=global` rows (`profiles=*`) for **every** profile,

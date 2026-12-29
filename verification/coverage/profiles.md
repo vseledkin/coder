@@ -1,6 +1,6 @@
 # 01.2 — reviewed launch profiles (profiles-v1)
 
-Source review at `749aa3abff3a70792b83e2b83f7094910deb22f0`, not a runtime
+Source review through `37d077a`, not a runtime
 support certification. From the checkout root, with Python 3.11+:
 
 ```sh
@@ -9,8 +9,8 @@ python3 -B "$d/check_profiles.py" --probe
 awk -F '\t' '$2=="unreviewed" {print $1, $9}' "$d/profiles.tsv"
 ```
 
-148 records: 71 **supported** (a positive path at the named boundary, including
-specified fallback behavior), 72 **rejected** (the named operation is refused
+165 records: 78 **supported** (a positive path at the named boundary, including
+specified fallback behavior), 82 **rejected** (the named operation is refused
 by a guard, parser or package constraint), 5 **unreviewed** (context only).
 These are not disjoint user sessions. Do not multiply rows, infer that omitted
 combinations are forbidden, or treat a denied tool, attachment or operation as
@@ -58,3 +58,20 @@ a Lean proof, or a replacement for launch and rejection tests.
 `native.context-mix` names the local recovery and projection path, not a new replay. A valid matching-generation pending batch can be repaired without rerunning tools. Adaptive Copilot then retains the current items instead of applying a rewrite designed for another provider. It can still fail the input-size check. Copilot's chat-shaped results do not select OpenAI Chat. There is no combined crash/reopen/SDK history here.
 
 `voice.cuda` and `voice.vulkan` name **separate** locked Clippy targets with the corresponding SDK assumed. These do not establish that the builds succeeded, devices ran, or mixed backends work. External permission enforcement, deployment compatibility, concurrent Scope reconnects and native Windows installation are also unresolved.
+
+### What the narrow decisions do and do not settle
+
+* `external.*`: a valid owned permission request can receive a selected
+  **denial** ID, not just cancellation. No answer proves enforcement by the
+  external agent. A duplicate first allow ID is not repaired by a later option.
+* `scope.alias-*`: the first matching full alias takes precedence over space.
+  A connected match refuses a second feed. A disconnected match may resume
+  without changing tabs; an evicted interval requires an incomplete feed.
+  No alias match at capacity needs an ended slot. This is not a guarantee
+  about delivery across viewer restarts. `scope.agent-switch` rejects an
+  attachment, not the preceding chat switch.
+* `voice.serve-*` and `voice.backend-*`: an existing helper requests CPU or
+  automatic backend selection. Backend initialization can fail. Cargo features
+  are not runtime switches. Neither device choice nor mixed builds follow.
+* A release-archive host check is not a checkout installer guard. Local gateway
+  configuration is not deployment availability. Both broad questions remain open.

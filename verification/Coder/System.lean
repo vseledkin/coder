@@ -1,3 +1,10 @@
+import Coder.System.ObjectiveAudit
+import Coder.System.GoalProtocol
+import Coder.System.BlockAudit
+import Coder.System.Exchanges
+import Coder.System.ExchangeAudit
+import Coder.System.BlockReplay
+import Coder.System.Confirmation
 import Coder.System.Lifecycle
 import Coder.System.Lifetime
 import Coder.System.AccountedGoal

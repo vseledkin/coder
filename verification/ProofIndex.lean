@@ -92,6 +92,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/goal.rs::Goal::edit", "-", "System.Lifecycle.edits", "goalLifecycle"),
   ("src/goal.rs::Goal::start", "-", "System.Lifecycle.start_authority", "goalLifecycle"),
   ("src/goal.rs::Goal::account", "-", "System.AccountedGoal.history", "goalLifecycle"),
+  ("src/goal.rs::Goal::tool", "-", "System.BlockAudit.arbitrary_batch", "goalBlocker"),
+  ("src/goal.rs::Goal::start", "-", "System.BlockAudit.fresh_window", "goalBlocker"),
+  ("src/goal.rs::Goal::continuation", "-", "System.ExchangeAudit.blocked", "goalBlocker"),
+  ("src/terminal/dialog.rs::Dialog::event", "-", "System.Confirmation.requires_both", "goalConfirmation"),
+  ("src/console/goal.rs::replace", "-", "System.Confirmation.denied", "goalConfirmation"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

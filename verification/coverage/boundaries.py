@@ -239,7 +239,11 @@ def probe(e, trust, graph, joint, expected):
         key = e.profiles[profile]['assumptions'].split(',')[0]
         mutations.append(('profile reverse links', key, 'profiles',
                           ','.join(sorted(e.trust[key] - {profile})) or '-'))
+    mutations.append(('profile reverse links', 'terminal', 'profiles',
+                      ','.join(sorted(e.trust['terminal'] - {'external.allow-once'}))))
     graph_mutations = [
+        ('unmapped profiles', 'viewer', 'profiles', graph['viewer']['profiles'].replace(';scope.alias-busy', '')),
+        ('unknown profile', 'voice', 'profiles', graph['voice']['profiles'] + ';voice.nonexistent'),
         ('dangling dependency', 'units', 'depends', 'unregistered'),
         ('unknown resource theorem', 'permit', 'lean', 'System.Turns.Delivered'),
         ('receipt ownership', 'objective', 'receipts', 'goalHandoff;goalResumeModel'),
