@@ -12,6 +12,7 @@ class CoderAgent < Formula
   end
 
   on_linux do
+    depends_on "alsa-lib" if version >= Version.new("0.1.3")
     on_arm do
       url "https://github.com/vseledkin/coder/releases/download/v0.1.2/coder-0.1.2-aarch64-unknown-linux-gnu.tar.gz"
       sha256 "3cf096248788d29fe957bc7746832b4a8cfb556526fc79804a2e32ee1f9eab87"
@@ -30,12 +31,16 @@ class CoderAgent < Formula
     end
 
     bin.install "coder"
+    bin.install "coder-voice" if version >= Version.new("0.1.3")
     pkgshare.install "LICENSE", "LICENSE-Freehand", "LICENSE-models.dev", "LICENSE-pi-mono",
                      "THIRD_PARTY_NOTICES.md", "DEPENDENCY_LICENSES.txt"
   end
 
   test do
     assert_equal "coder #{version}", shell_output("#{bin}/coder --version").strip
+    if version >= Version.new("0.1.3")
+      assert_equal "coder-voice #{version}", shell_output("#{bin}/coder-voice --version").strip
+    end
     assert_match "--allow-bash", shell_output("#{bin}/coder --help")
   end
 end

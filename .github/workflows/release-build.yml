@@ -46,6 +46,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           test "$(rustc --print host-tuple)" = "$TARGET"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev cmake libclang-dev
           bash scripts/linux-license-tools.sh
       - name: Package, verify and smoke-test the native build
         run: |
@@ -54,7 +56,9 @@ jobs:
           sha256sum -c ./*.tar.gz.sha256
           tar xzf ./*.tar.gz
           cd coder-*/
-          ./coder --version
+          version=$(python3 -c 'import tomllib,os; print(tomllib.load(open(os.environ["GITHUB_WORKSPACE"]+"/Cargo.toml","rb"))["package"]["version"])')
+          test "$(./coder --version)" = "coder $version"
+          test "$(./coder-voice --version)" = "coder-voice $version"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}

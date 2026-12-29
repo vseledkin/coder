@@ -163,9 +163,9 @@ make dist
 ```
 
 `make licenses` checks the [license policy](../deny.toml) and writes a report
-for each supported macOS and Linux target (ARM64 and x86-64)
-under `target/dist/`. The reports cover the locked default build's normal
-dependencies. Each report must account for every package in `cargo tree`.
+for Apple Silicon and Linux GNU (ARM64 and x86-64) under `target/dist/`.
+The reports cover the locked normal dependencies of the CLI and voice
+helper, including Metal on macOS and the embedded whisper.cpp notice. Each report must account for every package in `cargo tree`.
 Review changed licenses, bundled data and attribution files when updating
 dependencies. A passing automated check cannot establish redistribution rights.
 
@@ -183,7 +183,7 @@ shasum -a 256 -c ./*.tar.gz.sha256
 ```
 
 The [license workflow](../.github/workflows/licenses.yml) checks the source
-package, all four reports and a Linux release archive on pull requests targeting
+package, all three reports and a Linux release archive on pull requests targeting
 `master` and on pushes to `master`.
 
 ## Data sources and licenses

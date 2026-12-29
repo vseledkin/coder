@@ -24,7 +24,9 @@ coder --version
 ```
 
 Use the full formula name. Homebrew's `coder` is a different application.
-To build from source with the voice helper and Coder Scope, follow the
+The current 0.1.2 tap installs the CLI. The [0.1.3 release plan](doc-for-human/releases/0.1.3.md)
+adds the `coder-voice` executable to the same package. For Coder Scope or
+to use voice before the tap updates, follow the
 [installation guide](doc-for-human/getting-started.md#install-from-a-checkout)
 and run `make install`.
 

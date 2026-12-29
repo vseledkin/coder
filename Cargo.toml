@@ -20,7 +20,7 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [package]
 name = "coder"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "A terminal coding agent for macOS and Linux, ported from Microsoft Freehand"
 license = "MIT"

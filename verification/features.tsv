@@ -53,7 +53,8 @@ coder mcp;coder mcp list;coder mcp add;coder mcp remove;coder mcp tools;coder mc
 coder trust;coder untrust	agents#grant-project-access	src/project/trust.rs	Trust.remembered	cli
 coder login;coder status;coder logout	authentication#choose-a-sign-in-method	src/auth.rs	Login.requires_nonce	private
 coder models	models#check-provider-compatibility	src/catalog/discovery.rs	Discovery.offered_by_active_login	cli
-coder help;--help;--version	getting-started#look-up-a-command	src/main.rs	gap	cli
+--version	getting-started#install-with-homebrew	src/main.rs	gap	cli
+coder help;--help	getting-started#look-up-a-command	src/main.rs	gap	cli
 --plain	terminal#read-the-screen	src/terminal.rs	gap	cli
 --print;--prompt;--json;--continue;--resume	scripting#run-a-task-or-manage-saved-conversations	src/main.rs	Invocation.session_conflict	cli
 --switch-provider	sessions#switch-providers-without-starting-over	src/conversion.rs	Connection.no_grant_transfer	cli

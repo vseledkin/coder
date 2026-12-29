@@ -72,8 +72,8 @@ REQUIRED = {
         'glibc intel windows update-missing',
         ''),
     'release': (
-        'linux mac review signed-copy',
-        'other signed-linux flags draft approval voice-member local-scope signed-link signed-status',
+        'linux mac review signed-copy voice-member local-scope',
+        'other signed-linux flags draft approval signed-link signed-status',
         ''),
 }
 STATUS = {f'{family}.{name}': status for family, groups in REQUIRED.items()
@@ -86,14 +86,14 @@ PINS = {
     'bench': 'b319a4fc4171d0572ce34f85fa97173a8c721dfe68440f4adab5195d79c95fe4',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
     'external': '85817cae56bd3fcc544cbfcc765ec5d03eebd1ab5a670262fa43515529018e45',
-    'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
+    'install': '2be38305ccc382f9f16b3316412fcaba1b5045bc9d82b2357e0487aa00497b6f',
     'native': 'd406b2e1dcfc9d785631d445ad9c8c1e5b9854d4acda48b76686ba0e11edecc3',
     'offline': 'a72b7a2ccf5e2a0b0be3a7d185c706661af9c1b4a9cbb62cfb47d890f32d267f',
-    'release': 'af738ba1dd09cae59c75b9d0a130571cef2adfcb3ad4482ca27ea7b04243bffb',
+    'release': '6e7e923b54dd47f2aca133a2202491962c930791fe0a3df4f39853bc376302e2',
     'route': 'c7a8a2bba0afca8b6c008061b842cfd40d67f320e116fdfc513586145d54cfb3',
     'scope': '8e1382f70207a34cfa0ad25ebc69800f1be1e3b5b3dc6bbbeb30a62decb09fe9',
     'sigil': '9e9baadcab9944eabd8dc9fcedee0a4a2279290da2df901ac3553a1219ae8b13',
-    'voice': '04cfc6db9d6695c6a28eaef157bde4d8fed275b8d35b44704de6a97926f3e401',
+    'voice': '5eb5ff3c771afb7f23f0c3e5ad487e3770eccb041c7df815fa1c04eaa7609d3b',
 }
 
 
@@ -291,7 +291,7 @@ def probes(lines):
         ('install.windows', 'status', 'supported', 'wrong classification: install.windows'),
         ('install.windows', 'status', 'unreviewed', 'wrong classification: install.windows'),
         ('install.windows', 'outcome', 'Make rejects the host', 'review drift: install'),
-        ('release.voice-member', 'status', 'supported', 'wrong classification: release.voice-member'),
+        ('release.voice-member', 'status', 'rejected', 'wrong classification: release.voice-member'),
         ('external.interrupt', 'outcome', 'Confirmed external cancellation', 'review drift: external'),
         ('route.gateway-image-limit', 'outcome', 'Retry reached the gateway', 'review drift: route'),
         ('scope.closed-current', 'outcome', 'Closed flag prevents the write', 'review drift: scope'),
@@ -354,7 +354,7 @@ def probes(lines):
         ('src/mcp.rs', 280, '&& !persistent', '&& persistent', 'review drift: native'),
         ('src/project/trust.rs', 10, 'Some(false)', 'Some(true)', 'review drift: native'),
         ('src/terminal/copy.rs', 174, 'is_some()', 'is_none()', 'review drift: native'),
-        ('scripts/dist.py', 67, ' not in own', ' in own', 'review drift: release'),
+        ('scripts/dist.py', 79, ' not in own', ' in own', 'review drift: release'),
         ('src/main.rs', 259, 'Doctor,', 'Doctor, AddedAction,', 'review CLI surface'),
         ('src/transport.rs', 637, '&mut first', '&mut None', 'review drift: route'),
         ('src/transport.rs', 840, 'x-api-key', 'x-bad-key', 'review drift: route'),
@@ -399,7 +399,7 @@ SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
     'route.catalog': '64df0fe43f063410bad4bfb40dae3bcf33c6033ae9950ede227d2e5331e20a56',
     'scope.reconnect': '4fa2e0079f2d1856c635b1537f2c3f52c66cd73377fd044f421b2b121ce4c208',
-    'voice.multi': 'd9c4a529f430b252c944659b9c25033c70eea4713783a67b4185d139cd82b9af',
+    'voice.multi': '59a57d04400ca0a9c4ba1725a2b183f26af9aa7a1e1c6b80c714593b410b1349',
 }
 
 

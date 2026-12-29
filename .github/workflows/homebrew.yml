@@ -68,10 +68,16 @@ jobs:
           brew test "$formula"
           prefix=$(brew --prefix "$formula")
           test "$(command -v coder)" -ef "$prefix/bin/coder"
-          test "$(coder --version)" = 'coder 0.1.2'
+          version=$(jq -er '.formulae[0].versions.stable' "$RUNNER_TEMP/metadata.json")
+          test "$(coder --version)" = "coder $version"
           mkdir "$RUNNER_TEMP/original"
           tar -xzf "$archive" -C "$RUNNER_TEMP/original" --strip-components=1
           cmp "$RUNNER_TEMP/original/coder" "$prefix/bin/coder"
+          if [[ "$version" != 0.1.2 ]]; then
+            test "$(command -v coder-voice)" -ef "$prefix/bin/coder-voice"
+            test "$(coder-voice --version)" = "coder-voice $version"
+            cmp "$RUNNER_TEMP/original/coder-voice" "$prefix/bin/coder-voice"
+          fi
           for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md DEPENDENCY_LICENSES.txt; do
             cmp "$RUNNER_TEMP/original/$file" "$prefix/share/coder-agent/$file"
           done

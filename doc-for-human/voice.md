@@ -229,6 +229,9 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 - Voice input needs the `coder-voice` helper next to `coder` or on your
   `PATH`. From a checkout, `make install` includes the voice helper. To add
   just the helper, run `make install-voice`. Both enable Metal on macOS.
+  For the 0.1.3 Homebrew package, upgrade the full formula and check
+  `coder-voice --version`. Linux requires the ALSA runtime. On macOS,
+  allow microphone access for the terminal when prompted.
   Install matching versions of both programs for shared voice.
   Building needs CMake, plus pkg-config and `libasound2-dev` on Linux
   (`alsa-lib-devel` on Fedora). Check `~/.cargo/bin/coder-voice --version`.

@@ -1130,8 +1130,12 @@ Coder.ProviderCache.wire	L1	definition	uniform	Evaluates one forecast on measure
 Coder.ProviderCache.worst_case	L0	theorem	uniform	A cold strict win survives valid discounted hits by the same price arithmetic.
 Coder.Release.Evidence	L1	type	uniform	Groups supplied release assurances and approval identity as inputs to one decision.
 Coder.Release.Snapshot	L0	type	uniform	Encodes commit, tag, draft, notes and asset pairs for structural comparison.
+Coder.Release.appleTrust	L1	theorem	uniform	Acceptance on Apple Silicon requires evidence for both signatures and microphone access.
+Coder.Release.bothRequired	L1	theorem	uniform	Every accepted native package needs both executable checks to pass.
 Coder.Release.failClosed	L1	theorem	uniform	Recovers all required evidence flags and exact approval from the local readiness check.
 Coder.Release.master	L1	definition	uniform	Computes the merge gate from review, branch policy and sole administration evidence.
+Coder.Release.noIntelMac	L1	theorem	uniform	An Intel Mac package is rejected regardless of supplied trust claims.
+Coder.Release.packageOK	L1	definition	uniform	Combines executable checks with platform-specific trust inputs for one target.
 Coder.Release.probes	L1	definition	uniform	Constructs isolated missing-evidence, stale approval and branch-policy variants without publishing a release.
 Coder.Release.ready	L1	definition	uniform	Tests supplied evidence flags and exact approval equality, not an invariant of remote release state.
 Coder.Release.soloOnly	L1	theorem	uniform	Zero approvals require sole administration and all ordinary branch checks to pass.

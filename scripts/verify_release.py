@@ -49,7 +49,7 @@ def check_binary(data, target):
         require(marker not in data, "Executable contains a private build path")
 
 
-def verify(archive, target, binary, licenses):
+def verify(archive, target, binary, voice, licenses):
     require(
         target in tomllib.loads(Path("deny.toml").read_text())["graph"]["targets"], "Unsupported target"
     )
@@ -73,6 +73,7 @@ def verify(archive, target, binary, licenses):
         )
     }
     files["coder"] = binary
+    files["coder-voice"] = voice
     files["DEPENDENCY_LICENSES.txt"] = licenses
     with tarfile.open(archive, "r:gz") as tar:
         for item in tar:
@@ -82,7 +83,7 @@ def verify(archive, target, binary, licenses):
             require(
                 item.type in (tarfile.REGTYPE, tarfile.AREGTYPE)
                 and not item.issparse()
-                and item.mode == (0o755 if name == "coder" else 0o644)
+                and item.mode == (0o755 if name in ("coder", "coder-voice") else 0o644)
                 and item.uid == item.gid == 0
                 and not item.uname
                 and not item.gname
@@ -94,8 +95,11 @@ def verify(archive, target, binary, licenses):
             with tar.extractfile(item) as stream:
                 data = stream.read()
             require(data == expected.read_bytes(), "Member differs from trusted input")
-            if name == "coder":
+            if name in ("coder", "coder-voice"):
                 check_binary(data, target)
+                if name == "coder-voice" and target.endswith("-apple-darwin"):
+                    require(Path("scripts/voice-info.plist").read_bytes() in data,
+                            "Missing reviewed microphone usage description")
             elif name == "DEPENDENCY_LICENSES.txt":
                 require(
                     data.startswith(f"Coder: licenses and notices for {target}\n".encode()),
@@ -109,10 +113,11 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path)
     parser.add_argument("--target", required=True)
     parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--voice", type=Path, required=True)
     parser.add_argument("--licenses", type=Path, required=True)
     args = parser.parse_args()
     try:
-        verify(args.archive, args.target, args.binary, args.licenses)
+        verify(args.archive, args.target, args.binary, args.voice, args.licenses)
     except (InvalidArchive, OSError, tarfile.TarError, EOFError) as error:
         parser.exit(1, f"Archive check failed: {error}\n")
     print("Archive matches local inputs; signing and provenance are separate checks.")

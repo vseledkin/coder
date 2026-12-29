@@ -14,7 +14,7 @@ brew install vseledkin/coder/coder-agent
 coder --version
 ```
 
-The macOS binary is signed and notarized for Apple Silicon. Linux ARM64
+The macOS release targets Apple Silicon. Linux ARM64
 and x86-64 require glibc 2.39 or newer (for example, Ubuntu 24.04).
 
 Review the formula before accepting a Homebrew trust prompt. Use the full
@@ -23,6 +23,12 @@ executable name. Don't force an overwrite. Run `type -a coder` to check
 whether an older installation takes precedence on `PATH`.
 
 To upgrade, run `brew update` and `brew upgrade vseledkin/coder/coder-agent`.
+
+Starting with 0.1.3 the same package includes [local dictation](voice.md).
+Check that `coder --version` and `coder-voice --version` both show 0.1.3
+after upgrading. Restart your terminals and run `/voice` to approve model
+downloads. The 0.1.2 formula includes only the CLI. Coder Scope requires
+a checkout. See the [0.1.3 release notes](releases/0.1.3.md).
 
 ## Install from a checkout
 

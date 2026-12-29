@@ -1,6 +1,6 @@
 [package]
 name = "coder-voice"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "Local speech-to-text helper for Coder's /voice dictation (Whisper via whisper-rs)"
 license = "MIT"

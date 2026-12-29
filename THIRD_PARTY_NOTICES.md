@@ -47,3 +47,18 @@ See [the project's license notes](https://github.com/madsmtm/objc2/blob/d7d2fa23
 for its licensing options and discussion of the Apple SDKs. Coder uses the MIT
 option, including the [original notice](https://github.com/madsmtm/objc2/blob/4fc083f1c6d6784577e38b0ee8dbd344481e2fd2/LICENSE.txt)
 for code by Steven Sheldon. SDKs are not bundled.
+
+## Local voice input
+
+`coder-voice` uses CPAL for capture, Earshot for voice activity detection
+and whisper-rs with whisper.cpp and ggml for recognition. The dependency
+report includes the upstream whisper.cpp MIT notice, the binding license
+and the platform-specific Rust notices. Coder modifies private build copies
+of whisper.cpp for encoder reuse and Metal compatibility. Neither Whisper
+nor Inworld model weights are distributed in the archive.
+
+For crates with missing license files the report uses the upstream
+[dasp_sample](https://github.com/RustAudio/dasp/blob/97c3bb9b2363c0b46ac1633858bf1054fd02a980/LICENSE-MIT)
+and [Earshot](https://github.com/pykeio/earshot/blob/6d3a4a0025cf94a20401bf55028755ad20b7b9a5/LICENSE-MIT)
+MIT notices, the objc2 project notice for block2 and dispatch2, and
+the Unlicense distributed with whisper-rs 0.16.0 for its sys bindings.

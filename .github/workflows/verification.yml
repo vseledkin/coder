@@ -103,7 +103,7 @@ jobs:
             grep -F 'Lean rejected an extra execution on a denied launch as expected.' "$log"
             grep '^Conformance passed\.' "$log"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Check macOS release binary for private paths and local symbols
+      - name: Check both macOS executables for private paths and local symbols
         run: |
           python3 - <<'PYTHON'
           import os
@@ -118,6 +118,6 @@ jobs:
           target = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
           if not target.endswith("-apple-darwin"):
               raise SystemExit("Expected a native macOS build")
-          output = dist.build(target, Path(os.environ.get("CARGO_TARGET_DIR", "target")))
-          check_binary(output.read_bytes(), target)
+          for output in dist.build(target, Path(os.environ.get("CARGO_TARGET_DIR", "target"))):
+              check_binary(output.read_bytes(), target)
           PYTHON

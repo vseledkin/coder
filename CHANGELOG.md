@@ -1,25 +1,20 @@
 # Coder changelog
 
-## 0.1.2 (unreleased)
+## 0.1.3 (unreleased)
 
-### Dictate with your voice
+- Install `coder` and `coder-voice` together. Use `/voice` for editable local
+  dictation with noise suppression, spoken commands and one shared helper.
+- Set a persistent `/goal`, pause or resume it, and track its token budget.
+  Stop and clear actions stay bound to the goal visible when requested.
+- Choose models across saved connections and sign in through Google Antigravity.
+- Preserve reported usage across failed requests, retries and session recovery.
+- Run experimental Sigil workflows. Follow eligible sessions in the optional
+  Coder Scope desktop viewer installed from a checkout.
 
-- `/voice` turns on local dictation with Whisper large-v3-turbo. Press Space
-  twice to talk and twice again to send; Esc cancels. Text appears in the
-  draft as you speak and a level meter follows the microphone. After asking
-  first, Coder downloads the 574 MB model once. Recognition runs in the new
-  `coder-voice` helper, which is not yet part of release archives. See
-  [Voice input](doc-for-human/voice.md).
+See the [0.1.3 release notes](doc-for-human/releases/0.1.3.md) for upgrade
+instructions, supported platforms, model sizes and shortcut behavior.
 
-### See the current goal
-
-- The goal has its own line above the input, even with the slash menu open.
-  Narrow windows show less detail.
-- Full-screen pause and clear no longer switch to a newer run between draw
-  and Enter. If a different terminal completes the goal, check `/goal`
-  before retrying an edit. Editing a completed goal can start paid work.
-- The footer always says `bash on`, in the same green as `voice on`, or
-  `bash off`. The cache label is now `cache: 93%` and hides when it does not fit.
+## 0.1.2 (2026-12-20)
 
 ### Read earlier messages while Coder works
 
@@ -53,9 +48,6 @@
   typing a new message before the command finishes. Esc stops the command.
 
 ### Understand usage and charges
-
-- When a failed HTTP model request reports usage, Coder records it against
-  the session and active goal instead of retrying the request automatically.
 
 - The footer and `/usage` show the share of input tokens read from cache,
   including summary calls. `≥` indicates a lower bound when some reads are

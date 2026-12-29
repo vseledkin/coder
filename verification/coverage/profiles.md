@@ -1,7 +1,7 @@
 # 01.2 — reviewed launch profiles (profiles-v1)
 
 [profiles.tsv](profiles.tsv) records **312 selections** in eleven families:
-**162 supported**, **146 rejected**, **4 unreviewed**. This is source review,
+**164 supported**, **144 rejected**, **4 unreviewed**. This is source review,
 not runtime certification. Local decisions are distinct from the four broader
 outcomes that remain unreviewed.
 
@@ -41,7 +41,7 @@ performance, remote acceptance or release authorization.
   Task protocol assertions do not reroute. A CLI limit above 65536 is rejected;
   configured unlimited is clamped. `no-shell` does not exclude hooks or goal
   tools. Bash is unsandboxed. Project trust is separate from execution consent.
-* Release policy covers four native targets; the formula covers three. Review
+* Release policy and the formula cover the same three native targets. Review
   is not authorization and checking does not publish. Scripted benchmarks are
   not live inference, and offline inference does not imply offline builds.
 
@@ -103,7 +103,7 @@ The root CLI unconditionally includes `program`, which uses Unix-only
 `MetadataExt`. The required `scope-window` library also imports `UnixStream`.
 A standard native Windows target lacks these interfaces. This does not cover
 WSL or a patched port. `release.voice-member` is a separate archive check:
-even on a permitted target, an extra helper is outside the member allowlist.
+each supported target requires the CLI and a matching executable helper.
 
 ## Four open questions
 
@@ -234,7 +234,7 @@ The count comes from publication, which continues while display is paused.
 profile	cut	precondition	axes	partition	anchors
 voice.multi	all-features	One --all-features invocation at the workspace root. Default is unqualified, helper selects -p coder-voice, workspace includes all members, excluded is check-lint's --workspace --exclude coder-voice Clippy step only. Requests, not resolved targets.	packages=default,helper,workspace,excluded	default:root-only helper:request-mcv workspace:request-mcv excluded:omit-helper	Cargo.toml:1-4;Cargo.toml:89-91;voice/Cargo.toml:24-32;Makefile:191-206
 voice.multi	features	Declared forwarding on the helper manifest only. m=metal, c=cuda, v=vulkan; each listed letter requests its matching whisper-rs feature in addition to raw-api. Neither target generation nor availability follows.	os=macos,linux mix=mc,mv,cv,mcv	*,mc:request-mc *,mv:request-mv *,cv:request-cv *,mcv:request-mcv	voice/Cargo.toml:24-32;doc-for-agent/voice.md:143-153
-voice.multi	hook	Local whisper.cpp project include only. Absent means known not invoked; repeat means the global include guard returned. First reaches cmake_minimum_required; older is below 3.19. Assume no unrelated configure error. Deferral is not execution.	entry=absent,repeat,first cmake=older,meets	absent,*:no-hook-decision repeat,*:skip-repeat first,older:stop-minimum first,meets:defer-source-check	.cargo/config.toml:1-4;voice/native/whisper.cmake:1-48;doc-for-human/getting-started.md:27-32;doc-for-agent/voice.md:143-153
+voice.multi	hook	Local whisper.cpp project include only. Absent means known not invoked; repeat means the global include guard returned. First reaches cmake_minimum_required; older is below 3.19. Assume no unrelated configure error. Deferral is not execution.	entry=absent,repeat,first cmake=older,meets	absent,*:no-hook-decision repeat,*:skip-repeat first,older:stop-minimum first,meets:defer-source-check	.cargo/config.toml:1-4;voice/native/whisper.cmake:1-48;doc-for-human/getting-started.md:33-38;doc-for-agent/voice.md:143-153
 voice.multi	source	Workspace include active, deferred callback reached and other CMake operations succeed. changed means hash mismatch OR source name absent from target list. metal tests the actual ggml-metal TARGET, not the requested feature. Replacement selects a private build-tree source only.	whisper=changed,checked metal=absent,changed,checked	changed,*:stop-whisper-review checked,absent:select-whisper-only checked,changed:stop-metal-review checked,checked:select-both-copies	.cargo/config.toml:1-4;voice/native/whisper.cmake:1-48
 voice.multi	backend	Conditional on a separately available combined helper reaching isolation Memory.new. CPU flag chooses CPU init, otherwise best; even best may yield CPU. Null fails; a nonnull result is not evidence of device suitability or complete initialization.	result=null,cpu,other	null:refuse-null cpu:set-cpu-threads other:continue-no-cpu-tuning	voice/src/main.rs:168-179;voice/src/engine.rs:35-43;voice/src/isolation/graph.rs:58-79
 voice.multi	allocation	Existing mixed helper serve, valid models, parsed weights and nonnull isolation backend. Meta checks both arenas and allocator together, buffer holds weights, scratch is graph allocation. Assume other steps succeed. First failed check attempts fatal Error before Ready, not checksum repair or CPU retry.	meta=fail,ok buffer=fail,ok scratch=fail,ok	fail,*,*:fatal-meta ok,fail,*:fatal-buffer ok,ok,fail:fatal-scratch ok,ok,ok:graph-allocated	voice/src/isolation/graph.rs:58-95;voice/src/isolation/graph.rs:124-166;voice/src/isolation.rs:107-123;voice/src/main.rs:332-345;voice/src/main.rs:389-393

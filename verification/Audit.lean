@@ -4163,6 +4163,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``SigilCoder.valid_history, ``SigilCoder.transport_agrees,
   ``Transport.recover, ``Agent.preserves, ``Agent.valid_history,
   ``Agent.incomplete_never_executes, ``Agent.terminal_stable,
+  ``Release.bothRequired, ``Release.appleTrust, ``Release.noIntelMac,
   ``Release.failClosed, ``Release.stale, ``Release.soloOnly,
   ``BashGrants.restore_iff, ``BashGrants.remember, ``BashGrants.revoked, ``BashGrants.headless,
   ``BashGrants.no_consent, ``BashGrants.repair, ``BashGrants.failed_change, ``BashGrants.change_persists, ``BashGrants.other_chats,

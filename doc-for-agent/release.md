@@ -55,66 +55,81 @@ annotated** `vMAJOR.MINOR.PATCH` tag matching `Cargo.toml` at that exact SHA.
 Verify the signer, tag object and target locally and on GitHub. Keep `master`
 stable until publication. A tag triggers builds, **never publication**.
 
-## 3. Prepare the four native archives
+## 3. Prepare the three native archives
 
 The release set is exactly `coder-VERSION-TARGET.tar.gz` and an adjacent
 `.tar.gz.sha256` for each target in [deny.toml](../deny.toml): ARM64 and
-x86-64 on Linux GNU and macOS. Do not upload raw binaries, logs, build trees,
+x86-64 on Linux GNU, and Apple Silicon on macOS. Do not upload raw binaries, logs, build trees,
 installers or additional assets. A format change requires a policy review.
 
 **Linux:** use only the successful protected-tag [Linux workflow](../.github/workflows/release-build.yml).
-It builds on native Ubuntu 24.04 runners, checks the archive and runs the CLI.
+It builds on native Ubuntu 24.04 runners, checks the archive and checks both executable versions.
 A separate job without checkout attests archive bytes. Download from this run,
 not a PR or the license job. Verify [provenance](../SECURITY.md) before use.
 Test on the advertised glibc baseline rather than inferring it from the ABI name.
 
-**macOS:** use a clean native build for each target. `make dist` creates an
-**unsigned candidate**, not a release. The checked input is the executable at
-`target/TARGET/release/coder`. Record its SHA-256. Transfer a copy, not a
-symlink, to an isolated signing Mac and compare its digest with the build
-record. Keep private keys and the notarization profile in Keychain. Confirm
-that disclosing the certificate holder name and Team ID is acceptable.
+**macOS** — Run `make dist` on a clean Apple Silicon build host. Record
+SHA-256 for both unsigned inputs in `target/aarch64-apple-darwin/release/`.
+Transfer regular copies named `coder` and `coder-voice` to an isolated signing
+Mac. Check both digests. Inspect the embedded microphone purpose string and
+the reviewed [audio entitlement](../scripts/voice-entitlements.plist).
+Confirm that disclosing the certificate holder name and Team ID is acceptable.
+Keep the identity and notarization profile in Keychain.
 
-Only after explicit authorization, in a private directory containing that
-copy as `coder`, use local configuration, never secrets in command arguments:
+After separate signing authorization, work in a private directory with
+the two copies. Set `ENTITLEMENTS` to the independently reviewed plist path.
+Only the helper receives microphone access.
 
 ```sh
+set -eu
 codesign --force --timestamp --options runtime --identifier com.vseledkin.coder \
   --sign "$SIGNING_IDENTITY" coder
+codesign --force --timestamp --options runtime --identifier com.vseledkin.coder-voice \
+  --entitlements "$ENTITLEMENTS" --sign "$SIGNING_IDENTITY" coder-voice
 codesign --verify --strict coder
-ditto -c -k --keepParent coder submission.zip
+codesign --verify --strict coder-voice
+mkdir submission
+cp coder coder-voice submission/
+ditto -c -k --keepParent submission submission.zip
+```
+
+With separate approval to submit to Apple, run the following command.
+
+```sh
 xcrun notarytool submit submission.zip --keychain-profile "$NOTARY_PROFILE" --wait
 ```
 
-Require an **Accepted** result, not just a submission ID. Keep the receipt
-private. Standalone CLI executables cannot be stapled; verify notarization
-online. Return the signed binary to its matching clean build host, compare its
-signed digest and package **without rebuilding**:
+Require **Accepted** and keep the receipt private. Verify both standalone
+executables online with `codesign --verify --strict --check-notarization`.
+Compare both signed digests on the original build host and package the exact
+signed copies without rebuilding.
 
 ```sh
-python3 scripts/dist.py --archive --signed-binary "$SIGNED_COPY"
+python3 scripts/dist.py --archive --signed-binary "$SIGNED_COPY" --signed-voice "$SIGNED_VOICE"
 python3 scripts/verify_release.py "$ARCHIVE" --target "$TARGET" \
-  --binary "$SIGNED_COPY" --licenses "target/dist/licenses-$TARGET.txt"
+  --binary "$SIGNED_COPY" --voice "$SIGNED_VOICE" --licenses "target/dist/licenses-$TARGET.txt"
 ```
 
-The packaging check enforces allowed members, executable architecture, file
-modes, notices, dependency report, checksum and common private path markers.
-It is not a comprehensive secret scanner. Independently inspect contents,
-signature identity, build inventory, supported OS versions and privacy before
-uploading. Smoke-test a fresh installation on all four targets with synthetic
-credentials: version, terminal, login, Bash permissions, MCP and clipboard.
+Review architecture, modes, dependency notices, file contents, privacy
+and supported OS versions independently. Test all three targets with
+synthetic credentials, including version, terminal, login, Bash permissions,
+MCP and clipboard. Verify the CLI locates its sibling without a helper on
+PATH. On a fresh Mac test microphone denial, permission grant and actual
+dictation from the signed install. Test two terminals contending for the
+same helper and the five-minute idle exit. A WAV check alone is insufficient.
 
 ## 4. Review a draft and verify approval
 
 Use an authorized, separate account or session to create a **draft only** for
-the existing tag, with final notes, supported versions and publisher identity.
-Stage exactly eight files. Keep the independently reviewed originals outside
+the existing tag. Review [the 0.1.3 notes](../doc-for-human/releases/0.1.3.md),
+supported versions and publisher identity against the artifacts.
+Stage exactly six files. Keep the independently reviewed originals outside
 the checkout. Do not use copies downloaded from the draft as originals.
 
 On a trusted Mac with read access to the draft, rulesets, Actions settings and workflow runs,
 set `COMMIT` to the approved full SHA, `DRAFT_ID` to the numeric GitHub release
 ID, `ASSETS` to the originals directory and `APPLE_TEAM_ID` to the expected ID.
-Generate the four trusted reports with `make licenses`. Run from the reviewed,
+Generate the three trusted reports with `make licenses`. Run from the reviewed,
 clean checkout in Bash, with `PRIVATE` pointing outside it:
 
 ```bash
@@ -158,3 +173,14 @@ If a release is suspect, stop distribution, warn users and investigate via
 [the security policy](../SECURITY.md). Do not move a tag or replace binaries.
 Revoke compromised credentials, issue a security notice and ship fixes as a
 new reviewed version. Never reuse a failed release tag for different source.
+
+## 6. Update Homebrew after publication
+
+Keep the tap on the previous verified release until all three archives
+are immutable and independently verified. In a follow-up PR update the
+version, all download URLs and three SHA-256 values in `Formula/coder-agent.rb`
+and `verification/Homebrew.lean`. Check the pins independently. The formula
+installs both binaries starting at 0.1.3. Remove the transition notice in
+the README. Test a clean install and a 0.1.2 upgrade on each platform.
+Require `brew test vseledkin/coder/coder-agent`, matching versions and both
+executables on PATH from that keg. Do not promote a test archive.

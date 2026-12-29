@@ -307,14 +307,16 @@ release. Publishing needs maintainer approval (see `AGENTS.md`). Git itself
 cannot hold the file (GitHub rejects files over 100 MB); release assets may
 be up to 2 GiB.
 
+## Release packaging
+
+`make dist` builds the CLI and helper together for Apple Silicon (Metal)
+and GNU Linux ARM64 or x86-64 (CPU). Neither speech model ships in the
+archive. Linux builds need ALSA headers, CMake and libclang. Follow the
+[signing and microphone checks](release.md#3-prepare-the-three-native-archives)
+before publishing. File transcription cannot verify microphone permission.
+
 ## Not done yet
 
-- Release packaging of `coder-voice`: `scripts/dist.py`, the release
-  workflow, the Homebrew formula and license notices for whisper.cpp, cpal
-  and earshot. macOS signing may need the
-  `com.apple.security.device.audio-input` entitlement under the hardened
-  runtime; confirm on a signed build.
-- CI does not build `voice/` yet (it needs ALSA headers and CMake).
 - True hold-to-talk needs key release events (kitty keyboard protocol),
   which Coder does not request.
 - No pinned SHA-256: whisper.cpp publishes SHA-1 only. Record the SHA-256

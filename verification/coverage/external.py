@@ -28,7 +28,7 @@ OWNERS = {
     'liveRoutes': ('trial', 'trajectory:login::tests::routes', 32, 'Trajectory'),
     'coordinatorDecisions': ('trial', 'trajectory:coordinator::decisions', 32, 'Trajectory'),
     'trajectoryEvidence': ('trial', 'trajectory:evidence::tests::receipt', 9, 'Trajectory'),
-    'releaseGate': ('candidate', 'python:release_evidence', 21, 'Release'),
+    'releaseGate': ('candidate', 'python:release_evidence', 28, 'Release'),
     'installPlan': ('installed', 'python:install_probe', 4, 'BuildReuse'),
 }
 SIGIL = 'benchmarks/sigil/'
@@ -56,7 +56,7 @@ COMMON += [SIGIL+n+'.sgl' for n in ('coder','echo','bounded-loop','retry','inval
 COMMON += sorted({'verification/Coder/'+o[3]+'.lean' for o in OWNERS.values()})
 # Review-only hashes; --summary never updates them.
 PINS = {
-    "Cargo.toml": "32d922dc1699ffc0e03ff2dfe8f7e311fb92f7071af0ef14a7d86e259ca99590",
+    "Cargo.toml": "1fa96b67376e2c08c95ac17e0cc4f30f4a77fdae0f7b6b440f4fb474c70d86fc",
     "Makefile": "5e2d63d8316ac07e903e233cad9ca9f0a44c2b492b9b23afa9cb9ebe93e18621",
     "benchmarks/fixture_pool.rs": "a9b3b740fce332e309738ab1d9ac8f7e943eb6de49c5b601a03269fd424ff1a2",
     "benchmarks/sigil/bounded-loop.sgl": "0b94a48ceca0c1771a49cbf349dafe0d8ccb34c980f0e012b97d59a0f8489dd6",
@@ -87,16 +87,16 @@ PINS = {
     "benchmarks/trajectory/observe.rs": "9e43d425b7dddd0e507cbe2fb88cf1e677cf70cd872a9532a4a0a49133645f0c",
     "coder_harbor.py": "4d3fef9ec860f40a9425310137d21c296f2c3282ae99c612d172e3db5c93509f",
     "coordinatorDecisions": "be7a46844af7e1b29c26dd22838419749b8b65699f2820c585584d6369fa8243",
-    "deny.toml": "783efa60bd8fb6cf90e37898eddde3367851e5aeb282eed3c0d62e2f7ba72fe0",
+    "deny.toml": "4706a431bdb458602e1f2c491fa178329351b7258019836175cea62d5a5054a3",
     "harborLocal": "0a88d30e59ca800d1b631686bb1a8939464d8ee0b794d55136e6b1ea1e5732f6",
     "harborLocalLoopback": "27160e46326851c5f6fff9b33de4c1839588fec0cbdb374203c51d02bda67a59",
     "installPlan": "8d16b9533c3bd62db08196e691267cfd5f2bb119972aaec4c5959463a6d8d7ab",
     "installedLocal": "bcf1fe136828ef996fe1d6c447ddbf41a3d5258ca076475bfc8bd50c660972f9",
     "liveRoutes": "a8c66d770c56ad4c330ec964c34e940090ddd41945ecced021fa537f42840dd5",
-    "releaseGate": "93ec6d61cfe9b8385b264ede9fdeb3c679c4aa8863bbf7be9fc521aea56e03fd",
-    "scripts/dist.py": "db317343e198e859357c583a701b5729c4bc9698f807f3b93f88449d73a8ee8a",
-    "scripts/release_gate.py": "0ff945c09fd5a875b3e52c66c8d49f32dc96e6318dec0c542774437b4113f96d",
-    "scripts/verify_release.py": "9e0f691000183cfc9b2de4770a45da860ceb4c573c018ec2d9e3efc4b0ee627e",
+    "releaseGate": "e4964c848fa4a5a053923e1791c6e5e0248d779e9697d31c0e404ab76e4b454e",
+    "scripts/dist.py": "1e9a58cf344eb739596c87c89cde6dea23c3cc6972be692c658ffc749753ffd6",
+    "scripts/release_gate.py": "0a930dab4b1ad248f98cc1649f1f3e381e1d39a798de66e808e75aaa001d30a1",
+    "scripts/verify_release.py": "d70c4bd3e0306a1c5c919623369c5e9d0e62763db781c0d45c7ed494aae23602",
     "shell-links": "b0c87767198ed5fd86f72fe4414de632bc0821b5d47585f6a774662ab4010be3",
     "sigilLease": "87133d2eff2d8ed1de35ae767c2c14ad65a6918385e14461dedec806260f0600",
     "sigilLoopback": "3e2cd557ebf3eff753ff19710001861674f08920d56ce8dacd275b73dfc752cd",
@@ -115,7 +115,7 @@ PINS = {
     "trialCustody": "367d4ae3f313d59942bad5f0db63892dbb414655ea63c552a894e79aa35e1dde",
     "verification/CheckSigil.lean": "d92e4c9987506ab3a60db0d461658866915f898738cee7c3fa300600c95fd869",
     "verification/Coder/BuildReuse.lean": "49f428b5754dda8f332c32fb465cd444a6472280695506b0279203a4a28dcdae",
-    "verification/Coder/Release.lean": "72425f19a8b627fa81a1174812e35e4c840457afddb3cc2720069cc4087a77ee",
+    "verification/Coder/Release.lean": "6b7bb397c1adc8488e53c5d9bdf7343fdedd3abc957ad212301994ca54fb72fc",
     "verification/Coder/Sigil/Full.lean": "1a576375083864df90127dbdafdccd40ed842df62d0671168f95aa8439aaf0ce",
     "verification/Coder/Sigil/Lease.lean": "48a7abee88c80f437ca79121d188c512124773c981657e73c5e6f6367885a7e1",
     "verification/Coder/Sigil/Loopback.lean": "998c95532b457a9e4cb1b81c2ac18c4619d17840ab84a9104c7143038b901be9",
@@ -132,7 +132,7 @@ PINS = {
     "verification/harbor_local.py": "81e2bc7884e912bd53a86c6e4abb8d4e299fd2533bc9b022df01708efa9d9bc5",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",
     "verification/installed_local.py": "d2e5e0b2ee0f9abc0293d86faf207200b2339d99e5f31ce471ff227288cbd9a9",
-    "verification/release_evidence.py": "13453b22d8c8c880958bb6716a90bea5884bbca9d8c6eed6adcd1dc265099659"
+    "verification/release_evidence.py": "0c6039be460c371f34dbb50ec75b8e92e3bf2b48452736657016b985e3f152b3"
 }
 
 
@@ -243,7 +243,7 @@ def scenario_checks(sources):
          'script inventory')
     faults = [ast.literal_eval(n.iter) for n in ast.walk(ast.parse(sources[RELEASE]))
               if isinstance(n,ast.For) and isinstance(n.target,ast.Name) and n.target.id=='fault']
-    need(faults == [tuple('ok mutable unsigned cancel published missing checksum extra private mac linux absent notes replace team-reviewed team unknown no-pr unresolved relaxed wrong-app'.split())], 'release fault inventory')
+    need(faults == [tuple('ok mutable unsigned cancel published missing checksum extra private mac linux absent notes replace team-reviewed team unknown no-pr unresolved relaxed wrong-app voice-missing voice-arch voice-mode voice-private helper-signature audio intel'.split())], 'release fault inventory')
     need('gate.check_approval(manifest' in sources[RELEASE] and 'gate.check_draft(args)' in sources[RELEASE], 'approval linkage')
     cases = sources[TOOLS].split('const CASES:')[1].split('];')[0]
     need(re.findall(r'"([\w-]+)"',cases) == 'ordered cutoff partial invalid duplicate reused limit denied crash prefix cancel write-failure'.split(), 'ordered tool cases')
