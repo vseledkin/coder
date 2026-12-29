@@ -1464,3 +1464,53 @@ loss. There is no authenticated origin-prompt nonce and no guarantee against
 an idle callback racing a prompt. Neither receipt nor approval proves command
 execution, enforcement by the external agent, termination, hooks, billing or
 privacy inside the agent. `external.permissions` remains open.
+
+### Credential changes during Chat retries
+
+**Failure and fix.** On `36c9389` an ordinary retry rechecked the original
+selection, but a typed `stream_options` rejection started a second request
+with a fresh selection. In a disposable loopback test the peer received the
+same history first under synthetic key A and then under B. The stricter
+fixture failed on that extra POST. [Transport](../src/transport.rs) now keeps
+one selection per `chat_request`. `request_pinned` reselects inside each
+attempt, including the first attempt without options. Each body still gets
+its own recovery allowance. A different call starts without a selected key;
+the transport's omission flag has a separate lifetime.
+
+* [RequestPin](Coder/System/RequestPin.lean) characterizes eligibility for
+  two nonempty credential-check segments. `pair` derives a common source;
+  `counted` derives independent retry balances; `denied` closes the gate on
+  an incompatible fallback. `Controls.switch` contrasts a reset that admits
+  a key change. A dynamic source can resolve to different bearer values;
+  source equality is not proof of an issuer, account or token's provenance.
+* [ChatAttempts](Coder/System/ChatAttempts.lean) specializes to a streaming,
+  non-summary call with a saved static key, advised 503s, a typed options
+  rejection and success. `Valid` bounds recovery capacity. `preserve` proves
+  pre-state dispatch authorization, invariant preservation and strict decrease
+  of remaining attempt capacity. [History](Coder/System/ChatHistory.lean)
+  connects adjacent fallback slots to `RequestPin.restart` in `bridge`.
+  `no_mix` binds every peer POST in any prefix to the initial key. `balance`
+  allows one unposted slot only at the end. [Posting](Coder/System/ChatPosting.lean)
+  excludes a successful reply on such a path. A usage ordinal identifies the
+  final successful trace slot, **not** an amount or a provider charge.
+* [ChatReplay](Coder/System/ChatReplay.lean) predicts `retryIdentity` from
+  scripted barriers, independently of [gateway::retry_identity](../tests/cli/gateway.rs).
+  The peer holds each POST while the test replaces the saved key, including
+  same-value rewrites. A 400 and a 503 carry identical error text. The test
+  checks the wire bytes, reconstructs the traced candidate body even for a
+  local refusal, and compares process, session and usage results. Thirteen
+  histories with retry limits 0–2 yield 42 local slots, 34 POSTs and eight
+  terminal refusals. Only synthetic aliases and numeric observations leave
+  the fixture. Mutations change identity, body mode, retry status, POST
+  counts, settlement and turn order.
+
+A separate [same-transport control](../src/agent/conformance.rs),
+`chat_reselects_key_but_keeps_stream_options_omitted`, supplies identical
+caller input twice. It changes the saved key only after the first decoded
+reply. The peer checks the original and reduced requests under A, then the
+reduced request under B. This is a Rust test, not part of `retryIdentity`.
+
+The receipt assumes working local tracing and reports one call per process.
+It does not cover token renewal, a race after selection, subsequent calls,
+replay after unrelated errors, lost replies or server-side effects. The
+bound on attempts is not a bound on time spent waiting for the peer.

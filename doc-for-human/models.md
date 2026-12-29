@@ -216,6 +216,18 @@ policy, output limit and format.
 
 For Chat Completions, Coder picks the output limit field by model and
 retries once without `stream_options` if a gateway rejects that parameter.
+The reduced request has its own retry allowance. Coder checks the credential
+again before resending the conversation. If your selected API key changed or
+is missing, Coder stops instead of resending under another key:
+
+```text
+Provider credentials changed. Retry with the intended account.
+```
+
+Check `coder status` and the [key source](authentication.md#choose-which-credential-to-send)
+before submitting again. A new call can select a different key. Stopping a
+retry cannot recall a request the gateway already received.
+
 When a gateway supplies multiple choices, Coder takes only index zero.
 It ignores other choices even when they arrive first or in separate
 packets. A single choice can omit its index. Duplicate primary choices

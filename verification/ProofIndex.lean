@@ -234,6 +234,14 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/antigravity.rs::Agent::prepare", "-", "System.PermissionPhase.contrast", "permissionPhase"),
   ("src/antigravity.rs::Agent::event", "-", "System.PermissionPhase.contrast", "permissionPhase"),
   ("src/antigravity.rs::permission", "-", "System.PermissionJoin.late", "permissionPhase"),
+  ("src/transport.rs::Transport < \\'a >::chat_request", "-", "System.ChatAttempts.bridge", "retryIdentity"),
+  ("src/transport.rs::Transport < \\'a >::request_pinned", "-", "System.ChatAttempts.no_mix", "retryIdentity"),
+  ("src/transport.rs::select", "-", "System.RequestPin.changed", "retryIdentity"),
+  ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.ChatAttempts.preserve", "retryIdentity"),
+  ("src/transport.rs::Transport < \\'a >::attempt", "-", "System.ChatAttempts.matches_owner", "retryIdentity"),
+  ("src/transport.rs::Transport < \\'a >::provider_failure", "-", "System.ChatAttempts.direction", "retryIdentity"),
+  ("src/transport.rs::failure_status", "-", "System.ChatReplay.status", "retryIdentity"),
+  ("src/trace/shared.rs::Trace::record", "-", "System.ChatAttempts.balance", "retryIdentity"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

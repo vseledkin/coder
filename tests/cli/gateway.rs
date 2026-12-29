@@ -1278,3 +1278,447 @@ fn reply_error_envelopes_preserve_terminal_codes_and_wait_advice() {
     }
     super::design::observe("replyFaults.json", &rows);
 }
+
+// The trace opens before credential re-selection. Join it to the held HTTP
+// request; a traced retry rejected locally is not a second physical POST.
+#[test]
+fn retry_identity() {
+    use sha2::{Digest, Sha256};
+    use std::time::{Duration, Instant};
+    use tiny_http::{Header, Method, Response};
+
+    const CHANGED: &str = "Provider credentials changed. Retry with the intended account.";
+    const A: u64 = 1;
+    const B: u64 = 2;
+    fn drain(pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || std::io::read_to_string(pipe).unwrap())
+    }
+    fn digest(raw: &[u8]) -> String {
+        Sha256::digest(raw)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+    // Independent wire encoding for this ASCII, no-float fixture only. Check
+    // it against every physical packet before using it for a local-only one.
+    fn encode(v: &Value) -> String {
+        match v {
+            Value::Object(map) => {
+                let fields = map
+                    .iter()
+                    .map(|(k, v)| format!("{}: {}", serde_json::to_string(k).unwrap(), encode(v)))
+                    .collect::<Vec<_>>();
+                format!("{{{}}}", fields.join(", "))
+            }
+            Value::Array(items) => format!(
+                "[{}]",
+                items.iter().map(encode).collect::<Vec<_>>().join(", ")
+            ),
+            _ => {
+                assert!(!v.is_f64());
+                v.to_string()
+            }
+        }
+    }
+    struct Running(Option<Child>);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+    // Initial alias, request allowance per leg, (status, alias verified
+    // before release). An identity change must end the physical script.
+    struct Case(u64, u64, &'static [(u16, u64)]);
+    let scripts = [
+        Case(A, 1, &[(503, A), (200, A)]),
+        Case(A, 1, &[(503, B)]),
+        Case(A, 1, &[(400, A), (200, A)]),
+        Case(A, 1, &[(400, B)]),
+        Case(A, 1, &[(503, A), (400, A), (503, A), (200, A)]),
+        Case(A, 1, &[(503, A), (400, A), (503, B)]),
+        Case(A, 1, &[(503, A), (400, B)]),
+        // Reverse the aliases and spend two retries on the original body.
+        Case(
+            B,
+            2,
+            &[(503, B), (503, B), (400, B), (503, B), (503, B), (200, B)],
+        ),
+        Case(B, 2, &[(503, B), (503, B), (400, A)]),
+        Case(B, 2, &[(503, B), (503, B), (400, B), (503, B), (503, A)]),
+        Case(B, 2, &[(503, B), (503, A)]),
+        // Compatibility is independent of ordinary retry capacity.
+        Case(B, 0, &[(400, B), (200, B)]),
+        Case(B, 0, &[(400, A)]),
+    ];
+    let mut rows = Vec::new();
+    for (case, &Case(initial, limit, script)) in scripts.iter().enumerate() {
+        let f = Fixture::new();
+        let cfg = json!({"model":"gw-gemini-3-pro","gateway":{
+            "api_base":format!("{}/shared/v1/",f.base),"api_key_env":"RETRY_FIXTURE_KEY",
+            "accounts":{"gw-":"fixture"}},"stream":true,"request_max_retries":limit,
+            "stream_max_retries":0,"unbounded_connection_retries":false,
+            "session_titles":"off","project_instructions":false,"mid_turn_steering":false});
+        fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+        let samples = [A, B].map(|_| uuid::Uuid::new_v4().simple().to_string());
+        assert!(samples[0] != samples[1]);
+        let alias = |value: &str| {
+            samples
+                .iter()
+                .position(|s| s == value)
+                .expect("unexpected identity") as u64
+                + 1
+        };
+        let stored = || {
+            alias(
+                f.read("auth.json")["api_keys"]["RETRY_FIXTURE_KEY"]
+                    .as_str()
+                    .unwrap(),
+            )
+        };
+        let install = |id: u64| {
+            let mut tmp = tempfile::NamedTempFile::new_in(f.home.path()).unwrap();
+            let data = json!({"api_keys":{"RETRY_FIXTURE_KEY":samples[id as usize-1]}});
+            writeln!(tmp, "{data}").unwrap();
+            tmp.as_file().sync_all().unwrap();
+            assert!(tmp.persist(f.home.path().join("auth.json")).is_ok());
+            assert_eq!(stored(), id);
+        };
+        let clean = |text: &str| assert!(samples.iter().all(|s| !text.contains(s.as_str())));
+        let records = |text: &str| {
+            clean(text);
+            text.lines()
+                .map(|s| serde_json::from_str::<Value>(s).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let selected = std::cell::OnceCell::new();
+        let trace = || {
+            let session = selected.get_or_init(|| super::runtime::session(&f));
+            let dir = f
+                .home
+                .path()
+                .join("trace")
+                .join(session.file_name().unwrap());
+            records(&fs::read_to_string(dir.join("requests.jsonl")).unwrap())
+        };
+        install(initial);
+        // Fixture::cmd clears the environment; no direct-provider override.
+        let mut run = Running(Some(
+            f.cmd(&[
+                "-p",
+                "route probe",
+                "--json",
+                "--no-bash",
+                "--max-turns",
+                "1",
+            ])
+            .env_remove("RETRY_FIXTURE_KEY")
+            .spawn()
+            .unwrap(),
+        ));
+        // Waiting for exit first can deadlock if either diagnostic pipe fills.
+        let child = run.0.as_mut().unwrap();
+        let stdout = drain(child.stdout.take().unwrap());
+        let stderr = drain(child.stderr.take().unwrap());
+        let mut posts = Vec::new();
+        let mut baseline = None;
+        let mut bodies = None;
+        let mut options = true;
+        let mut current = initial;
+        let until = Instant::now() + Duration::from_secs(10);
+        while run.0.as_mut().unwrap().try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until, "gateway case {case} timed out");
+            let Some(mut req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap() else {
+                continue;
+            };
+            let i = posts.len();
+            let &(status, next) = script.get(i).expect("unexpected extra gateway request");
+            assert!(req.method() == &Method::Post && req.url() == "/shared/v1/chat/completions");
+            assert_eq!(
+                req.headers()
+                    .iter()
+                    .filter(|h| h.field.equiv("Authorization"))
+                    .count(),
+                1
+            );
+            assert!(header(&req, "x-api-key").is_none());
+            let identity = alias(
+                header(&req, "Authorization")
+                    .unwrap()
+                    .strip_prefix("Bearer ")
+                    .unwrap(),
+            );
+            assert_eq!(identity, initial);
+            assert_eq!((identity, stored()), (current, current));
+            let mut raw = Vec::new();
+            req.as_reader().read_to_end(&mut raw).unwrap();
+            clean(std::str::from_utf8(&raw).unwrap());
+            let mut packet: Value = serde_json::from_slice(&raw).unwrap();
+            assert!(
+                packet["model"] == "gw/gemini-3-pro@fixture"
+                    && packet["stream"] == true
+                    && packet["tools"] == json!([])
+            );
+            assert!(
+                packet["messages"][0]["role"] == "system"
+                    && packet["messages"][1] == json!({"role":"user","content":"route probe"})
+            );
+            let encoded = encode(&packet);
+            assert!(encoded.is_ascii() && encoded.as_bytes() == raw.as_slice());
+            let option = packet.as_object_mut().unwrap().remove("stream_options");
+            assert!(option == options.then(|| json!({"include_usage":true})));
+            assert!(*baseline.get_or_insert_with(|| packet.clone()) == packet);
+            // Establish both candidates from the first POST, before releasing
+            // any error. Later packets must match their class byte for byte.
+            let candidates = bodies.get_or_insert_with(|| {
+                assert!(i == 0 && option.is_some());
+                [encode(&packet).into_bytes(), raw.clone()]
+            });
+            assert!(candidates[usize::from(option.is_some())] == raw);
+            let sha = digest(&raw);
+            let pending = trace();
+            assert_eq!(pending.len(), 2 * i + 1);
+            let issued = &pending[2 * i];
+            assert!(issued["kind"] == "request" && issued["n"] == i + 1 && issued["turn"] == 1);
+            assert!(issued["bytes"] == raw.len() && issued["sha"] == sha.as_str());
+            // Still holding the complete request. Replace even in the
+            // same-identity control, then read back before allowing recovery.
+            if status != 200 {
+                install(next);
+            }
+            current = stored();
+            assert_eq!(current, next);
+            posts.push((identity, current, u64::from(status)));
+            assert!(f.server.try_recv().unwrap().is_none());
+            if status == 200 {
+                let delta = json!({"choices":[{"index":0,"delta":{"content":"accepted"},"finish_reason":"stop"}],
+                    "usage":{"prompt_tokens":12,"completion_tokens":2}});
+                req.respond(
+                    Response::from_string(format!("data: {delta}\n\ndata: [DONE]\n\n"))
+                        .with_header(
+                            Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                        ),
+                )
+                .unwrap();
+            } else {
+                // The diagnostic and Retry-After are identical. Only 400 can
+                // take the Chat compatibility branch; 503 stays in request.
+                req.respond(
+                    Response::from_string(r#"{"error":{"message":"unsupported stream_options"}}"#)
+                        .with_status_code(status)
+                        .with_header(Header::from_bytes("Retry-After", "0").unwrap()),
+                )
+                .unwrap();
+                if status == 400 {
+                    options = false;
+                }
+            }
+        }
+        let exit = run.0.take().unwrap().wait().unwrap();
+        let stdout = stdout.join().unwrap();
+        let stderr = stderr.join().unwrap();
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert_eq!(posts.len(), script.len());
+        assert_eq!(stored(), current);
+        let &(last, final_alias) = script.last().unwrap();
+        let blocked = final_alias != initial;
+        assert_eq!(blocked, last != 200);
+        clean(&stderr);
+        assert_eq!(stderr.contains(CHANGED), blocked);
+        assert_eq!(exit.code(), Some(i32::from(blocked)));
+        let events = records(&stdout);
+        let of = |kind: &str| {
+            events
+                .iter()
+                .filter(|e| e["type"] == kind)
+                .collect::<Vec<_>>()
+        };
+        let calls = of("model_call");
+        assert!(calls.len() == 1 && calls[0]["turn"] == 1 && calls[0]["model"] == cfg["model"]);
+        let retries = of("retry");
+        assert_eq!(retries.len(), posts.iter().filter(|p| p.2 == 503).count());
+        let mut notices = retries.iter();
+        let mut attempt = 0;
+        for &(_, _, status) in &posts {
+            if status == 400 {
+                attempt = 0;
+            }
+            if status == 503 {
+                attempt += 1;
+                assert!(attempt <= limit);
+                let e = notices.next().unwrap();
+                assert!(
+                    e["layer"] == "request" && e["attempt"] == attempt && e["max_retries"] == limit
+                );
+                assert!(
+                    e["status"] == 503 && e["wait_s"] == 0.0 && e["waiting_for_network"] == false
+                );
+            }
+        }
+        assert!(notices.next().is_none());
+        let results = of("result");
+        let [result] = results.as_slice() else {
+            panic!("expected one result")
+        };
+        assert!(result["status"] == if blocked { "error" } else { "done" });
+        assert!(result["summary"] == if blocked { CHANGED } else { "accepted" });
+        let session = selected.get().unwrap();
+        assert_eq!(
+            fs::read_dir(f.home.path().join("sessions"))
+                .unwrap()
+                .count(),
+            1
+        );
+        assert!(result["session"].as_str() == session.file_name().unwrap().to_str());
+        // Retry notices and text deltas go directly to stdout. Match the
+        // remaining events in order, without dumping private values on failure.
+        let journal = records(&fs::read_to_string(session.join("log/journal.jsonl")).unwrap());
+        assert!(
+            events
+                .iter()
+                .filter(|e| !matches!(e["type"].as_str(), Some("retry" | "text")))
+                .eq(&journal)
+        );
+        assert!(events.last() == Some(*result) && of("transport_fallback").is_empty());
+        let read = |name: &str| {
+            let text = fs::read_to_string(session.join(name)).unwrap();
+            clean(&text);
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        let meta = read(".state/meta.json");
+        assert!(meta["status"] == result["status"] && meta["finish_summary"] == result["summary"]);
+        for meter in [&meta, &result["usage"]] {
+            assert!(meter["auth"] == "api_key" && meter["throttle_waits"] == retries.len());
+            assert!(
+                meter["model_calls"] == usize::from(!blocked)
+                    && meter["turn"] == meter["model_calls"]
+            );
+        }
+        let transcript = read("transcript.json");
+        let items = transcript["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1 + usize::from(!blocked));
+        assert!(items[0] == json!({"role":"user","content":"route probe"}));
+        if !blocked {
+            assert!(items[1] == json!({"role":"assistant","content":"accepted"}));
+        }
+        let blobs = f
+            .home
+            .path()
+            .join("trace")
+            .join(session.file_name().unwrap())
+            .join("blobs.jsonl");
+        // records also checks the original file text for either synthetic key.
+        let mut content = std::collections::HashMap::new();
+        for mut row in records(&fs::read_to_string(blobs).unwrap()) {
+            let value = row.get_mut("v").unwrap().take();
+            let h = digest(&serde_json::to_vec(&value).unwrap());
+            assert!(row["h"] == h.as_str() && content.insert(h, value).is_none());
+        }
+        let resolve = |id: &Value| {
+            content
+                .get(id.as_str().unwrap())
+                .expect("missing trace blob")
+                .clone()
+        };
+        let saved = read("config.json");
+        assert!(
+            saved["provider"] == "openai-chat"
+                && saved["auth"] == "api_key"
+                && saved["gateway"]["accounts"] == cfg["gateway"]["accounts"]
+        );
+        assert!(
+            saved["request_max_retries"] == limit
+                && saved["stream_max_retries"] == 0
+                && saved["unbounded_connection_retries"] == false
+        );
+        let usage = of("usage");
+        assert_eq!(usage.len(), usize::from(!blocked));
+        let settled = usage.first().map_or(0, |u| u["request"].as_u64().unwrap());
+        assert_eq!(settled, if blocked { 0 } else { posts.len() as u64 });
+        let log = trace();
+        assert_eq!(log.len(), 2 * (posts.len() + usize::from(blocked)));
+        let count = |id| posts.iter().filter(|p| p.0 == id).count() as u64;
+        let bodies = bodies.unwrap();
+        let hashes = bodies.each_ref().map(|bytes| digest(bytes));
+        assert!(hashes[0] != hashes[1]);
+        let mut messages = Vec::new();
+        let (pairs, tail) = log.as_chunks::<2>();
+        assert!(tail.is_empty());
+        for (i, [ask, reply]) in pairs.iter().enumerate() {
+            assert!(ask["kind"] == "request" && ask["turn"] == 1 && ask["n"] == i + 1);
+            assert!(
+                ask["key"] == "messages"
+                    && ask["items"] == 2
+                    && ask["keep"] == if i == 0 { 0 } else { 2 }
+            );
+            assert!(reply["kind"] == "response" && reply["n"] == ask["n"]);
+            let (wire, after, status) = posts.get(i).copied().unwrap_or_default();
+            let sha = ask["sha"].as_str().unwrap();
+            let has_option = hashes[1] == sha;
+            assert_ne!(has_option, hashes[0] == sha);
+            assert_eq!(has_option, posts[..i].iter().all(|p| p.2 != 400));
+            let expected = &bodies[usize::from(has_option)];
+            assert!(ask["bytes"] == expected.len() && ask.get("cache_points").is_none());
+            // Rebuild the trace, including an unsent fallback. A missing peer
+            // observation is never evidence that stream_options was removed.
+            messages.truncate(ask["keep"].as_u64().unwrap() as usize);
+            messages.extend(ask["add"].as_array().unwrap().iter().map(&resolve));
+            assert_eq!(messages.len(), 2);
+            let mut frame = resolve(&ask["frame"]);
+            assert!(frame["messages"] == "<items>");
+            frame["messages"] = Value::Array(messages.clone());
+            assert!(encode(&frame).as_bytes() == expected.as_slice());
+            assert!(reply["ok"] == (status == 200));
+            let outcome = match status {
+                503 => {
+                    assert!(reply["status"] == 503);
+                    1
+                }
+                400 => {
+                    assert!(
+                        reply.get("status") == Some(&Value::Null)
+                            && reply["error"] == "Provider rejected stream_options"
+                    );
+                    2
+                }
+                0 => {
+                    assert!(
+                        blocked
+                            && reply["error"] == CHANGED
+                            && reply.get("status") == Some(&Value::Null)
+                    );
+                    3
+                }
+                200 => {
+                    assert!(
+                        reply.get("status").is_none() && reply["usage"]["completion_tokens"] == 2
+                    );
+                    assert!(reply["n"] == settled && reply["usage"]["prompt_tokens"] == 12);
+                    4
+                }
+                _ => unreachable!(),
+            };
+            rows.push(vec![
+                case as u64 + 1,
+                ask["n"].as_u64().unwrap(),
+                ask["turn"].as_u64().unwrap(),
+                if wire == 0 { 0 } else { i as u64 + 1 },
+                wire,
+                after,
+                status,
+                has_option.into(),
+                outcome,
+                reply["status"].as_u64().unwrap_or_default(),
+                count(A),
+                count(B),
+                retries.len() as u64,
+                calls.len() as u64,
+                settled,
+                exit.success().into(),
+            ]);
+        }
+    }
+    super::design::observe("retryIdentity.json", &rows);
+}

@@ -26,6 +26,7 @@ core agent::loopback::foreground::foreground_fuel foregroundFuel
 core agent::loopback::foreground::foreground_producer foregroundProducer
 core agent::loopback::foreground::foreground_veto foregroundVeto
 core agent::conformance::chat_effort_and_replay_follow_the_service_and_tagged_model
+core agent::conformance::chat_reselects_key_but_keeps_stream_options_omitted
 reference agent::conformance::reference_parity_offline_model_catalog
 reference agent::conformance::reference_parity_pricing_and_rounding
 reference agent::conformance::reference_parity_provider_replies
@@ -135,6 +136,7 @@ core gateway::request_batches_and_stream_retries_share_the_wait_limit retryLayer
 core gateway::resumed_retry_defaults_ignore_new_home_preferences
 core gateway::retries_keep_only_the_successful_reasoning_summary_in_replay
 core gateway::retries_obey_http_dates_and_ignore_heartbeat_only_streams heartbeatRecovery
+core gateway::retry_identity retryIdentity
 core gateway::statistics_compare_local_tools_without_double_counting
 core gateway::steering_connects_through_a_proxy_without_forwarding_proxy_credentials
 core gateway::websocket_exhaustion_starts_a_fresh_http_retry_budget

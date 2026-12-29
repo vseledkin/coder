@@ -2988,6 +2988,57 @@ Coder.System.Challenges.stopped_suffix	L2	theorem	second	Starting in a reachable
 Coder.System.Challenges.valid_iff	L4	theorem	confirmed	Characterizes exactly the reachable live, crashed and recovered phases of the foreground slice.
 Coder.System.Challenges.views_erased	L3	theorem	confirmed	Compares host delivery traces and their equal session endpoints and live slice actions despite differing view records.
 Coder.System.Challenges.wrong_key	L1	theorem	second	The crash constructor and its local permission guard both require the current visit key; no reachability or disk behavior is needed.
+Coder.System.ChatAttempts.Allowed	L3	predicate	integration	Require pre-state authority and distinguish retry notices from local refusals.
+Coder.System.ChatAttempts.Barrier	L1	type	integration	Supply a peer response and key installed before that response is released.
+Coder.System.ChatAttempts.Line	L1	type	integration	Separate request shape and retry notice from optional peer receipt.
+Coder.System.ChatAttempts.Post	L1	type	integration	Record the key at the peer together with its barrier.
+Coder.System.ChatAttempts.Reply	L0	type	integration	Distinguish typed options rejection, advised server error and success.
+Coder.System.ChatAttempts.State	L1	type	integration	Group the selection, budget, body mode and closure of one call.
+Coder.System.ChatAttempts.Step	L3	predicate	integration	Admit exactly the attempt labels and successors of a live call.
+Coder.System.ChatAttempts.Trace	L2	predicate	integration	Retain every local slot in an ordered execution.
+Coder.System.ChatAttempts.Valid	L3	invariant	integration	Bound retry balance and require an untouched allowance before the first selection.
+Coder.System.ChatAttempts.accepted	L1	definition	integration	Identify an actual successful peer reply.
+Coder.System.ChatAttempts.admit	L2	definition	integration	Test exact credential dispatch against the retained selection.
+Coder.System.ChatAttempts.again	L2	definition	integration	Apply the retry policy for an advised server failure.
+Coder.System.ChatAttempts.attempt	L2	definition	integration	Separate local selection refusal from the peer exchange.
+Coder.System.ChatAttempts.balance	L3	theorem	integration	Account for every trace slot by a post or a single terminal local failure.
+Coder.System.ChatAttempts.bound	L3	theorem	integration	Bound arbitrary trace length by initial fuel less the residual allowance.
+Coder.System.ChatAttempts.bridge	L3	theorem	integration	Derive the renewed allowance and exact credential restart effect from adjacent attempt labels.
+Coder.System.ChatAttempts.carry	L3	theorem	integration	Preserve authority and sticky omission through either kind of live transition.
+Coder.System.ChatAttempts.closed	L2	theorem	integration	Exclude attempt labels after closure.
+Coder.System.ChatAttempts.denied	L3	theorem	integration	Exclude every success and usage ordinal when a slot was not posted.
+Coder.System.ChatAttempts.direction	L3	theorem	integration	Derive the distinct state transfers of server retries and options fallback.
+Coder.System.ChatAttempts.fallback	L2	definition	integration	Apply the options guard for ordinary streaming Chat.
+Coder.System.ChatAttempts.fallback_iff	L1	theorem	integration	Reduce the specialized rejection guard to body mode.
+Coder.System.ChatAttempts.final	L3	theorem	integration	Close the execution immediately on an accepted head reply.
+Coder.System.ChatAttempts.fixed	L3	theorem	integration	Keep all peer keys fixed and prohibit options reintroduction across a trace.
+Coder.System.ChatAttempts.fuel	L2	definition	integration	Count remaining attempts across both body modes.
+Coder.System.ChatAttempts.grant	L2	theorem	integration	Characterize successful gate dispatch for a static key.
+Coder.System.ChatAttempts.keys	L1	definition	integration	Project ordered peer aliases without counting local checks.
+Coder.System.ChatAttempts.matches_owner	L3	theorem	integration	Recover the initial or installed selection from an authorized peer post.
+Coder.System.ChatAttempts.no_mix	L3	theorem	integration	Bind each post of an arbitrary fresh call to its initial key.
+Coder.System.ChatAttempts.owner	L1	definition	integration	Use the installed key or the initial selection before the first attempt.
+Coder.System.ChatAttempts.path	L3	theorem	integration	Refine the executable barrier driver to the full attempt history.
+Coder.System.ChatAttempts.pin	L1	definition	integration	Project an installed static key to the open credential gate.
+Coder.System.ChatAttempts.posted	L3	theorem	integration	Require a fully posted closed history for a nonzero usage ordinal.
+Coder.System.ChatAttempts.preserve	L3	theorem	integration	Prove dispatch authority, balance preservation and strict progress together.
+Coder.System.ChatAttempts.retries	L1	definition	integration	Count admitted retry notices in the trace.
+Coder.System.ChatAttempts.retry_iff	L1	theorem	integration	Reduce the specialized server guard to remaining allowance.
+Coder.System.ChatAttempts.run	L2	definition	integration	Drive a call from peer barriers only until closure or script exhaustion.
+Coder.System.ChatAttempts.safe	L3	theorem	integration	Establish initial validity and preservation of the attempt machine.
+Coder.System.ChatAttempts.sample	L1	definition	integration	Map the latest observed value to a static selection.
+Coder.System.ChatAttempts.send	L2	definition	integration	Update selection, options and retry state on each peer result.
+Coder.System.ChatAttempts.settled	L3	theorem	integration	Locate any accepted reply at the final trace position.
+Coder.System.ChatAttempts.start	L1	definition	integration	Open a fresh options-enabled request with the full allowance.
+Coder.System.ChatAttempts.system	L3	definition	integration	Package attempt semantics with the budget invariant and dispatch contract.
+Coder.System.ChatAttempts.usage	L1	definition	integration	Encode the successful request ordinal with zero for no settlement.
+Coder.System.ChatReplay.Scenario	L1	type	integration	Group the key, recovery limit and barrier sequence of a test case.
+Coder.System.ChatReplay.cases	L4	definition	integration	Exercise both key directions and independent recovery limits at each cut.
+Coder.System.ChatReplay.outcome	L4	definition	integration	Encode peer and trace outcomes including local refusal.
+Coder.System.ChatReplay.row	L4	definition	integration	Join the wire projection to each trace slot and per-case totals.
+Coder.System.ChatReplay.status	L4	theorem	integration	Separate retry status from peer status for local and typed errors in the receipt.
+Coder.System.ChatReplay.trial	L4	definition	integration	Offer a final successful peer barrier after the scheduled errors.
+Coder.System.ChatReplay.witnesses	L4	theorem	integration	Check reachable stopped executions with their peer, retry and usage projections.
 Coder.System.Chronology.complete	L4	predicate	integration	Check exact projections and common chronological equality across the six schedule pairs.
 Coder.System.Chronology.joined	L4	theorem	integration	Check exact projections and common chronological equality across the six schedule pairs.
 Coder.System.Chronology.lossless	L3	predicate	integration	Require both source histories recoverable from the interleaving without omissions.
@@ -4955,6 +5006,60 @@ Coder.System.Refresh.until_reloaded	L2	theorem	writer	Induction on one refresh t
 Coder.System.Refresh.updated	L1	definition	writer	Local state update for an already chosen outcome. Copying the disk on reload or setting force on failure does not validate the choice or justify a commit.
 Coder.System.Refresh.witnesses	L4	theorem	writer	Session profile combining refresh, contention or controller restart with saved accounting.
 Coder.System.Refresh.writer	L3	theorem	integration	Bind every reachable commit to its descriptor, saved ledger, own successful identity checks and intervening refusals.
+Coder.System.RequestPin.Chat	L1	type	integration	Groups the omission flag, body state, typed outcome and summary gate inputs.
+Coder.System.RequestPin.Chat.permits	L1	definition	integration	Applies the guard to the grouped Chat inputs.
+Coder.System.RequestPin.Controls.exceptions	L2	theorem	integration	Checks anonymous versus absent selection, guard branches and retained pin on refusal.
+Coder.System.RequestPin.Controls.renewed	L4	theorem	integration	Exercises full allowance renewal and over-limit rejection for two same-key Chat segments.
+Coder.System.RequestPin.Controls.rotation	L2	theorem	integration	Tests fixed-subject token rotation, source substitution and acquisition failure across segments.
+Coder.System.RequestPin.Controls.switch	L4	theorem	integration	Contrasts guarded Chat key-change and missing-key refusals with a successful unpinned mutant.
+Coder.System.RequestPin.Controls.unguarded	L2	definition	integration	Isolates a fallback mutation clearing only the selection gate.
+Coder.System.RequestPin.Counted	L2	predicate	integration	Couples two bounded request segments through the actual restart output.
+Coder.System.RequestPin.Effect	L1	type	integration	Distinguishes credential dispatch authorization from a refusal with reason.
+Coder.System.RequestPin.Eligible	L1	predicate	integration	Independently specifies sample eligibility against a candidate source.
+Coder.System.RequestPin.Pair	L2	predicate	integration	Links two independently labeled nonempty segments through actual Chat dispatch.
+Coder.System.RequestPin.Pin	L0	definition	integration	Separates an uninstalled pin from a selected anonymous source.
+Coder.System.RequestPin.Reason	L0	type	integration	Encodes absent selection, source mismatch and unavailable resolution.
+Coder.System.RequestPin.Sample	L1	type	integration	Records selection and optional dynamic resolution input at one check.
+Coder.System.RequestPin.Source	L0	type	integration	Enumerates selected identity variants and the synthetic atoms compared for each.
+Coder.System.RequestPin.State	L1	type	integration	Groups the retained selection and terminal gate flag.
+Coder.System.RequestPin.Token	L1	predicate	integration	Specifies allowed token values for a particular selection and sample.
+Coder.System.RequestPin.allowance	L2	theorem	integration	Characterizes the exact relation between retry counts, remaining allowance and gate runs.
+Coder.System.RequestPin.append	L2	theorem	integration	Composes two sample segments at one shared state.
+Coder.System.RequestPin.batch	L2	theorem	integration	Equates an open pinned suffix with per-sample eligibility.
+Coder.System.RequestPin.changed	L1	theorem	integration	Refuses a different selection without overwriting the original pin.
+Coder.System.RequestPin.chat	L2	definition	integration	Threads a prior nonempty open credential pin into the second request while setting omission.
+Coder.System.RequestPin.check	L1	definition	integration	Compares a new selection to the installed pin before resolving a token.
+Coder.System.RequestPin.checked	L1	theorem	integration	Relates the raw check to one stateful effect and closure flag.
+Coder.System.RequestPin.common	L2	theorem	integration	Characterizes existence of a pair by one source authorizing every cross-segment sample pair.
+Coder.System.RequestPin.counted	L2	theorem	integration	Derives separate exact retry accounting equations for the two open segments.
+Coder.System.RequestPin.cut	L2	theorem	integration	Proves an incompatible recheck terminates any eligible prefix.
+Coder.System.RequestPin.denied	L2	theorem	integration	Excludes all second-segment dispatches and open pairs at an ineligible fallback head.
+Coder.System.RequestPin.dispatch	L1	theorem	integration	Gives necessary and sufficient local dispatch conditions and successor state.
+Coder.System.RequestPin.fallback	L1	definition	integration	Evaluates the normalized Chat unsupported-options fallback conditions.
+Coder.System.RequestPin.flatten	L2	theorem	integration	Preserves the earlier flattening test as a consequence of stronger paired safety.
+Coder.System.RequestPin.guard	L1	theorem	integration	Establishes the exact boolean conditions enabling a fallback.
+Coder.System.RequestPin.joined	L2	theorem	integration	Derives the common endpoint and actual flattened credential run.
+Coder.System.RequestPin.missing	L1	theorem	integration	Refuses a missing selection on an open gate.
+Coder.System.RequestPin.open_step	L1	theorem	integration	Recovers the concrete dispatch from an open step successor.
+Coder.System.RequestPin.pair	L2	theorem	integration	Derives source equality and proves exact common eligibility for both segments.
+Coder.System.RequestPin.pinned	L1	theorem	integration	Preserves an installed source over a single check of any outcome.
+Coder.System.RequestPin.rechecks	L2	definition	integration	Threads a request-layer retry balance across a suffix of rechecks.
+Coder.System.RequestPin.refusal	L1	theorem	integration	Makes a refusal exclusive with dispatch and closes further gate use.
+Coder.System.RequestPin.replay	L2	theorem	integration	Characterizes same-source replay through an externally admitted recovery layer.
+Coder.System.RequestPin.request	L2	theorem	integration	Equates a nonempty fresh run with eligibility under its final selection.
+Coder.System.RequestPin.reset	L2	theorem	integration	Identifies every consumed fallback effect with a step against the retained state.
+Coder.System.RequestPin.resolve	L1	definition	integration	Applies the local token rule for each source variant.
+Coder.System.RequestPin.resolved	L1	theorem	integration	Characterizes the local resolution function by the token specification.
+Coder.System.RequestPin.restart	L2	definition	integration	Renews the per-request balance without replacing the pin or sticky flag.
+Coder.System.RequestPin.restarted	L2	theorem	integration	Recovers both the new allowance and underlying Chat effect independently of old balance.
+Coder.System.RequestPin.retained	L2	theorem	integration	Lifts preservation of the installed source across a full segment.
+Coder.System.RequestPin.retry	L2	definition	integration	Uses a recovery step label to select another check or stop.
+Coder.System.RequestPin.run	L2	definition	integration	Composes arbitrarily many externally offered credential checks.
+Coder.System.RequestPin.same	L2	theorem	integration	Recovers equal sources and static-key token equality across separated dispatches.
+Coder.System.RequestPin.step	L1	definition	integration	Executes one sample only while the credential gate remains open.
+Coder.System.RequestPin.sticky	L2	theorem	integration	Excludes a second fallback after threading a true omission flag.
+Coder.System.RequestPin.terminal	L2	theorem	integration	Rejects continuing an execution after a terminal refusal.
+Coder.System.RequestPin.unavailable	L1	theorem	integration	Refuses a required dynamic token that cannot be resolved.
 Coder.System.Reservation.Action	L1	type	writer	Reservation protocol data or aliases; no simulation or preservation assertion.
 Coder.System.Reservation.Allowed	L3	predicate	writer	Relates the reservation slot and its authorization to the foreground session or pending image.
 Coder.System.Reservation.Binding	L1	type	writer	Reservation protocol data or aliases; no simulation or preservation assertion.
@@ -6707,6 +6812,7 @@ Coder.releaseGate	L1	definition	uniform	Evaluates the same Boolean readiness pre
 Coder.replyFaults	L1	definition	uniform	Uses error class and supplied retry advice to compute one bounded retry decision per case.
 Coder.resolvedCatalog	L3	definition	uniform	Applies compaction threshold policy to catalog limits and exports the resulting trigger and rates.
 Coder.restartIsolation	L4	definition	confirmed	Exports the complete disjoint restart schedule under both native and graph controllers.
+Coder.retryIdentity	L4	definition	integration	Flatten the ordered scenario projections for comparison to independent Rust observations.
 Coder.retryLayers	L2	definition	uniform	Follows retries through competing server and stream allowances, delay caps and final outcome.
 Coder.riskReplay	L1	definition	uniform	Exports the local risk comparison samples including the exact penalty boundary.
 Coder.roundedUsage	L1	definition	uniform	Records one small priced call to expose the ledger rounding rule.

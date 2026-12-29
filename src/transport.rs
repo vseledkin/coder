@@ -543,7 +543,11 @@ impl<'a> Transport<'a> {
     }
 
     pub(crate) fn chat_request(&self, mut body: Value) -> Result<Value> {
-        let send = |body: &Value| self.request("/chat/completions", Some(body), None);
+        // Removing stream_options replays the same history. Reset the retry
+        // budget for the new body, not the credential selected for that history.
+        let mut first = None;
+        let mut send =
+            |body: &Value| self.request_pinned("/chat/completions", Some(body), None, &mut first);
         if self.omit_stream_options.get() || body["stream"] == false {
             body.as_object_mut()
                 .context("Invalid chat request")?
@@ -571,9 +575,18 @@ impl<'a> Transport<'a> {
         body: Option<&Value>,
         session: Option<&str>,
     ) -> Result<Value> {
+        self.request_pinned(path, body, session, &mut None)
+    }
+
+    fn request_pinned(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+        session: Option<&str>,
+        first: &mut Option<Credential>,
+    ) -> Result<Value> {
         // Re-read credentials after a retry delay. A token may rotate for
         // the same account, but logout or an account switch stops replay.
-        let mut first = None;
         self.with_retries(path, body, || {
             let source = select(self.store, self.route).map_err(|err| {
                 if first.is_some() {

@@ -21,6 +21,11 @@ For `/goal`, check [resume identity](../verification/system.md#identity-at-idle-
 separately from `System.Session.engines_agree`. Test both an identity-only edit
 and a peer edit that forces reload; the latter can hide a stale fast path.
 
+For [Chat retries](../verification/system.md#credential-changes-during-chat-retries),
+keep one credential selection per `chat_request`, not per body. Check both
+`gateway::retry_identity` and `System.ChatAttempts.bridge`. A local trace slot
+is not proof of a POST. Never copy headers or real traces into the guides.
+
 ## Change checklist
 
 1. **Human:** describe the task, command, expected result and how to stop or recover. Mention costs and permissions before the first risky step. Link new pages from the [guide index](../doc-for-human/README.md) and back.

@@ -6,7 +6,7 @@ conditions under which a claim can be used, not extra Lean axioms or a new
 support decision. The profile review includes local permission, feed, delegated agent,
 gateway, helper and Copilot recovery SDK decisions. The integrated
 `profiles.tsv` digest (SHA-256) is
-`002518bb64e4330509cd9c0ad8befafe852a04cfbda5a44229ac78614c42bb5b`.
+`f13af76919c4c6c4bce6f2aeb3350f189977a129e268f5c67acf7d7129f0f6c6`.
 
 ## Reading a claim
 

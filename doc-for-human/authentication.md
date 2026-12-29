@@ -66,11 +66,11 @@ the plan scope also stops inference, even if refresh returned a new token.
 
 ## Choose which credential to send
 
-In automatic mode a ChatGPT plan grant takes precedence at OpenAI's Responses
-endpoint unless another available key variable is named. Environment values
-override saved keys of the same name. A custom endpoint gets no implicit
-OpenAI or Anthropic key. Changing `--api-base` also releases any key
-name or sign-in mode inherited from the previous address. Name its key explicitly with `--api-key-env`. A named key is required on every attempt, including after resume. Use `--auth none` for intentionally anonymous access. Forcing
+In automatic mode a ChatGPT plan grant takes precedence at OpenAI's Responses endpoint unless another available key variable is named.
+Environment values override saved keys of the same name. A custom endpoint gets no implicit OpenAI or Anthropic key.
+Changing `--api-base` releases any key name or sign-in mode inherited from the previous address. Name the key explicitly with `--api-key-env`.
+A named key is required on every attempt, including after resume. If you rotate it during a [Chat retry](models.md#chat-completions-and-output-limits), check `coder status` before resubmitting.
+Use `--auth none` for intentionally anonymous access. Forcing
 `--auth chatgpt` sends the plan token to the configured Responses endpoint.
 
 ```sh

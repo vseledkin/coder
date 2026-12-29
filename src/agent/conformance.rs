@@ -181,6 +181,89 @@ fn chat_effort_and_replay_follow_the_service_and_tagged_model() {
 }
 
 #[test]
+fn chat_reselects_key_but_keeps_stream_options_omitted() {
+    use std::time::Duration;
+    use tiny_http::{Header, Method, Response, Server};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store(tmp.path().to_owned());
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let id = uuid::Uuid::new_v4().simple();
+    let name = format!("CODER_TEST_{id}");
+    let route = Route {
+        provider: CHAT.into(),
+        model: "fixture".into(),
+        base: format!("http://{}/v1", server.server_addr()),
+        effort: String::new(),
+        mode: "api_key".into(),
+        key: Some(name.clone()),
+        gateway: Value::Null,
+    };
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let mut oauth = OpenAi::new(&client);
+    oauth.base = route.base.clone();
+    let http = Transport::new(&store, &route, &oauth, None).unwrap();
+    let history = [json!({"role":"user","content":"probe"})];
+    let original = chat_body(&http, &history, "fixture", &[]);
+    assert!(original["stream"] == true);
+    let mut reduced = original.clone();
+    let options = reduced.as_object_mut().unwrap().remove("stream_options");
+    assert!(options == Some(json!({"include_usage":true})));
+
+    // Same transport and input both times. Rotate only after a successful
+    // return, never inside the compatibility resend.
+    for (call, answer) in ["first", "second"].into_iter().enumerate() {
+        let key = format!("{id}-{call}");
+        assert!(std::env::var_os(&name).is_none());
+        assert!(matches!(store.set_key(&name, Some(key.clone())), Ok(true)));
+        assert!(store.load().unwrap().saved_key(&name) == Some(key.as_str()));
+        std::thread::scope(|scope| {
+            let peer = scope.spawn(|| {
+                let receive = |expected: &Value| {
+                    let mut req = server
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap()
+                        .expect("missing Chat POST");
+                    assert!(req.method() == &Method::Post && req.url() == "/v1/chat/completions");
+                    let bearer = format!("Bearer {key}");
+                    let auth = req
+                        .headers()
+                        .iter()
+                        .filter(|h| h.field.equiv("Authorization"))
+                        .map(|h| h.value.as_str());
+                    assert!(auth.eq([bearer.as_str()]), "wrong Chat credential");
+                    assert!(!req.headers().iter().any(|h| h.field.equiv("x-api-key")));
+                    let body: Value = serde_json::from_reader(req.as_reader()).unwrap();
+                    assert!(&body == expected, "wrong Chat body");
+                    req
+                };
+                if call == 0 {
+                    let error = r#"{"error":{"message":"unsupported stream_options"}}"#;
+                    receive(&original)
+                        .respond(Response::from_string(error).with_status_code(400))
+                        .unwrap();
+                }
+                let delta = json!({"choices":[{
+                    "index":0, "delta":{"content":answer}, "finish_reason":"stop"
+                }]});
+                let sse = Header::from_bytes("Content-Type", "text/event-stream").unwrap();
+                let data = format!("data: {delta}\n\ndata: [DONE]\n\n");
+                receive(&reduced)
+                    .respond(Response::from_string(data).with_header(sse))
+                    .unwrap();
+            });
+            let result = http.chat_request(original.clone());
+            peer.join().unwrap();
+            assert!(result.is_ok_and(|v| v["choices"][0]["message"]["content"] == answer));
+            assert!(server.try_recv().unwrap().is_none());
+        });
+    }
+}
+
+#[test]
 #[ignore = "requires the reference checkout and Python 3"]
 fn reference_parity_provider_replies() {
     let cases = fixtures("replies");

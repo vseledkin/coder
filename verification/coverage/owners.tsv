@@ -20,8 +20,9 @@ foreground	src/agent.rs::deliver_queue	Control / Session	/goal	submit queued inp
 foreground	crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::invoke	Run	Coder Full adapter	route visits
 foreground	crates/sigil-runtime/src/lib.rs::Host < \'_ >::primitive	Host	Coder Full adapter	dispatch primitive
 foreground	crates/sigil-runtime/src/full.rs::Host < \'_ >::full_step	Host	Coder Full adapter	step Full profile
-adapter	src/transport.rs::Transport < \'a >::request	Request credential source and retry context	Model discovery, inference and connection checks	Re-select credentials for each retry and reject changed source before delegating to attempt for supplied path, including /models, /responses, chat and Messages routes
-adapter	src/transport.rs::Transport < \'a >::chat_request	Transport	Chat Completions	issue chat request
+adapter	src/transport.rs::Transport < \'a >::request	Request credential source and retry context	Model discovery, inference and connection checks	Open a fresh selection scope and delegate to request_pinned for supplied path, including /models, /responses and Messages routes
+linked	src/transport.rs::Transport < \'a >::chat_request	Chat selection and sticky omission	-	-
+linked	src/transport.rs::Transport < \'a >::request_pinned	Request selection across retry closures	-	-
 adapter	src/agent.rs::anthropic	Transport	Anthropic	issue messages request
 adapter	src/transport.rs::Transport < \'a >::exchange	HTTP request and summary submission state	Physical provider HTTP attempt	Mark summary uncertain before send, distinguish builder or connect failure, classified rejection and reported usage, handle eligible unauthorized refresh signal or provider error and decode successful body
 adapter	src/transport/live.rs::exchange	WebSocket stream and steer reservations	Responses WebSocket	Prepare authenticated headers when supplied, connect through proxy selector, distinguish fallback and upgrade errors, send create and eligible steers, process ordered acknowledgements and continuation batches until completion or interruption
