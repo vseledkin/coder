@@ -100,6 +100,8 @@ elab "check_source" : tactic => withMainContext do
 
 end SourceCheck
 
+-- Keep each pinned list below the elaborator recursion limit. The independent
+-- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.Levels.whole_requires_explicit, ``System.Documentation.human_required,
@@ -601,7 +603,10 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.Footprint.latch,
   ``System.Footprint.latches,
   ``System.Footprint.inhibited,
-  ``System.Footprint.simultaneous,
+  ``System.Footprint.simultaneous]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.LineageFrame.local_step,
   ``System.LineageFrame.trace,
   ``System.LineageFrame.owner,
@@ -1364,7 +1369,64 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.ChatAttempts.denied,
   ``System.ChatAttempts.posted,
   ``System.ChatReplay.witnesses,
-  ``System.ChatReplay.status,
+  ``System.ChatReplay.status]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.ChatPort.identity,
+  ``System.ChatPort.carry,
+  ``System.ChatPort.preserve,
+  ``System.ChatPort.safe,
+  ``System.ChatPort.project,
+  ``System.ChatPort.cut,
+  ``System.ChatPort.valid_end,
+  ``System.ChatPort.prefix_cut,
+  ``System.ChatPort.launch,
+  ``System.ChatPort.source,
+  ``System.ChatPort.expand,
+  ``System.ChatPort.replay,
+  ``System.ChatPort.settled,
+  ``System.ChatPort.silence,
+  ``System.ForegroundSpine.stage,
+  ``System.ForegroundSpine.visible,
+  ``System.ForegroundSpine.latch,
+  ``System.ForegroundSpine.send_iff,
+  ``System.ForegroundSpine.fire,
+  ``System.ForegroundSpine.move_advance,
+  ``System.ForegroundSpine.simulate,
+  ``System.ForegroundSpine.after,
+  ``System.ForegroundSpine.safe,
+  ``System.ForegroundSpine.splice,
+  ``System.ForegroundSpine.frame,
+  ``System.ForegroundSpine.replay,
+  ``System.ForegroundSpine.permission,
+  ``System.ForegroundSpine.competing,
+  ``System.ForegroundSpine.separates,
+  ``System.ForegroundSpine.projectCons,
+  ``System.ForegroundSpine.traces,
+  ``System.ForegroundSave.anchor,
+  ``System.ForegroundSave.live,
+  ``System.ForegroundSave.edits,
+  ``System.ForegroundSave.concat,
+  ``System.ForegroundSave.from_root,
+  ``System.ForegroundSave.origin,
+  ``System.ForegroundSave.split,
+  ``System.ForegroundSave.balance,
+  ``System.ForegroundSave.ledger,
+  ``System.ForegroundSave.held,
+  ``System.ForegroundSave.prefixes,
+  ``System.ForegroundSave.unique_send,
+  ``System.ForegroundSave.samples,
+  ``System.ForegroundSave.fresh,
+  ``System.ForegroundSave.crossing,
+  ``System.ForegroundSave.last_save,
+  ``System.ForegroundSave.publication,
+  ``System.ForegroundSave.confirmed,
+  ``System.ForegroundSave.settlement,
+  ``System.ForegroundSave.success,
+  ``System.ForegroundSave.poisoned,
+  ``System.ForegroundSave.witness,
+  ``System.ScreenReplay.witness,
   ``System.Admission.common_grant,
   ``System.Admission.start,
   ``System.Admission.preserve,
@@ -1752,7 +1814,10 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Billing.sdk_uncertain, ``Billing.server_unknown, ``Billing.no_debit_before_submission, ``Billing.invalid_preserves_charge,
   ``Billing.ambiguous_stops, ``Billing.block_batch, ``Billing.blocked_across_restarts, ``Billing.debit_once, ``Billing.settled, ``Billing.pending_once,
   ``Billing.seen_stays, ``Billing.fork_once, ``Billing.old_expense,
-  ``Compaction.interrupted_blocks, ``SessionEconomics.installation_preserves_billing,
+  ``Compaction.interrupted_blocks, ``SessionEconomics.installation_preserves_billing]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``SessionEconomics.legacy_billing, ``SessionEconomics.upgrade_history,
   ``SessionEconomics.bash_visible, ``SessionEconomics.bash_state_visible, ``SessionEconomics.recovery_idempotent, ``SessionEconomics.lost_reply, ``SessionEconomics.replay_once,
   ``SessionEconomics.destination_only, ``SessionEconomics.commutes, ``SessionEconomics.associates, ``SessionEconomics.preserves,

@@ -242,6 +242,9 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/transport.rs::Transport < \\'a >::provider_failure", "-", "System.ChatAttempts.direction", "retryIdentity"),
   ("src/transport.rs::failure_status", "-", "System.ChatReplay.status", "retryIdentity"),
   ("src/trace/shared.rs::Trace::record", "-", "System.ChatAttempts.balance", "retryIdentity"),
+  ("src/agent.rs::continue_goal", "-", "System.ForegroundSpine.competing", "foregroundScreen"),
+  ("src/control.rs::Control::goal_waiting", "-", "System.ScreenReplay.witness", "foregroundScreen"),
+  ("src/terminal.rs::Queue::withdraw", "-", "System.InputSource.Controls.distinguish", "foregroundScreen"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

@@ -6014,3 +6014,184 @@ fn writer_pair() {
     assert!(rows.iter().all(|row| row.len() == 32));
     design::observe("writerPair.json", &rows);
 }
+
+// Both replies, even their prices, are identical across the pair. Only Up
+// differs before the second POST; even the withdrawn text stays in the editor.
+#[test]
+fn foreground_screen() {
+    let paid = |answer: &str, cost: f64| {
+        let mut response = measured(text(answer));
+        response["usage"]["cost_usd"] = json!(cost);
+        response
+    };
+    let count =
+        |events: &[Value], kind: &str| events.iter().filter(|e| e["type"] == kind).count() as u64;
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        let mut opening = None;
+        for up in [false, true] {
+            let f = setup();
+            let mut t = lease_terminal(&f, graph, None, "1.00");
+            let mut wire = Vec::new();
+            t.send("/goal --budget 54 inspect alpha\r");
+            let (first, _, initial) = lifecycle_request(&f, &mut wire, &[], 1, 0, 54, false);
+            let mut packet = wire[0].clone();
+            packet
+                .as_object_mut()
+                .unwrap()
+                .remove("prompt_cache_key")
+                .unwrap();
+            assert!(opening.get_or_insert_with(|| packet.clone()) == &packet);
+            let prefix = pending_goal_log(&f);
+            goal_order(&prefix, graph, "session user model_call");
+            assert!(prefix[1]["recall_text"] == "/goal --budget 54 inspect alpha");
+            assert!(prefix[1]["text"] == wire[0]["input"][0]["content"][0]["text"]);
+            t.wait("Goal · active · inspect alpha");
+            t.wait("esc to interrupt");
+            let queued = format!("{PENDING_DRAFT} · ↑ take back");
+            let draft = format!("› {PENDING_DRAFT}");
+            t.send(&format!("{PENDING_DRAFT}\r"));
+            t.wait_for(&queued, &draft);
+            let seen = t.visible().contains(&queued);
+            if up {
+                t.send("\x1b[A");
+                t.wait_for(&draft, "take back");
+            }
+            let screen = t.visible();
+            let pending = screen.contains(&queued);
+            let editing = screen.contains(&draft);
+            assert_eq!((seen, pending, editing), (true, !up, up));
+            let before = metadata(&f);
+            assert_eq!(lifecycle_snapshot(&before), initial);
+            assert!(before["last_billing_id"].is_null() && pending_goal_log(&f) == prefix);
+            assert!(f.server.try_recv().unwrap().is_none());
+            reply(first, 200, paid("first part checked", 0.01));
+
+            // Classify the actual request before sending another key or reply.
+            let next = pending_goal_request(&f, &mut wire);
+            let mid = metadata(&f);
+            goal_wire_owner(&next, &wire[1], &mid);
+            let state = lifecycle_snapshot(&mid);
+            let items = lifecycle_input(lifecycle_items(&f));
+            assert!(items == *wire[1]["input"].as_array().unwrap() && items.len() == 3);
+            let note = "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. Token budget: 54; remaining: 27.";
+            let continued = items[2] == active_message("developer", note);
+            let followup = items[2] == active_message("user", PENDING_DRAFT);
+            assert_eq!((continued, followup), (editing, pending));
+            let mut expected = wire[0].clone();
+            expected["input"] = json!([
+                wire[0]["input"][0],
+                text("first part checked")["output"][0],
+                items[2]
+            ]);
+            let settled = pending_goal_log(&f);
+            assert!(settled.starts_with(&prefix));
+            let order = if continued {
+                assert_eq!(state, [1, 1, 27, 54, 1, 1]);
+                "session user model_call assistant usage goal_continuation model_call"
+            } else {
+                assert_eq!(state, [1, 2, 27, 54, 1, 1]);
+                expected["tools"] = json!([]);
+                let user = &settled[settled.len() - 2];
+                assert!(user["text"] == PENDING_DRAFT && user["recall_text"] == PENDING_DRAFT);
+                assert!(user["queued"] == false && user["steered"] == false);
+                goal_ledger(&f, &settled, &mid);
+                "session user model_call assistant usage sigil_graph result user model_call"
+            };
+            assert!(wire[1] == expected);
+            goal_order(&settled, graph, order);
+            assert!(
+                settled[4]["billing_id"].is_string()
+                    && settled[4]["billing_id"] == mid["last_billing_id"]
+            );
+            if editing {
+                // Prove editability without disturbing the first decision.
+                t.send("x");
+                t.wait_for(&format!("{draft}x"), "take back");
+                t.send("\x15");
+                t.wait_for("esc to interrupt", PENDING_DRAFT);
+            }
+            assert!(f.server.try_recv().unwrap().is_none());
+            reply(next, 200, paid("second part checked", 0.02));
+            t.wait("second part checked");
+            let status = if continued {
+                "budget limited"
+            } else {
+                "paused"
+            };
+            t.wait_for(
+                &format!("Goal · {status} · inspect alpha"),
+                "esc to interrupt",
+            );
+            t.wait("? for shortcuts");
+            t.finish();
+            assert!(f.server.try_recv().unwrap().is_none());
+            let end = metadata(&f);
+            let final_state = lifecycle_snapshot(&end);
+            assert_eq!(
+                final_state,
+                if continued {
+                    [1, 4, 54, 54, 2, 3]
+                } else {
+                    [1, 2, 27, 54, 2, 3]
+                }
+            );
+            assert!(end["session_id"] == before["session_id"] && end["tool_calls"] == 0);
+            let log = pending_goal_log(&f);
+            assert!(log.starts_with(&settled));
+            goal_order(
+                &log,
+                graph,
+                &format!("{order} assistant usage sigil_graph result"),
+            );
+            goal_ledger(&f, &log, &end);
+            for (i, event) in log.iter().filter(|e| e["type"] == "usage").enumerate() {
+                assert!(event["usage_complete"] == true && event["cache_measured"] == true);
+                assert!(event["input_tokens"] == 100 && event["cached_tokens"] == 80);
+                assert!(event["cache_write_tokens"] == 5 && event["output_tokens"] == 7);
+                assert!(event["cost_known"] == true && event["cost_usd"] == [0.01, 0.02][i]);
+                assert!(event["provider_cost_usd"] == event["cost_usd"]);
+            }
+            for e in &log {
+                if e["type"] == "result" {
+                    assert!(e["status"] == "done");
+                }
+                if e["type"] == "sigil_graph" {
+                    assert!(e["exit"] == "success");
+                }
+            }
+            let mut history = items;
+            history.push(text("second part checked")["output"][0].clone());
+            assert!(lifecycle_input(lifecycle_items(&f)) == history);
+            rows.push(vec![
+                graph.into(),
+                up.into(),
+                seen.into(),
+                pending.into(),
+                editing.into(),
+                count(&prefix, "model_call"),
+                count(&prefix, "usage"),
+                wire.len() as u64,
+                continued.into(),
+                followup.into(),
+                wire[1]["tools"].as_array().unwrap().len() as u64,
+                state[1],
+                state[2],
+                state[4],
+                state[5],
+                count(&settled, "goal_continuation"),
+                count(&settled, "user"),
+                count(&settled, "result"),
+                count(&log, "usage"),
+                count(&log, "result"),
+                count(&log, "interrupt"),
+                count(&log, "sigil_graph"),
+                final_state[1],
+                final_state[2],
+                final_state[4],
+                final_state[5],
+            ]);
+        }
+    }
+    design::observe("foregroundScreen.json", &rows);
+}

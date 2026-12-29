@@ -1799,6 +1799,18 @@ reject_changed_observation retryIdentity 'counting a late local refusal as a sec
 reject_changed_observation retryIdentity 'changing turns during retry' 's/\[11,3,1,0,0,/[11,3,2,0,0,/'
 reject_changed_observation retryIdentity 'charging a zero-limit fallback to recovery' 's/\[12,2,1,2,2,2,200,0,4,0,0,2,0,/[12,2,1,2,2,2,200,0,4,0,0,2,1,/'
 reject_changed_observation retryIdentity 'accepting key replacement with retries disabled' 's/\[13,2,1,0,0,0,0,0,3,0,0,/[13,2,1,0,0,0,0,0,3,0,1,/'
+reject_changed_observation foregroundScreen 'dropping the pending screen line' 's/\[0,0,1,1,0,/[0,0,1,0,0,/'
+reject_changed_observation foregroundScreen 'losing the recovered draft' 's/\[0,1,1,0,1,/[0,1,1,0,0,/'
+reject_changed_observation foregroundScreen 'settling before the held reply' 's/\[1,1,1,0,1,1,0,/[1,1,1,0,1,1,1,/'
+reject_changed_observation foregroundScreen 'continuing past queued user input' 's/\[1,0,1,1,0,1,0,2,0,/[1,0,1,1,0,1,0,2,1,/'
+reject_changed_observation foregroundScreen 'submitting a withdrawn draft' 's/\[0,1,1,0,1,1,0,2,1,0,/[0,1,1,0,1,1,0,2,1,1,/'
+reject_changed_observation foregroundScreen 'offering goal tools on ordinary follow-up' 's/\[1,0,1,1,0,1,0,2,0,1,0,/[1,0,1,1,0,1,0,2,0,1,2,/'
+reject_changed_observation foregroundScreen 'discarding the first goal debit' 's/\[1,1,1,0,1,1,0,2,1,0,2,1,27,/[1,1,1,0,1,1,0,2,1,0,2,1,0,/'
+reject_changed_observation foregroundScreen 'publishing a reminder for ordinary input' 's/\[0,0,1,1,0,1,0,2,0,1,0,2,27,1,1,0,/[0,0,1,1,0,1,0,2,0,1,0,2,27,1,1,1,/'
+reject_changed_observation foregroundScreen 'booking a third reply' 's/\[0,1,1,0,1,1,0,2,1,0,2,1,27,1,1,1,1,0,2,/[0,1,1,0,1,1,0,2,1,0,2,1,27,1,1,1,1,0,3,/'
+reject_changed_observation foregroundScreen 'completing instead of enforcing the exact limit' 's/\[1,1,1,0,1,1,0,2,1,0,2,1,27,1,1,1,1,0,2,1,0,1,4,/[1,1,1,0,1,1,0,2,1,0,2,1,27,1,1,1,1,0,2,1,0,1,3,/'
+reject_changed_observation foregroundScreen 'charging ordinary input against a parked goal' 's/\[0,0,1,1,0,1,0,2,0,1,0,2,27,1,1,0,2,1,2,2,0,0,2,27,/[0,0,1,1,0,1,0,2,0,1,0,2,27,1,1,0,2,1,2,2,0,0,2,54,/'
+reject_changed_observation foregroundScreen 'losing the second session charge' 's/\[1,0,1,1,0,1,0,2,0,1,0,2,27,1,1,0,2,1,2,2,0,2,2,27,2,3\]/[1,0,1,1,0,1,0,2,0,1,0,2,27,1,1,0,2,1,2,2,0,2,2,27,2,1]/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

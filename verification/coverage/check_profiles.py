@@ -192,6 +192,7 @@ def validate(lines):
               for family, records in groups.items()}
     drift = sorted(k for k in actual.keys() | PINS.keys() if actual.get(k) != PINS.get(k))
     require(not drift, 'review drift: ' + ','.join(drift))
+    return seen
 
 
 def expect_rejection(lines, label, message):
@@ -378,16 +379,587 @@ def probes(lines):
     print(f'{len(faults) + len(cases) + len(source_cases)} negative controls rejected for expected reasons; original rechecked')
 
 
+# The three local reviews refine decisions without classifying new profiles.
+# Read one copy of the guide. --table changes only the primary selection rows.
+def guide_block(lines, label):
+    marker = '```' + label
+    require(lines.count(marker) == 1, 'expected one guide block: ' + label)
+    start = lines.index(marker) + 1
+    for i in range(start, len(lines)):
+        if lines[i].startswith('```'):
+            require(lines[i] == '```' and i > start, 'bad guide block: ' + label)
+            return lines[start:i]
+    raise ValueError('unterminated guide block: ' + label)
+
+
+# Partial information at a reached decision point. Never assign a profile
+# status from a local branch. In particular, '?' is not false or failure.
+SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
+SPLIT_PINS = {
+    'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
+    'route.catalog': 'd6f59d62e23e0fdfc35316d53b90b993bd65182d918d2a5496bf3591d60d9552',
+    'scope.reconnect': '0b27b061e74f2593597facc11f73db29940fa64579be7a2349fdd25170809ad4',
+    'voice.multi': '71c1fb340fc66172b1d0d5a86fcf1a69476af9cfa70ed04817c0e313aa111dbd',
+}
+
+
+def split_span(profile, ref):
+    # Exactly two additional reviewed build inputs, not a path wildcard or
+    # an extension of the profile table's anchor grammar.
+    if profile == 'voice.multi' and ref in {'.cargo/config.toml:1-4', 'voice/native/whisper.cmake:1-48'}:
+        path, span = ref.split(':')
+        lines = source(path)
+        require(len(lines) == int(span.split('-')[1]), 'review voice build inputs')
+        return '\n'.join(lines)
+    return excerpt(ref)
+
+
+def split_index(lines):
+    from itertools import product
+    require(lines and lines[0].split('\t') == SPLIT_HEADER, 'wrong split schema')
+    groups = defaultdict(list)
+    index = {}
+    for line in lines[1:]:
+        fields = line.split('\t')
+        require(len(fields) == 6 and all(fields), 'bad local split')
+        profile, cut, condition, axes, partition, refs = fields
+        key = (profile, cut)
+        require(profile in RESIDUAL and key not in index, 'unexpected or duplicate split')
+        spans = [split_span(profile, ref) for ref in refs.split(';')]
+        groups[profile].append('\0'.join([line, *spans]))
+        domains = {}
+        for axis in axes.split():
+            name, _, values = axis.partition('=')
+            choices = values.split(',')
+            require(name and name not in domains and len(choices) == len(set(choices)) and
+                    not {'*', '?', ''}.intersection(choices), 'bad local axis')
+            domains[name] = choices
+        require(1 <= len(domains) <= 5 and all(len(v) <= 5 for v in domains.values()), 'bad local domain')
+        table = {}
+        for rule in partition.split():
+            pattern, _, action = rule.partition(':')
+            values = pattern.split(',')
+            require(len(values) == len(domains) and action and action != 'unknown', 'bad split rule')
+            options = []
+            for value, choices in zip(values, domains.values(), strict=True):
+                require(value == '*' or value in choices, 'bad split value')
+                options.append(choices if value == '*' else [value])
+            for cell in product(*options):
+                require(cell not in table, 'overlapping split: ' + cut)
+                table[cell] = action
+        require(table.keys() == set(product(*domains.values())), 'incomplete split: ' + cut)
+        index[key] = (condition, domains, table)
+    require(groups.keys() == RESIDUAL.keys() == SPLIT_PINS.keys(), 'missing split profile')
+    for profile, records in groups.items():
+        digest = hashlib.sha256('\0'.join(sorted(records)).encode()).hexdigest()
+        require(digest == SPLIT_PINS[profile], 'local split drift: ' + profile)
+    return index
+
+
+def resolve(index, profile, cut, *facts):
+    from itertools import product
+    require((profile, cut) in index, 'unknown decision point')
+    _, domains, table = index[profile, cut]
+    known = {}
+    for fact in facts:
+        name, _, value = fact.partition('=')
+        require(name in domains and name not in known and (value == '?' or value in domains[name]),
+                'invalid or duplicate local fact')
+        known[name] = value
+    # Only observed inputs constrain the decision. Unreached subguards
+    # cannot matter when every completion of the facts has the same action.
+    possibilities = [choices if known.get(name, '?') == '?' else [known[name]]
+                     for name, choices in domains.items()]
+    answers = {table[cell] for cell in product(*possibilities)}
+    return next(iter(answers)) if len(answers) == 1 else 'unknown'
+
+
+def split_probes(lines, index):
+    checks = [
+        ('voice.multi', 'features', 'mix=mcv', 'request-mcv'),
+        ('voice.multi', 'source', 'whisper=checked metal=?', 'unknown'),
+        ('voice.multi', 'source', 'whisper=changed', 'stop-whisper-review'),
+        ('scope.reconnect', 'switch', 'link=open stack=yes', 'no-end-then-close'),
+        ('scope.reconnect', 'wait', 'next=timeout closed=?', 'unknown'),
+        ('scope.reconnect', 'current', 'closed=yes output=present packet=end', 'attempt-write-then-return'),
+        ('scope.reconnect', 'repair', 'before=open pair=ok after=?', 'unknown'),
+        ('scope.reconnect', 'repair', 'before=open pair=ok after=closed', 'withhold-replay'),
+        ('scope.reconnect', 'slot', 'match=connected space=yes', 'drop-busy'),
+        ('route.catalog', 'target', 'operation=infer claude=yes gemini=yes separate=no', 'select-messages-strip-v1'),
+        ('route.catalog', 'deployment', 'gateway=map gateway-hit=no session-hit=yes', 'keep-model'),
+        ('route.catalog', 'credential', 'key=unnamed own=no', 'select-no-credential'),
+        ('route.catalog', 'credential', 'key=? own=yes', 'unknown'),
+        ('route.catalog', 'transport', 'headers=?', 'unknown'),
+        ('route.catalog', 'chat-options', 'stream=on latched=no first=unsupported', 'latch-strip-call-again'),
+        ('route.catalog', 'chat-options', 'latched=yes first=unsupported', 'send-without-options'),
+        ('route.catalog', 'chat-pin', 'pin=empty source=b', 'pin-b-attempt'),
+        ('route.catalog', 'chat-pin', 'pin=a source=a', 'attempt-pinned-a'),
+        ('route.catalog', 'chat-pin', 'pin=a source=b', 'refuse-changed'),
+        ('route.catalog', 'chat-pin', 'pin=a source=missing', 'refuse-lost'),
+        ('route.catalog', 'chat-pin', 'source=b', 'unknown'),
+        ('route.catalog', 'invalid-image', 'status=400 restore=yes', 'continue-restored'),
+        ('external.permissions', 'event', 'id=absent owned=yes turn=yes', 'no-reply'),
+        ('external.permissions', 'options', 'shape=ok allow=valid reject=valid choice=?', 'unknown'),
+        ('external.permissions', 'options', 'shape=ok allow=invalid reject=valid', 'select-reject-once'),
+        ('external.permissions', 'wire', 'size=within channel=accepted', 'return-enqueued'),
+        ('external.permissions', 'writer', 'write=ok flush=?', 'unknown'),
+    ]
+    for profile, cut, facts, action in checks:
+        require(resolve(index, profile, cut, *facts.split()) == action, 'wrong split: ' + cut)
+    mutations = [
+        ('mc:request-mc', 'mc:request-mv', 'local split drift: voice.multi'),
+        ('a,b:refuse-changed', 'a,b:pin-b-attempt', 'local split drift: route.catalog'),
+        ('connected,*,*:drop-busy', '*,*,*:drop-busy', 'overlapping split: slot'),
+        (' no,no,no:pass-placeholder-check', '', 'incomplete split: address'),
+        ('accepted:return-enqueued', 'accepted:agent-honored', 'local split drift: external.permissions'),
+    ]
+    for before, after, message in mutations:
+        text = '\n'.join(lines)
+        require(text.count(before) == 1, 'stale local mutation')
+        try:
+            split_index(text.replace(before, after).splitlines())
+        except ValueError as error:
+            require(str(error) == message, 'wrong local mutation diagnostic')
+        else:
+            raise ValueError('accepted broken conditional split')
+    print(f'local splits: {len(checks)} decision checks; {len(mutations)} mutations rejected')
+
+
+# Independent review contract. The edge table supplies the premises and
+# source evidence, not the required joins, carried fields or event order.
+EDGE_HEADER = 'edge parent neighbor carry guard consumer conditions paths'.split()
+# Parent, contextual row (not evidence of this join), fields, principal
+# guard and consumer, then required labeled local paths in canonical order.
+EDGE_RULES = {
+    'consent': ('external.permissions', 'external.agy', 'model,revision',
+                'src/console/antigravity.rs:24-68', 'src/console/antigravity.rs:70-83',
+                'before:yes>stale>no-open after:yes>fresh>open>stale>no-install '
+                'stable:yes>fresh>open>fresh>install>clear-bash'),
+    'phase': ('external.permissions', 'external.permission-repeat', 'session,phase,id,option',
+              'src/antigravity.rs:305-319', 'src/antigravity.rs:350-389',
+              'drain:prepare>cancel>enqueue foreign:prompt>cancel>enqueue '
+              'repeat:prompt>ask>allow>enqueue>ask>deny>enqueue missing:prompt>no-reply>extend-deadline'),
+    'pressure': ('external.permissions', 'external.queue-full', 'id,decision,capacity,control',
+                 'src/antigravity/wire.rs:84-96', 'src/console/antigravity.rs:178-184',
+                 'seven:allow>enqueue eight:allow>full>error>clear-agent>consume-input '
+                 'stop:allow>full>try-cancel>interrupted>clear-agent>consume-input '
+                 'lost:allow>enqueue>dequeue>writer-error>exit-writer'),
+    'discovery': ('route.catalog', 'route.gateway-list', 'base,scope,items',
+              'src/agent.rs:70-94', 'src/agent.rs:95-107',
+              'equal:get-shared>same>cache-ok>list changed:get-shared>different>skip-cache>list '
+              'error:get-shared>same>cache-error>warn>list'),
+    'deployment': ('route.catalog', 'route.gateway-post', 'model,base,accounts,deployment,header',
+                   'src/config.rs:623-638', 'src/agent.rs:564-590',
+                   'empty:messages>raw>api-header>post-messages absent:messages>alias>api-header>post-messages '
+                   'placeholder:shared>reject-address>no-get'),
+    'identity': ('route.catalog', 'route.gateway-stream', 'chat-call,credential,options,pin,recovery',
+                 'src/transport.rs:545-570', 'src/transport.rs:581-604',
+                 'retry:pin-a>post-a>retry-503>same-recovery>select-b>changed>no-second-post '
+                 'fallback:pin-a>post-a>options-400>latch>strip>fresh-recovery>keep-pin-a>'
+                 'select-b>refuse-change>no-second-post '
+                 'missing:pin-a>post-a>options-400>latch>strip>fresh-recovery>keep-pin-a>'
+                 'missing-name-value>changed-error>no-second-post '
+                 'stable:pin-a>post-a>retry-503>same-recovery>select-a>post-a>options-400>latch>strip>'
+                 'fresh-recovery>keep-pin-a>select-a>post-a>retry-503>same-recovery>select-a>post-a '
+                 'later:new-chat>empty-pin>latched>strip>fresh-recovery>select-b>pin-b>post-b'),
+    'image': ('route.catalog', 'route.gateway-image-limit', 'stream,options,image,status,step,credential,pin,recovery',
+              'src/transport.rs:925-947', 'src/agent.rs:1035-1047',
+              'default:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
+              'select-a>post-image>image-422>remove>save>discard>turn-limit '
+              'changed:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
+              'select-b>no-second-post>propagate '
+              'override:buffer>strip>pin-a>post-image>options-400>propagate'),
+    'acp-open': ('editor.agent', 'route.vertex-off',
+                 'controller,bash-source,bash,descriptors,opt-in,route,binding,prompt,vertex,adc',
+                 'src/acp.rs:142-187', 'src/acp.rs:285-326',
+                 'root:chat>parsed>grant-mismatch sub:chat>parser-conflict '
+                 'bad:sigil>invalid-descriptor>invalid-32602 deny:sigil>valid>no-opt-in>invalid-32602 '
+                 'opt:sigil>valid>opt-in>chat-route>invalid-32602>no-lease '
+                 'off:native>valid>lease>bash-off>empty-binding>hooks>opened>parse>feature-32000>no-worker '
+                 'empty:native>valid>lease>bash-on>broker>publish>hooks>opened>invalid-32602>no-preflight '
+                 'on:native>valid>lease>bash-on>broker>publish>hooks>opened>parse>feature-32000>no-worker '
+                 'adc:native>valid>lease>bash-on>broker>publish>hooks>opened>parse>auth-32000>no-worker'),
+    'acp-refresh': ('editor.native', 'native.gateway-switch',
+                    'controller,session,model,protocol,base,key-name,mode,gateway',
+                    'src/acp.rs:285-301', 'src/config.rs:578-600',
+                    'model:native>reload>profile>recompute-chat>match>parse>check-credentials '
+                    'sigil:sigil>reload>invalid-32602>no-refresh '
+                    'endpoint:native>reload>profile>base-mismatch>reopen-32000 '
+                    'key:native>reload>profile>key-name-mismatch>reopen-32000'),
+    'return': ('external.agy', 'native.grant', 'target,revision,consent,parked-agent,control',
+               'src/console/antigravity.rs:85-116', 'src/console/antigravity.rs:117-125',
+               'early:stale>consume keep:valid>keep>consume late:valid>leave>stale>consume '
+               'off:valid>leave>valid>configure>clear-agent>bash-off>replay>continue '
+               'on:valid>leave>valid>configure>clear-agent>bash-on>replay>continue'),
+}
+# Only these joins use supported parents. EDGE_RULES fixes the exact IDs.
+LOCAL_EDGES = {'acp-open', 'acp-refresh', 'return'}
+EDGE_PINS = {
+    'consent': '22f9712bf769942fbfb5099304bb6e037c9d8c7d527f81a85dc31a88a465275f',
+    'phase': '35aeb2a73b190e94fa6bcb6ae61b9352af8aa03b30d94c4f5d01caf205758ad5',
+    'pressure': 'd10dccb5c9ff6499ecf038a985db6e0dd2b31e6a189850f9647b1b252563f64e',
+    'discovery': '8f772df49cfdecd16f2a7fd14859729fd6bfd5a4602674e237ac5444e408870b',
+    'deployment': '6713c518323ab117f6d2de93a1a0b4ae523436b9f66a3ea16c5db424fec417aa',
+    'identity': '44fbc5d4dc3eaaa4ff63527331f17364a1c18464d0c72c2c61f7cc231e85ceda',
+    'image': '5d108408d1fa9d96ea8933f94be22aba544dffd9453a18fe96efc45c6475b902',
+    'acp-open': 'c152a75f754d6c792bdc94c50827c845c5224104051f88e883a8cc7702b888d4',
+    'acp-refresh': '7d39c5872009ccdaa5d77b0dfd87444b9e73f8e8c36ea12e6bee5d1a8d9184c4',
+    'return': '4f1682dd236c0b1bab3d6d9ff8454ae9ac08b09af66381f46f7ab41d44868b39',
+}
+
+
+def check_edges(lines, profiles):
+    require(lines and lines[0].split('\t') == EDGE_HEADER, 'wrong edge schema')
+    require(EDGE_RULES.keys() == EDGE_PINS.keys(), 'wrong edge pin set')
+    seen = set()
+    for line in lines[1:]:
+        cells = line.split('\t')
+        require(len(cells) == len(EDGE_HEADER) and all(x and x == x.strip() for x in cells), 'bad edge row')
+        edge, parent, neighbor, carry, guard, consumer, _, paths = cells
+        require(edge in EDGE_RULES and edge not in seen, 'unknown or duplicate edge: ' + edge)
+        seen.add(edge)
+        owner, local, fields, first, last, expected = EDGE_RULES[edge]
+        status = profiles.get(parent, {}).get('status')
+        if edge in LOCAL_EDGES:
+            linked = parent not in RESIDUAL and status == 'supported'
+        else:
+            linked = parent in RESIDUAL and status == 'unreviewed'
+        require((parent, neighbor) == (owner, local) and linked and
+                profiles.get(neighbor, {}).get('status') in ('supported', 'rejected'),
+                'wrong edge link: ' + edge)
+        require(carry == fields, 'wrong edge fields: ' + edge)
+        left, right = guard.split(';'), consumer.split(';')
+        require((left[0], right[0]) == (first, last), 'wrong edge endpoints: ' + edge)
+        require(paths == expected, 'wrong ordered paths: ' + edge)
+        refs = left + right
+        require(len(refs) == len(set(refs)), 'duplicate edge range: ' + edge)
+        spans = [excerpt(ref) for ref in refs]
+        digest = hashlib.sha256('\0'.join([line, *spans]).encode()).hexdigest()
+        require(digest == EDGE_PINS[edge], 'edge review drift: ' + edge)
+    require(seen == EDGE_RULES.keys(), 'incomplete edge inventory')
+
+
+def edge_probes(lines, profiles):
+    def reject(trial, message):
+        try:
+            check_edges(trial, profiles)
+        except ValueError as error:
+            require(str(error) == message, 'wrong edge diagnostic: ' + str(error))
+        else:
+            raise ValueError('accepted mutation: ' + message)
+
+    by_name = {line.split('\t')[0]: i for i, line in enumerate(lines)}
+    i = by_name['phase']
+    reject(lines[:i] + lines[i+1:], 'incomplete edge inventory')
+    reject(lines + [lines[i]], 'unknown or duplicate edge: phase')
+    cases = [
+        ('discovery', 'route.catalog', 'external.permissions', 'wrong edge link'),
+        ('pressure', 'external.queue-full', 'external.inactive', 'wrong edge link'),
+        ('phase', 'session,phase,id,option', 'session,id,option', 'wrong edge fields'),
+        ('phase', 'src/antigravity.rs:305-319', 'src/antigravity.rs:305-318', 'wrong edge endpoints'),
+        ('deployment', 'src/agent.rs:564-590', 'src/agent.rs:261-290', 'wrong edge endpoints'),
+        ('phase', ' foreign:prompt>cancel>enqueue', '', 'wrong ordered paths'),
+        ('consent', 'open>stale>no-install', 'stale>open>no-install', 'wrong ordered paths'),
+        ('phase', 'ask>deny>enqueue', 'ask>allow>enqueue', 'wrong ordered paths'),
+        ('pressure', 'allow>enqueue>dequeue', 'allow>delivered>dequeue', 'wrong ordered paths'),
+        ('discovery', 'different>skip-cache', 'different>cache-ok', 'wrong ordered paths'),
+        ('deployment', 'empty:messages>raw', 'empty:messages>alias', 'wrong ordered paths'),
+        ('identity', 'changed>no-second-post', 'changed>post-b', 'wrong ordered paths'),
+        ('identity', 'strip>fresh-recovery>keep-pin-a>select-b', 'strip>select-b', 'wrong ordered paths'),
+        ('identity', 'options,pin,recovery', 'options,recovery', 'wrong edge fields'),
+        ('identity', 'keep-pin-a>select-b>refuse-change>no-second-post', 'reset-pin>select-b>post-b',
+         'wrong ordered paths'),
+        ('identity', 'fresh-recovery>keep-pin-a>select-a', 'same-recovery>keep-pin-a>select-a',
+         'wrong ordered paths'),
+        ('image', 'select-b>no-second-post>propagate', 'select-b>post-image>image-422', 'wrong ordered paths'),
+        ('image', 'discard>turn-limit', 'discard>post-text', 'wrong ordered paths'),
+        ('acp-open', 'editor.agent', 'route.catalog', 'wrong edge link'),
+        ('acp-open', 'parsed>grant-mismatch', 'parser-conflict', 'wrong ordered paths'),
+        ('acp-open', 'invalid-32602>no-preflight', 'feature-32000', 'wrong ordered paths'),
+        ('acp-open', 'valid>no-opt-in', 'no-opt-in>valid', 'wrong ordered paths'),
+        ('acp-open', 'chat-route>invalid-32602>no-lease', 'chat-route>lease>invalid-32602', 'wrong ordered paths'),
+        ('acp-open', 'bash-off>empty-binding', 'bash-off>broker>publish', 'wrong ordered paths'),
+        ('acp-open', 'lease>bash-on>broker>publish>hooks>opened>parse>feature-32000',
+         'feature-32000', 'wrong ordered paths'),
+        ('acp-open', 'parse>auth-32000', 'parse>feature-32000', 'wrong ordered paths'),
+        ('acp-refresh', 'recompute-chat>match', 'recompute-chat>reopen-32000', 'wrong ordered paths'),
+        ('acp-refresh', 'invalid-32602>no-refresh', 'reopen-32000', 'wrong ordered paths'),
+        ('acp-refresh', 'key-name-mismatch>reopen-32000', 'key-name-mismatch>parse', 'wrong ordered paths'),
+        ('return', 'leave>stale>consume', 'leave>stale>clear-agent', 'wrong ordered paths'),
+        ('return', 'bash-off>replay', 'bash-on>replay', 'wrong ordered paths'),
+        ('image', 'one removable', 'no removable', 'edge review drift'),
+    ]
+    for edge, old, new, reason in cases:
+        trial = lines.copy()
+        i = by_name[edge]
+        require(trial[i].count(old) == 1, 'stale edge probe: ' + edge)
+        trial[i] = trial[i].replace(old, new)
+        reject(trial, reason + ': ' + edge)
+    changes = [('phase', 'src/antigravity.rs', 246, 'false', 'true'),
+               ('image', 'src/agent.rs', 1040, '== 400', '!= 400'),
+               ('acp-open', 'src/acp.rs', 155, '!p.accepts_editor_mcp()', 'p.accepts_editor_mcp()'),
+               ('acp-open', 'src/sdk/google.rs', 62, 'cfg!(feature = "vertex")', 'true'),
+               ('acp-refresh', 'src/config.rs', 594, 'expected.select_model(&next.model);', ''),
+               ('return', 'src/console/antigravity.rs', 121, 's.record.agent', 'true'),
+               # Only the stripped send loses the shared pin. Leave the first send intact.
+               ('identity', 'src/transport.rs', 566, 'send(&body)',
+                'self.request("/chat/completions", Some(&body), None)')]
+    for edge, path, number, old, new in changes:
+        cached = source(path)
+        require(old in cached[number - 1], 'stale edge source probe: ' + edge)
+        try:
+            cached[number - 1] = cached[number - 1].replace(old, new)
+            reject(lines, 'edge review drift: ' + edge)
+        finally:
+            source.cache_clear()
+    check_edges(lines, profiles)
+    print(f'profile edges: {2 + len(cases) + len(changes)} controls rejected; originals rechecked')
+
+
+# Local partitions for standalone run-session --program selection. Axis classes
+# are fixed independently of the guide, not inferred from whatever it covers.
+TASK_AXES = {
+    'selector': ('no yes', 'default chat messages other'),
+    'launch': ('off root task both', 'absent fit high', 'inherit full other'),
+    'route': ('default chat messages', 'responses chat messages copilot',
+              'direct gateway', 'auto api_key none other'),
+    'policy': ('inherit full', 'full other invalid'),
+    'limit': ('absent fit', 'missing null zero fit high invalid'),
+    'grant': ('default chat messages', 'no yes', 'no yes', 'no yes', 'no yes', 'no yes'),
+}
+TASK_SITES = {
+    'selector': 'src/main.rs:200-215 src/main.rs:431-444 src/program.rs:29-35 src/program.rs:136-141',
+    'launch': 'src/main.rs:141-152 src/main.rs:200-215 src/main.rs:431-444 src/main.rs:468-484 '
+              'src/main.rs:529-538 src/program.rs:29-46 src/program.rs:136-141 src/program.rs:231-233 '
+              'src/program.rs:359-374 crates/sigil-runtime/src/text.rs:16-18',
+    'route': 'src/session/task.rs:66-94 src/session/task.rs:104-114 src/config.rs:17-19 '
+             'src/config.rs:480-498 src/program.rs:136-163 src/program.rs:378-391',
+    'policy': 'src/program.rs:378-391 src/control.rs:230-241 src/agent/context.rs:17-31 '
+              'src/session/task.rs:111-142',
+    'limit': 'src/session/task.rs:145-174 src/session/task.rs:189-204 src/program.rs:459-481 '
+             'crates/sigil-runtime/src/text.rs:16-18',
+    'grant': 'src/program.rs:395-406 src/program.rs:435-457 src/control.rs:157-161 '
+             'src/control.rs:168-185 src/control.rs:196-205 src/session/task.rs:111-125 '
+             'src/session/task.rs:172-190 src/agent/loopback.rs:228-241 src/agent/loopback.rs:948-983 '
+             'crates/sigil-runtime/src/text.rs:24-36',
+}
+TASK_PINS = {
+    'selector': '855d5d672c3038dae6d092cc3c8586704d75ac61571897a6702a0251e3b480b8',
+    'launch': '0933fee46031d06e2843b9b9ce818aba777cc440bdc7f066f95580671d880d20',
+    'route': '4d32e33537947dc8bef1fd3c1bd259561e041320e452031c89b84b0a135540fd',
+    'policy': '080a37412dc33ee2b0d6321887e53f2f5cd4761a99b070fb993dc9fb03cc2e79',
+    'limit': 'ff25c5ad374619be7dc14d68d1a83edee960e5934dacf543bf22cc68bede8bde',
+    'grant': '452ce581a77964b048b0f1da099cadafcedb3f8fd4035265fc7997652126940d',
+}
+
+
+def task_decision(cut, cell):
+    if cut == 'selector':
+        graph, pin = cell
+        if pin == 'other' or (graph == 'no' and pin != 'default'):
+            return 'parser-refusal'
+        return 'reviewed-selector' if graph == 'yes' else 'native-selector'
+    if cut == 'launch':
+        shell, turns, policy = cell
+        if shell in ('task', 'both'):
+            return 'parser-bash'
+        if shell == 'root':
+            return 'grant-mismatch'
+        if turns == 'high':
+            return 'cli-cap'
+        return 'cli-policy' if policy == 'other' else 'continue'
+    if cut == 'route':
+        pin, provider, via, mode = cell
+        if pin == 'default':
+            return 'chat-authority' if provider == 'responses' else 'require-responses'
+        if provider != pin:
+            return 'mismatch'
+        if via != 'direct':
+            return 'require-direct'
+        return 'task-authority' if mode in ('auto', 'api_key', 'none') else 'require-mode'
+    if cut == 'policy':
+        cli, saved = cell
+        effective = saved if cli == 'inherit' else cli
+        return {'invalid': 'invalid-policy', 'other': 'require-full', 'full': 'open-next'}[effective]
+    if cut == 'limit':
+        cli, saved = cell
+        if cli != 'absent':
+            return 'cli-value'
+        return {'missing': 'default-1000', 'null': 'clamp-65536', 'high': 'clamp-65536',
+                'zero': 'refuse-zero', 'fit': 'configured-value', 'invalid': 'invalid-limit'}[saved]
+    require(cut == 'grant', 'unknown task cut')
+    pin, task, acp, interactive, agent, shell = cell
+    if pin != 'default' and (task, acp, interactive) != ('yes', 'no', 'no'):
+        return 'wrong-host'
+    if agent == 'yes':
+        return 'record-bash'
+    return 'control-bash' if shell == 'yes' else 'no-tools'
+
+
+def task_index(lines):
+    from itertools import product
+    require(TASK_AXES.keys() == TASK_SITES.keys() == TASK_PINS.keys(), 'wrong task review set')
+    index = {cut: {} for cut in TASK_AXES}
+    groups = defaultdict(list)
+    for line in lines:
+        parts = line.split()
+        require(parts and parts[0] in index, 'unknown task cut')
+        cut, *rest = parts
+        require(len(rest) == len(TASK_AXES[cut]) + 1, 'wrong task width: ' + cut)
+        choices = []
+        for selector, domain in zip(rest[:-1], TASK_AXES[cut], strict=True):
+            values = domain.split() if selector == '*' else selector.split('|')
+            require(set(values) <= set(domain.split()), 'bad task selector: ' + cut)
+            choices.append(values)
+        for cell in product(*choices):
+            require(cell not in index[cut], 'overlapping task guards: ' + cut)
+            index[cut][cell] = rest[-1]
+        groups[cut].append(line)
+    for cut, axes in TASK_AXES.items():
+        cells = set(product(*(axis.split() for axis in axes)))
+        require(cells == index[cut].keys(), 'missing task cells: ' + cut)
+        require(all(index[cut][cell] == task_decision(cut, cell) for cell in cells),
+                'wrong task outcome: ' + cut)
+        spans = [excerpt(ref) for ref in TASK_SITES[cut].split()]
+        payload = [cut, *axes, *groups[cut], TASK_SITES[cut], *spans]
+        require(hashlib.sha256('\0'.join(payload).encode()).hexdigest() == TASK_PINS[cut],
+                'task source or rule drift: ' + cut)
+    return index
+
+
+def task_path(index, shell='off', turns='absent', policy='inherit', pin='default',
+              provider='responses', via='direct', mode='auto', context='full', limit='missing'):
+    # Conditional path, not an execution: assume intervening setup succeeds,
+    # a stable effective route/policy, and the normal non-agent task host.
+    require(index['selector']['yes', pin] == 'reviewed-selector', 'unexpected task selector')
+    start = index['launch'][shell, turns, policy]
+    if start != 'continue':
+        return (start,)
+    authority = index['route'][pin, provider, via, mode]
+    path = (authority,)
+    if authority not in ('chat-authority', 'task-authority'):
+        return path
+    path += (index['policy'][policy, context],)
+    if path[-1] != 'open-next':
+        return path
+    path += (index['limit'][turns, limit],)
+    if path[-1] in ('invalid-limit', 'refuse-zero'):
+        return path
+    return path + (index['grant'][pin, 'yes', 'no', 'no', 'no', 'no'],)
+
+
+def task_probes(lines, index, profiles):
+    # Join one representative per reviewed standalone operation. The
+    # contrasting combinations below are not new classifications or runs.
+    joins = [
+        ('task', {}, 'chat-authority open-next default-1000 no-tools'),
+        ('task-chat', dict(pin='chat', provider='chat'), 'task-authority open-next default-1000 no-tools'),
+        ('task-messages', dict(pin='messages', provider='messages', mode='none'),
+         'task-authority open-next default-1000 no-tools'),
+        ('task-bash', dict(shell='task'), 'parser-bash'),
+        ('task-mismatch', dict(pin='messages'), 'mismatch'),
+        ('assertion', dict(pin='chat', provider='chat', via='gateway', mode='api_key'), 'require-direct'),
+        ('task-google', dict(pin='messages', provider='messages', mode='other'), 'require-mode'),
+        ('task-zero', dict(limit='zero'), 'chat-authority open-next refuse-zero'),
+        ('task-cap', dict(limit='null'), 'chat-authority open-next clamp-65536 no-tools'),
+    ]
+    for seed, inputs, expected in joins:
+        row = profiles['sigil.' + seed]
+        provider = inputs.get('provider', 'responses')
+        require((row['platform'], row['host'], row['controller'], row['provider'], row['features'],
+                 row['permission'], row['status']) ==
+                ('mac-linux', 'standalone', 'sigil', 'anthropic' if provider == 'messages' else provider,
+                 'vertex' if seed == 'task-google' else 'cli', 'bash' if seed == 'task-bash' else 'no-shell',
+                 'supported' if expected.endswith('no-tools') else 'rejected'), 'wrong task link: ' + seed)
+        require(task_path(index, **inputs) == tuple(expected.split()), 'wrong task join: ' + seed)
+    contrasts = [
+        (dict(shell='root', policy='other'), 'grant-mismatch'),
+        (dict(turns='high', policy='other'), 'cli-cap'),
+        (dict(policy='other', provider='chat'), 'cli-policy'),
+        (dict(via='gateway', mode='api_key'), 'chat-authority open-next default-1000 no-tools'),
+        (dict(pin='messages', context='invalid'), 'mismatch'),
+        (dict(pin='chat', provider='chat', context='other', limit='zero'), 'task-authority require-full'),
+        (dict(pin='messages', provider='messages', mode='none', policy='full', context='other',
+              turns='fit', limit='zero'), 'task-authority open-next cli-value no-tools'),
+    ]
+    for inputs, expected in contrasts:
+        require(task_path(index, **inputs) == tuple(expected.split()), 'wrong task precedence: ' + expected)
+
+    def reject(trial, reason):
+        try:
+            task_index(trial)
+        except ValueError as error:
+            require(str(error) == reason, 'wrong task diagnostic: ' + str(error))
+        else:
+            raise ValueError('accepted task mutation: ' + reason)
+
+    changes = [
+        ('selector yes other parser-refusal', 'selector yes other reviewed-selector',
+         'wrong task outcome: selector'),
+        ('launch task|both', 'launch task', 'missing task cells: launch'),
+        ('launch root', 'launch root|task', 'overlapping task guards: launch'),
+        ('root * * grant-mismatch', 'root * * parser-bash', 'wrong task outcome: launch'),
+        ('route default responses * * chat-authority', 'route default responses * * task-authority',
+         'wrong task outcome: route'),
+        ('chat chat gateway * require-direct', 'chat chat gateway * task-authority', 'wrong task outcome: route'),
+        ('messages messages direct other require-mode', 'messages messages direct other task-authority',
+         'wrong task outcome: route'),
+        ('policy full * open-next', 'policy full * require-full', 'wrong task outcome: policy'),
+        ('limit fit * cli-value', 'limit fit * configured-value', 'wrong task outcome: limit'),
+        ('limit absent null|high', 'limit absent null|large', 'bad task selector: limit'),
+        ('grant chat|messages yes yes * * * wrong-host', 'grant chat|messages yes yes * * * no-tools',
+         'wrong task outcome: grant'),
+        ('grant default * * * no yes control-bash', 'grant default * * * no yes no-tools',
+         'wrong task outcome: grant'),
+    ]
+    text = '\n'.join(lines)
+    for old, new, reason in changes:
+        require(text.count(old) == 1, 'stale task mutation: ' + old)
+        reject(text.replace(old, new).splitlines(), reason)
+    sites = [('route', 'src/program.rs', 152, 'is_null()', 'is_object()'),
+             ('grant', 'src/program.rs', 447, 'is_none()', 'is_some()'),
+             ('limit', 'src/session/task.rs', 169, '> 0', '>= 0')]
+    for cut, name, line, old, new in sites:
+        cached = source(name)
+        require(old in cached[line - 1], 'stale task source probe: ' + cut)
+        try:
+            cached[line - 1] = cached[line - 1].replace(old, new)
+            reject(lines, 'task source or rule drift: ' + cut)
+        finally:
+            source.cache_clear()
+    task_index(lines)
+    print(f'task selectors: {sum(map(len, index.values()))} cells; {len(joins)} joins; '
+          f'{len(contrasts)} contrasts; {len(changes) + len(sites)} mutations rejected')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--table', type=Path, default=TABLE)
     parser.add_argument('--probe', action='store_true')
+    parser.add_argument('--local', nargs='+', metavar='ARG',
+                        help='profile cut [axis=value ...]; omitted values or ? are unknown')
     args = parser.parse_args()
     try:
         records = args.table.read_text(encoding='utf8').splitlines()
-        validate(records)
+        reviewed = validate(records)
+        guide = source(TABLE.with_name('profiles.md'))
+        splits = guide_block(guide, 'profile-splits-v1')
+        edges = guide_block(guide, 'profile-edges-v1')
+        tasks = guide_block(guide, 'task-selectors-v1')
+        decisions = split_index(splits)
+        check_edges(edges, reviewed)
+        selectors = task_index(tasks)
+        if args.local:
+            require(len(args.local) >= 2, 'expected profile and cut')
+            outcome = resolve(decisions, *args.local)
+            condition = decisions[tuple(args.local[:2])][0]
+            print(f'If reached: {condition}')
+            print(f'local={outcome}; profile=unreviewed; external=unknown')
         print(f'profiles-v1: {len(records)-1} rows; {dict(Counter(STATUS.values()))}')
         if args.probe:
             probes(records)
+            split_probes(splits, decisions)
+            edge_probes(edges, reviewed)
+            task_probes(tasks, selectors, reviewed)
     except (OSError, ValueError) as error:
         sys.exit(f'profiles: {error}')

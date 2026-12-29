@@ -3032,6 +3032,38 @@ Coder.System.ChatAttempts.settled	L3	theorem	integration	Locate any accepted rep
 Coder.System.ChatAttempts.start	L1	definition	integration	Open a fresh options-enabled request with the full allowance.
 Coder.System.ChatAttempts.system	L3	definition	integration	Package attempt semantics with the budget invariant and dispatch contract.
 Coder.System.ChatAttempts.usage	L1	definition	integration	Encode the successful request ordinal with zero for no settlement.
+Coder.System.ChatPort.Authority	L3	predicate	integration	Require pre-state authorization for every effect, including refusal with no outstanding work.
+Coder.System.ChatPort.Bind	L2	predicate	integration	Pair consumer lines with their returned payload and isolate local refusals.
+Coder.System.ChatPort.Event	L1	type	integration	Keep both projections, including attempted returns and local denials.
+Coder.System.ChatPort.Joined	L3	invariant	integration	Preserve call ownership and the admission data of an outstanding envelope.
+Coder.System.ChatPort.Ready	L2	predicate	integration	Require a live call and successful selection for the precise tag.
+Coder.System.ChatPort.State	L1	type	integration	Retain both the call state and an independent in-flight envelope.
+Coder.System.ChatPort.Step	L3	predicate	integration	Synchronize the call and operation at the selected cuts.
+Coder.System.ChatPort.Tag	L1	type	integration	Separate the outer call, physical ordinal, sampled key and body mode.
+Coder.System.ChatPort.Trace	L2	predicate	integration	Keep the full ordered pair of projections at each step.
+Coder.System.ChatPort.carry	L3	theorem	integration	Propagate ownership over both call steps and in-flight stutters.
+Coder.System.ChatPort.chat	L3	definition	integration	Project legal steps or stutters into the retry controller.
+Coder.System.ChatPort.cut	L3	theorem	integration	Split one joint execution at the selected list boundary.
+Coder.System.ChatPort.decode	L0	definition	integration	Recover a peer observation from the tagged envelope.
+Coder.System.ChatPort.expand	L3	theorem	integration	Construct complete channel paths for all legal call histories, including local refusal.
+Coder.System.ChatPort.identity	L3	theorem	integration	Derive the original static key from owner continuity and admission.
+Coder.System.ChatPort.idle	L1	definition	integration	Initialize a free channel with matching issue and retirement counts.
+Coder.System.ChatPort.launch	L3	theorem	integration	Identify the enrolled key and next peer ordinal before the launch.
+Coder.System.ChatPort.lines	L0	definition	integration	Filter local attempt records without reordering them.
+Coder.System.ChatPort.next	L1	definition	integration	Use the next retirement number with the current key and body.
+Coder.System.ChatPort.port	L3	definition	integration	Project legal steps or stutters into the producer channel.
+Coder.System.ChatPort.prefix_cut	L3	theorem	integration	Relate issue debt, peer list length and pending work at each prefix.
+Coder.System.ChatPort.preserve	L3	theorem	integration	Authorize each transition while retaining readiness until consumption.
+Coder.System.ChatPort.project	L3	theorem	integration	Match both executions and all ordered peer observations to retirements.
+Coder.System.ChatPort.replay	L4	theorem	integration	Lift each closed retry fixture without assuming observation of intermediate cuts.
+Coder.System.ChatPort.safe	L3	theorem	integration	Join retry safety with single-operation channel safety and pre-state authority.
+Coder.System.ChatPort.settled	L3	theorem	integration	Connect the successful usage ordinal to the exact count of retired requests.
+Coder.System.ChatPort.silence	L3	theorem	integration	Reach a real pending cut and rule out refusal, stale results and wrong-key issue.
+Coder.System.ChatPort.source	L3	theorem	integration	Locate the matching issue, launch, producer and queue occurrence for a peer line.
+Coder.System.ChatPort.start	L1	definition	integration	Open a new call and an empty channel together.
+Coder.System.ChatPort.system	L3	definition	integration	Package the call and channel with shared validity and authorization.
+Coder.System.ChatPort.valid_end	L3	theorem	integration	Carry combined validity along the actual execution.
+Coder.System.ChatPort.wire	L0	definition	integration	Filter channel events without reordering them.
 Coder.System.ChatReplay.Scenario	L1	type	integration	Group the key, recovery limit and barrier sequence of a test case.
 Coder.System.ChatReplay.cases	L4	definition	integration	Exercise both key directions and independent recovery limits at each cut.
 Coder.System.ChatReplay.outcome	L4	definition	integration	Encode peer and trace outcomes including local refusal.
@@ -3411,6 +3443,74 @@ Coder.System.ForegroundInput.row	L4	definition	integration	Run the no-shell subm
 Coder.System.ForegroundInput.separate	L3	theorem	integration	A matching post and queued text yield a second session charge without another goal debit.
 Coder.System.ForegroundInput.signals	L0	definition	integration	Encode three predetermined input schedules.
 Coder.System.ForegroundInput.writes	L0	definition	integration	Read short-duration writes from the normalized sample on the supplied measured receipts.
+Coder.System.ForegroundSave.Through	L3	relation	integration	Relates one reachable spine edge to a suffix on the exact post-send node and frozen inputs.
+Coder.System.ForegroundSave.anchor	L3	theorem	integration	Derives the paired initialization, synchronized trace, spent probe and exact ticket from the spine edge.
+Coder.System.ForegroundSave.balance	L3	theorem	integration	Derives channel conservation, per-key counts and the historical desk and attempt clock.
+Coder.System.ForegroundSave.concat	L2	theorem	integration	Appends two identity-observed executions at the same machine state.
+Coder.System.ForegroundSave.confirmed	L3	theorem	integration	Transfers private-path and publication guarantees to the spine ticket and closed balanced channel.
+Coder.System.ForegroundSave.crossing	L3	theorem	integration	Inverts the first transition into published state to recover the actual saved consumption.
+Coder.System.ForegroundSave.edit	L0	definition	integration	Projects external source mutations from a spine event.
+Coder.System.ForegroundSave.edits	L2	theorem	integration	Recovers the ordered edits of any spine execution including repeated inputs.
+Coder.System.ForegroundSave.fresh	L3	theorem	integration	Locates the actual reservation with its new matching sample, pre-effect access and spent successor.
+Coder.System.ForegroundSave.from_root	L3	theorem	integration	Links a supplied root word to its precise edits and both projections counting the send once.
+Coder.System.ForegroundSave.held	L3	theorem	integration	Relates an occupied port slot to its exact authorized writer, lease, image, ordinal and queued answer.
+Coder.System.ForegroundSave.last_save	L3	theorem	integration	Splits a joined trace at the first publication and proves all later port states frozen.
+Coder.System.ForegroundSave.ledger	L3	theorem	integration	Identifies the completed writer ledger with the actual live-session ticket by ticket functionality.
+Coder.System.ForegroundSave.live	L3	theorem	integration	Lifts the stitched execution into reachability of its paired endpoint.
+Coder.System.ForegroundSave.origin	L3	theorem	integration	Extracts a real starting state and spine word for the paid cut of the joined execution.
+Coder.System.ForegroundSave.poisoned	L3	theorem	integration	Excludes publication when an immediately post-send probe is invalid even if followed by restoration.
+Coder.System.ForegroundSave.prefixes	L3	theorem	integration	Establishes conservation and ownership on either side of arbitrary unfiltered suffix boundaries.
+Coder.System.ForegroundSave.publication	L3	theorem	integration	Finds producer-to-consumer provenance, lease custody and attempt identity at the actual consumption cut.
+Coder.System.ForegroundSave.retryWord	L2	definition	integration	Defines the post-send sequence of scope, writer and retry operations without duplicating delivery.
+Coder.System.ForegroundSave.samples	L3	theorem	integration	Tracks parent sample occurrences, monotone retention and necessary probe renewal across a joined trace.
+Coder.System.ForegroundSave.saved	L1	definition	integration	Names the joined consumption label for the exact successful image.
+Coder.System.ForegroundSave.send	L1	definition	integration	Names the paired writer projection of the single executable send.
+Coder.System.ForegroundSave.settlement	L3	theorem	integration	Equates the published state with the authorized session post, excluding wrong keys and duplicate posts.
+Coder.System.ForegroundSave.split	L3	theorem	integration	Cuts the unfiltered paired suffix while carrying the same spine antecedent into the prefix.
+Coder.System.ForegroundSave.success	L3	theorem	integration	Constructs publication after authority loss from any actual send eligible for the completion branch.
+Coder.System.ForegroundSave.unique_send	L3	theorem	integration	Derives the unique synchronized successor from the two actual writer moves.
+Coder.System.ForegroundSave.witness	L4	theorem	integration	Exhibits acquisition, synchronized send, lost authority, pending retry and two-call publication on the named profile.
+Coder.System.ForegroundSpine.Agree	L1	predicate	integration	Collects equalities on a declared support.
+Coder.System.ForegroundSpine.Allowed	L3	predicate	integration	Requires distinct session, authority and handle permissions in the pre-state.
+Coder.System.ForegroundSpine.Event	L1	type	integration	Names source, sample, normalized answer and logical send commands.
+Coder.System.ForegroundSpine.Field	L0	type	integration	Enumerates all authoritative mutable projections.
+Coder.System.ForegroundSpine.Init	L3	predicate	integration	Joins the authoritative launch cut to its pending live session and empty input history.
+Coder.System.ForegroundSpine.Link	L3	invariant	integration	Maintains the stage-specific live ledger and input correspondence with writer ownership.
+Coder.System.ForegroundSpine.Matches	L1	predicate	integration	Compares disabled outcomes or corresponding written projections.
+Coder.System.ForegroundSpine.Same	L1	predicate	integration	Compares the projection designated by a single field.
+Coder.System.ForegroundSpine.Stage	L1	predicate	integration	Restricts admissible source and writer actions by pre-state point.
+Coder.System.ForegroundSpine.State	L1	type	integration	Stores the live session and authority states plus the sole input history.
+Coder.System.ForegroundSpine.Valid	L3	invariant	integration	Maintains both child reachabilities and their shared stage and source relationship.
+Coder.System.ForegroundSpine.advance	L1	definition	integration	Applies the session function to an optional projected event.
+Coder.System.ForegroundSpine.after	L2	theorem	integration	Propagates component reachability across an optional machine step.
+Coder.System.ForegroundSpine.choose	L2	definition	integration	Evaluates the controller using the derived inbox and live session.
+Coder.System.ForegroundSpine.competing	L3	theorem	integration	Distinguishes two reachable input histories despite equal child states and possible child steps.
+Coder.System.ForegroundSpine.cut	L1	definition	integration	Forms the canonical paired writer view at the single empty-channel boundary.
+Coder.System.ForegroundSpine.fire	L3	theorem	integration	Constructs the matching live send and ticket from writer authorization.
+Coder.System.ForegroundSpine.frame	L3	theorem	integration	Proves equality outside the write set for every executable step.
+Coder.System.ForegroundSpine.front	L1	definition	integration	Projects a parent command to a session event.
+Coder.System.ForegroundSpine.inputs	L1	definition	integration	Derives latch and inbox inputs from one edit order and initial mode.
+Coder.System.ForegroundSpine.latch	L2	theorem	integration	Proves session signal and source-latch agreement on an arbitrary input prefix.
+Coder.System.ForegroundSpine.move_advance	L1	theorem	integration	Translates an optional session evaluation into the common move relation.
+Coder.System.ForegroundSpine.next	L3	definition	integration	Threads the actual session transition into the authority point and source history.
+Coder.System.ForegroundSpine.permission	L3	theorem	integration	Proves pre-permission transport on its own field support.
+Coder.System.ForegroundSpine.permissionReads	L1	definition	integration	Separates pre-effect dependencies from evaluator reads.
+Coder.System.ForegroundSpine.projectCons	L2	theorem	integration	Prepends a single optional projected move to an execution.
+Coder.System.ForegroundSpine.reads	L1	definition	integration	Lists operational dependencies by command family.
+Coder.System.ForegroundSpine.ready	L2	definition	integration	Checks the sampled decision, authority history and prescribed delivery word.
+Coder.System.ForegroundSpine.replay	L3	theorem	integration	Proves operational support for successes and rejections without assuming reachability.
+Coder.System.ForegroundSpine.safe	L3	theorem	integration	Establishes initial validity, pre-effect permission and preservation for the parent.
+Coder.System.ForegroundSpine.send_iff	L3	theorem	integration	Derives exact writer-send feasibility from the controller on the linked paid state.
+Coder.System.ForegroundSpine.separates	L1	theorem	integration	Establishes completeness of the field inventory by state extensionality.
+Coder.System.ForegroundSpine.signal	L1	definition	integration	Maps a source event to a session signal or stutter.
+Coder.System.ForegroundSpine.simulate	L3	theorem	integration	Proves both component moves, private authorization and the next shared relationship.
+Coder.System.ForegroundSpine.splice	L3	theorem	integration	Realizes the paired machine's actual first synchronized step with the same session ticket.
+Coder.System.ForegroundSpine.stage	L2	theorem	integration	Derives pre-state phase constraints from executable steps.
+Coder.System.ForegroundSpine.system	L3	definition	integration	Gives the executable parent graph its initial, validity and permission contracts.
+Coder.System.ForegroundSpine.traces	L3	theorem	integration	Recovers both exact child executions from a common ordered parent word.
+Coder.System.ForegroundSpine.visible	L2	theorem	integration	Proves that every input prefix keeps its initial inbox mode.
+Coder.System.ForegroundSpine.writer	L1	definition	integration	Projects a parent command to a scope sample or writer act.
+Coder.System.ForegroundSpine.writes	L1	definition	integration	Lists potentially modified projections by command family.
 Coder.System.Fork.Custody.Book	L1	definition	integration	Carry the ordered receipt list and last key alongside lifecycle state.
 Coder.System.Fork.Custody.Limit	L0	type	integration	Select a cap from saved settings and this process only.
 Coder.System.Fork.Custody.Limit.active	L1	definition	integration	Select a cap from saved settings and this process only.
@@ -5374,6 +5474,12 @@ Coder.System.SaveReturn.recovered	L1	definition	integration	Distinguish installe
 Coder.System.SaveReturn.result	L1	definition	integration	Distinguish installed metadata, checkpoint recovery and caller knowledge.
 Coder.System.SaveReturn.returned	L4	theorem	integration	Reachable producer outputs and controlled consumption during a busy writer history.
 Coder.System.SaveReturn.row	L3	definition	integration	Joint predictions of return, contending lease, live and durable evidence and two opens.
+Coder.System.ScreenReplay.edits	L0	definition	integration	Submit one text line and optionally take it back before settlement.
+Coder.System.ScreenReplay.paid	L1	definition	integration	Construct the common paid state with its actual source edits.
+Coder.System.ScreenReplay.plan	L1	definition	integration	Provide the same two priced progress replies for both queue paths.
+Coder.System.ScreenReplay.profile	L1	definition	integration	Adapt the paired profile to a 54-unit allowance and a dollar admission cap.
+Coder.System.ScreenReplay.row	L4	definition	integration	Observe which turn owns the second reply and how it changes both totals.
+Coder.System.ScreenReplay.witness	L4	theorem	integration	Reach both Sigil cuts and compare the two controllers on queued versus withdrawn input.
 Coder.System.SecondWriter.Allowed	L3	predicate	integration	Joint pre-action obligation checks writer, lineage guard and exact send records without granting future permission.
 Coder.System.SecondWriter.Bound	L3	invariant	integration	At the held stage writer evidence, exact visits, delivery order, fresh allocation and one posted debit agree.
 Coder.System.SecondWriter.Continued	L2	predicate	integration	Requires a host execution and exact ticket agreement on the same delivery window, not a global invariant.
@@ -6714,6 +6820,7 @@ Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and gr
 Coder.foregroundFuel	L4	definition	integration	Pair a completed and interrupted local Full goal for the real foreground replay.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.foregroundProducer	L4	definition	integration	Predicts the ordered three-attempt receipt of the submitted Full fixture.
+Coder.foregroundScreen	L4	definition	integration	Enumerate native and reviewed graph screen histories.
 Coder.foregroundVeto	L4	definition	integration	Collect both successful and refused observation rows for the live text profile.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.
 Coder.forkCustody	L4	definition	integration	Predict branch custody observations on two controllers and four price and cap cases.

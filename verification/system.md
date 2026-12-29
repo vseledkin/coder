@@ -1514,3 +1514,74 @@ The receipt assumes working local tracing and reports one call per process.
 It does not cover token renewal, a race after selection, subsequent calls,
 replay after unrelated errors, lost replies or server-side effects. The
 bound on attempts is not a bound on time spent waiting for the peer.
+
+### Outstanding Chat attempts
+
+[ChatPort](Coder/System/ChatPort.lean) joins the retry controller to a
+single in-flight [operation](Coder/System/Port.lean). Issue samples the
+selected key and body mode. Launch, production of a result, enqueue and
+consumption are separate steps. `Joined` retains the original owner and
+keeps the pending tag tied to the current admission decision. Only consumption
+can advance the call with a peer result. A failed local selection cannot
+clear a pending request. A mismatched return can be rejected without
+retiring any work.
+
+[History](Coder/System/ChatPortHistory.lean) projects **one** execution to
+both components. At every cut, issued requests equal peer records plus
+zero or one outstanding operation. `launch` derives the original key and
+next peer ordinal, even if no result follows. `source` locates the exact
+issue, launch, production and enqueue before each recorded result in the
+channel projection. [Lift](Coder/System/ChatPortLift.lean) constructs a
+channel execution for every legal completed script. `settled` identifies a
+successful usage ordinal with the retired count; `silence` reaches a pending
+launch and rules out a wrong-key issue, stale ordinal and early local refusal.
+
+`replay` lifts the 13 `retryIdentity` histories above. The Rust observations
+cover local slots and actual peer requests, **not** the intermediate channel
+cuts. This model does not establish HTTP callback identity, OS queue behavior,
+independent key changes after sampling, timeouts or eventual return.
+
+### From a screen edit to the published ledger
+
+[ForegroundSpine](Coder/System/ForegroundSpine.lean) starts with the first
+logical goal dispatch outstanding under an enrolled Sigil writer. The state
+stores the session, writer authority and ordered input edits. The pending
+queue and presence latch are **derived from the same edits**. A plain line
+sets the latch; a screen line can be taken back. The first answer posts to
+the live session. The next dispatch must pass the input decision, scope and
+callback checks and the session's own ticket transition.
+
+`Link` relates the live state to the writer point; `Valid` adds reachability
+of both children. `safe` and `traces` establish permission before the action
+and legal participant moves or stutters. `frame`, `replay` and `permission`
+check unwritten fields, operational reads (including rejection) and permission
+reads separately. `competing` constructs two reachable histories with equal
+session and writer projections. Both children allow a continuation, yet an
+unwithdrawn screen line forbids it in the parent. A product of the two child
+permissions would be unsound.
+
+[ForegroundSave](Coder/System/ForegroundSave.lean) continues the **actual**
+second dispatch into the paired save protocol. `origin` recovers the input
+history, `prefixes` accounts for outstanding work and `fresh` locates the
+scope sample required for reservation. `poisoned` rules out publication if
+the first probe after dispatch is missing or foreign. For a published save,
+`confirmed` identifies the writer, ticket, image and ordered reserve and
+settle steps. `settlement` derives the live session post that yields the
+published disk state and excludes duplicate or wrong-visit posts. The success
+witness retires two save attempts, not two logical second replies.
+
+[ScreenReplay](Coder/System/ScreenReplay.lean) and the independent PTY test
+[`goal::foreground_screen`](../tests/cli/goal.rs) hold the first response
+while the user submits a line. Only the withdrawal arm presses Up before
+release. Both controllers get two identically priced replies. With the line
+still queued the second request is ordinary user input, with no goal tools;
+the paused goal stays at 27 units. With withdrawal the draft remains editable,
+the next request contains the goal reminder and tools, and the goal reaches
+its limit of 54. Both session ledgers contain two calls and three cents.
+Controls change the draft, ordering, request owner, tools, debits and limit.
+
+The controller comparison covers the input decision, not native enrollment
+in the Sigil writer. The model freezes edits at the first answer and samples
+authority at specified boundaries. The PTY does not observe private save
+phases, prove filesystem durability or exercise every scope change. The save
+retry witness is separate from these four successful-storage histories.
