@@ -887,3 +887,31 @@ A branch has two different accounting boundaries. **Admission uses the entire sa
 `goal::fork_custody` in [the CLI suite](../tests/cli/goal.rs) runs four saved-cap and price combinations in each controller. The original goal is paused at 27 units. Native flag-free PTY reopens test remembered Bash consent even for the graph histories. Each explicit child goal starts with no inherited goal usage. A two-cent bill blocks at a saved two-cent limit; at four cents a one-cent completion leaves 27 child goal units and three cents of lifetime cost. Unknown pricing blocks capped work. A priced child reply under no cap cannot repair the missing parent price. All four tight capped reopens refuse. The parent files, copied journal prefix, child suffix, provider identity, consent file and lack of stray traffic are checked independently of the numerical projection.
 
 The eight `forkCustody` rows carry controller, case, saved cap in micro-USD (0 for absent), local and provider separation, journal and last-stamp copy, send, denial (0 none, 1 reached, 2 unknown), changed stamp, blocked reopen, grant isolation and parent/identity stability. Four nine-field snapshots (parent, fork, settled, reopened) give calls, usage rows, goal status (absent/paused/complete), units, price completeness, known micro-USD, tool starts, ends and graph entries. Two final four-field blocks read `stats` with both archives and then with the synthetic parent moved outside discovery: calls, known micro-USD, unpriced count and contributing sessions. The latter detects a copied prefix even if deduplication would hide it with both archives present. This is not evidence about arbitrary imports, multiple fork generations, partial copies, grant path races or concurrent workspace writes.
+
+### Local benchmark trial custody
+
+[Trial](Coder/System/Trial.lean) joins task selection, the ACP disposition,
+accounted trace and removal guard. For this local script every provider reply
+succeeds. `admission` therefore requires all request IDs to match the ordered
+charge IDs, stronger than the general successful-response check. `graded`
+requires an ended, scored exchange and both checks. `interrupted` preserves
+nonempty charges without granting a pass. `custody` uses all four distinct
+policy slots, and `removed` proves that retrying teardown cannot combine an
+ownership check from one attempt with a copy check from another. Measurements
+may be saved before refusal; a saved report is not authority to remove work.
+
+The [example test](../benchmarks/trajectory/coordinator.rs) runs the validated
+`001` calibration in fresh batches with two turns and one turn, respectively.
+Both retain the actual Bash edit. Two turns yield 14 passing probes; one turn
+ends at the ACP limit with no grade or grading fingerprint, one paired charge
+and a retained candidate. Both reports are complete but the differing profiles
+cannot be pooled. The control row also checks rejected jobs, duplicate batch,
+changed original and foreign file, then successful and repeated cleanup.
+[External bindings](coverage/external.md) keep this separate from CLI receipts.
+
+The fixture supplies trusted synthetic files, a working local grader, measured
+responses and a single build and task. Zero normalized writes is not measured
+zero; neither prices nor savings are predicted here. This does not establish
+live orchestration, container isolation, arbitrary I/O failure, malicious
+concurrency or recovery of missing attempts. The numeric projection omits
+paths, contents, identifiers and timestamps.

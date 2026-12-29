@@ -436,31 +436,65 @@ fn matched_drill() -> Result<()> {
         selection: Default::default(),
     };
     let selected = |turns| {
+        let mut jobs = super::registry::jobs(&super::registry::Selection {
+            turns: Some(turns),
+            timeout_s: Some(60),
+            ..Default::default()
+        })?;
+        ensure!(jobs.len() == 1, "Expected one default task");
+        jobs.pop().context("Missing task")
+    };
+    // The same registry must reject planned work and an in-range CLI value
+    // above the selected task's own bound, before either can reach run.
+    let denied = |id: &str, turns| {
         super::registry::jobs(&super::registry::Selection {
+            task: Some(id.to_owned()),
             turns: Some(turns),
             timeout_s: Some(60),
             ..Default::default()
         })
-        .map(|mut j| j.remove(0))
+        .is_err_and(|e| {
+            e.to_string()
+                == format!(
+                    "Task {id} is not validated, its fixture changed, or limits exceed its bounds"
+                )
+        })
     };
-    let driver = selected(2)?.driver;
+    let planned = denied("004", 1);
+    let excess = denied("001", 31);
+    assert!(planned && excess);
+    let long = selected(2)?;
+    let short = selected(1)?;
+    let driver = long.driver;
+    assert!(long.identity == short.identity && long.identity.id == "001");
+    assert!(driver.earlier.is_empty() && driver.expected.len() == 14);
     let completed = Archive::new(home.path(), "completed".into(), &coder)?;
-    run(&completed, &options, &selected(2)?)?;
-    assert!(run(&completed, &options, &selected(2)?).is_err());
+    run(&completed, &options, &long)?;
+    let duplicate =
+        run(&completed, &options, &long).is_err_and(|e| e.to_string() == "Use a fresh batch");
+    assert!(duplicate);
     let stopped = Archive::new(home.path(), "limited".into(), &coder)?;
-    run(&stopped, &options, &selected(1)?)?;
+    run(&stopped, &options, &short)?;
+    // Hold the original checked attempts, not a reconstructed model of the jobs.
+    let mut passed = Vec::new();
+    let mut interrupted = Vec::new();
+    let mut sessions = std::collections::HashSet::new();
     for policy in POLICIES {
         let (plan, grade, e) = completed.check(policy)?;
         assert!(grade == Grade::Passed && e.accounted());
-        assert_eq!(plan.profile.map(|p| p.live), Some(false));
+        assert_eq!(plan.profile.as_ref().map(|p| p.live), Some(false));
         assert_eq!(e.requests.len(), 2);
         assert_eq!(
-            e.outcome.context("Missing grade")?["checks"],
+            e.outcome.as_ref().context("Missing grade")?["checks"],
             json!(vec![true; driver.expected.len()])
         );
-        let (_, grade, e) = stopped.check(policy)?;
+        assert!(sessions.insert(plan.session.clone()));
+        passed.push((plan, grade, e));
+        let (plan, grade, e) = stopped.check(policy)?;
         assert!(grade == Grade::Interrupted && e.accounted());
         assert_eq!(e.requests.len(), 1);
+        assert!(sessions.insert(plan.session.clone()));
+        interrupted.push((plan, grade, e));
     }
     // The teardown checks touch only a disposable synthetic batch.
     let logs = tempfile::tempdir()?;
@@ -473,17 +507,25 @@ fn matched_drill() -> Result<()> {
         .join("log/journal.jsonl");
     let original = fs::read(&journal)?;
     fs::write(&journal, b"changed after sealing")?;
-    assert!(record.teardown(&completed).is_err());
-    assert!(work.is_dir());
+    let refused = |result: Result<()>| {
+        result.is_err_and(|e| e.to_string() == "Unowned or changed work; retaining originals")
+    };
+    let changed = refused(record.teardown(&completed));
+    let retained = work.is_dir() && fs::read(&journal)?.as_slice() == b"changed after sealing";
+    assert!(changed && retained);
     fs::write(&journal, original)?;
     fs::write(work.join("not-owned"), b"unrelated")?;
-    assert!(record.teardown(&completed).is_err());
-    assert!(work.join("not-owned").is_file());
+    let foreign = refused(record.teardown(&completed));
+    let untouched = work.join("not-owned").is_file()
+        && fs::read(work.join("not-owned"))?.as_slice() == b"unrelated";
+    assert!(foreign && untouched);
+    assert!(!completed.root.join("submissions.json").try_exists()?);
     fs::remove_file(work.join("not-owned"))?;
     record.teardown(&completed)?;
     record.teardown(&completed)?;
-    assert!(!work.exists());
-    assert!(completed.root.join("submissions.json").is_file());
+    let removed = !work.try_exists()?;
+    let saved = completed.root.join("submissions.json").is_file();
+    assert!(removed && saved);
     let id: String =
         serde_json::from_reader(super::open(&completed.root.join("experiment.json"))?)?;
     let reports = logs.path().join(id);
@@ -493,12 +535,247 @@ fn matched_drill() -> Result<()> {
     assert_eq!(report["attempts"].as_array().map(Vec::len), Some(4));
     assert_eq!(report["schema"], 2);
     assert_eq!(report["identity"], json!(selected(2)?.identity));
-    assert!(fs::read_to_string(reports.join("journal.jsonl"))?.contains("scratch_removed"));
+    let events = fs::read_to_string(reports.join("journal.jsonl"))?;
+    let mut sequence = Vec::new();
+    for line in events.lines() {
+        let entry: Value = serde_json::from_str(line)?;
+        sequence.push(
+            entry["event"]
+                .as_str()
+                .context("Missing cleanup event")?
+                .to_owned(),
+        );
+    }
+    // Both refused removals still persist measurements of the sealed slots.
+    let cleanup_order = sequence.iter().map(String::as_str).eq([
+        "teardown_requested",
+        "results_saved",
+        "results_saved",
+        "results_saved",
+        "verified_copies_ready",
+        "scratch_removed",
+        "results_saved",
+        "already_clean",
+    ]);
+    assert!(cleanup_order);
     let limited = super::experiment::Experiment::start(&stopped, logs.path(), false)?;
     limited.teardown(&stopped)?;
-    assert!(completed.report()? && stopped.report()?);
-    assert!(super::observe::compare(&[completed, stopped]).is_err());
+    let id: String = serde_json::from_reader(super::open(&stopped.root.join("experiment.json"))?)?;
+    let limited_report: Value =
+        serde_json::from_reader(super::open(&logs.path().join(id).join("results.json"))?)?;
+    let complete_ok = completed.report()?;
+    let stopped_ok = stopped.report()?;
+    assert!(complete_ok && stopped_ok);
+    let mut rows = Vec::new();
+    for (archive, job, slots, published) in [
+        (&completed, &long, passed, report),
+        (&stopped, &short, interrupted, limited_report),
+    ] {
+        assert!(published["schema"] == 2 && published["identity"] == json!(job.identity));
+        let attempts = published["attempts"]
+            .as_array()
+            .context("Missing attempts")?;
+        assert_eq!(attempts.len(), POLICIES.len());
+        assert_eq!(slots.len(), attempts.len());
+        let submissions: Value =
+            serde_json::from_reader(super::open(&archive.root.join("submissions.json"))?)?;
+        let candidates = submissions["candidates"]
+            .as_object()
+            .context("Missing trial candidates")?;
+        assert_eq!(candidates.len(), slots.len());
+        for (slot, attempt) in slots.into_iter().zip(attempts) {
+            let candidate = candidates
+                .get(&slot.0.policy)
+                .context("Missing policy candidate")?;
+            rows.push(trial_row(archive, job, slot, attempt, candidate)?.to_vec());
+        }
+    }
+    let unmatched = super::observe::compare(&[completed, stopped])
+        .is_err_and(|e| e.to_string() == "Unmatched repetitions");
+    assert!(unmatched);
+    // One cross-batch control row, not eight copies of a single refusal.
+    rows.push(vec![
+        4,
+        sessions.len() as u64,
+        duplicate.into(),
+        changed.into(),
+        retained.into(),
+        foreign.into(),
+        untouched.into(),
+        removed.into(),
+        saved.into(),
+        cleanup_order.into(),
+        complete_ok.into(),
+        stopped_ok.into(),
+        unmatched.into(),
+        planned.into(),
+        excess.into(),
+    ]);
+    if let Some(dir) = env::var_os("CODER_TEST_RECEIPTS") {
+        save(&std::path::Path::new(&dir).join("trialCustody.json"), &rows)?;
+    }
     Ok(())
+}
+
+// Join the resolved task to the sealed slot and the published attempt. Keep
+// session IDs, hashes, command text, prices, clocks and timing out of the row.
+#[cfg(test)]
+fn trial_row(
+    archive: &Archive,
+    job: &super::registry::Job,
+    (plan, grade, e): (super::Plan, Grade, super::Evidence),
+    published: &Value,
+    candidate: &Value,
+) -> Result<[u64; 28]> {
+    use std::io::{BufRead, BufReader};
+    let profile = plan.profile.as_ref().context("Missing trial profile")?;
+    let task = profile.task.as_ref().context("Missing trial identity")?;
+    let bound = task == &job.identity
+        && task.valid(plan.fixture.as_deref())
+        && profile.turns == job.turns
+        && profile.timeout_s == job.timeout_s
+        && plan.binary == archive.binary;
+    let local = !profile.live
+        && profile.auth.is_none()
+        && profile.threshold.is_none()
+        && profile.image.is_none();
+    assert!(bound && local);
+    let policy = match plan.policy.as_str() {
+        "full" => 0,
+        "core" => 1,
+        "economic" => 2,
+        "adaptive" => 3,
+        _ => anyhow::bail!("Unknown drill policy"),
+    };
+    // Interrupted alone does not identify the stop reason. The single
+    // calibration call must have completed before either terminal result.
+    let path = archive
+        .slot(&plan.policy)?
+        .join("evidence/sessions/run/log/journal.jsonl");
+    let mut terminal = None;
+    let mut tool_done = false;
+    for line in BufReader::new(super::open(&path)?).lines() {
+        let event: Value = serde_json::from_str(&line?)?;
+        if event["type"] == "tool_end" {
+            assert!(terminal.is_none() && !tool_done);
+            assert!(
+                event["name"] == "bash"
+                    && event["call_id"] == "calibration-0"
+                    && event["exit_code"] == 0
+                    && event["killed"] == false
+            );
+            tool_done = true;
+        }
+        if event["type"] == "result" {
+            ensure!(tool_done && terminal.is_none(), "Out-of-order trial result");
+            terminal = Some(match event["status"].as_str() {
+                Some("done") => 1,
+                Some("stopped_max_turns") => 2,
+                _ => anyhow::bail!("Unexpected trial stop"),
+            });
+        }
+    }
+    let terminal = terminal.context("Missing trial result")?;
+    let outcome = e.outcome.as_ref().context("Missing trial outcome")?;
+    let ended = outcome["ended"]
+        .as_bool()
+        .context("Missing exchange status")?;
+    let (public, probes, passed) = match (outcome.get("public"), outcome.get("checks")) {
+        (None, None) => (0, 0, 0),
+        (Some(Value::Bool(ok)), Some(Value::Array(bits))) => {
+            ensure!(bits.iter().all(Value::is_boolean), "Invalid trial checks");
+            (
+                1 + u64::from(*ok),
+                bits.len(),
+                bits.iter().filter(|v| v.as_bool() == Some(true)).count(),
+            )
+        }
+        _ => anyhow::bail!("Partial trial score"),
+    };
+    let disposition = match grade {
+        Grade::Passed => 1,
+        Grade::Interrupted => 2,
+        Grade::Failed => 3,
+        Grade::Unscored => 4,
+    };
+    if ended {
+        assert!(terminal == 1 && grade == Grade::Passed && public == 2);
+        assert_eq!(probes, job.driver.expected.len());
+        assert_eq!(passed, probes);
+    } else {
+        assert!(terminal == 2 && grade == Grade::Interrupted && public == 0);
+    }
+    assert_eq!(e.completed, usize::from(ended));
+    let paired = e.requests == e.charged;
+    assert!(paired && e.tools.len() == 1 && e.tools[0] == "calibration-0");
+    // The scripted tool already ran in the short trial. A retained repair
+    // does not entitle an interrupted exchange to a score.
+    let reference = job.driver.reference(0)?;
+    let repaired = candidate["files"] == json!(reference)
+        && candidate["sha256"] == job.driver.fingerprint(&reference)
+        && candidate["sha256"] != task.fixture_sha256;
+    assert!(repaired);
+    if ended {
+        assert!(outcome["candidate_sha256"] == candidate["sha256"]);
+    } else {
+        assert!(outcome.get("candidate_sha256").is_none());
+    }
+    let reported = published["policy"] == plan.policy
+        && published["live"] == profile.live
+        && published.get("auth").is_none()
+        && published.get("threshold_usd") == Some(&Value::Null)
+        && published.get("image_sha256") == Some(&Value::Null)
+        && published["turn_limit"] == profile.turns
+        && published["timeout_s"] == profile.timeout_s
+        && published["coder_sha256"] == plan.binary
+        && published["fixture_sha256"] == task.fixture_sha256
+        && published["grade"] == json!(grade)
+        && published.get("public") == Some(&outcome["public"])
+        && published.get("checks") == Some(&outcome["checks"])
+        && published["requests"] == e.requests.len()
+        && published["tools"] == e.tools.len()
+        && published["projections"] == e.projections
+        && published["recorded"] == e.recorded()
+        && published["accounted"] == e.accounted();
+    assert!(reported);
+    let usage = serde_json::to_value(e.metrics().context("Missing trial metrics")?)?;
+    let metric = |key: &str| {
+        ensure!(
+            published["usage"][key] == usage[key],
+            "Published usage mismatch"
+        );
+        usage[key].as_u64().context("Missing trial count")
+    };
+    Ok([
+        policy,
+        task.id.parse()?,
+        task.version.into(),
+        profile.turns.into(),
+        profile.timeout_s,
+        bound.into(),
+        local.into(),
+        terminal,
+        ended.into(),
+        e.completed as u64,
+        disposition,
+        public,
+        probes as u64,
+        passed as u64,
+        e.requests.len() as u64,
+        e.charged.len() as u64,
+        paired.into(),
+        e.tools.len() as u64,
+        (e.projections > 0).into(),
+        e.recorded().into(),
+        e.accounted().into(),
+        metric("input")?,
+        metric("cached_reads")?,
+        metric("writes")?,
+        metric("output")?,
+        metric("provider_quotes")?,
+        reported.into(),
+        repaired.into(),
+    ])
 }
 
 #[cfg(test)]

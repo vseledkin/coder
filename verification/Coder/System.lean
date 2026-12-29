@@ -1,3 +1,4 @@
+import Coder.System.Trial
 import Coder.System.ForkReplay
 import Coder.System.MixedJoin
 import Coder.System.Decision

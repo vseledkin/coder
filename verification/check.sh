@@ -180,6 +180,7 @@ done
 printf '%s\n' semanticReplay checkpointReplay adaptiveReplay continuationReplay >> "$dir/observations"
 echo trajectoryEvidence >> "$dir/observations"
 echo coordinatorDecisions >> "$dir/observations"
+echo trialCustody >> "$dir/observations"
 echo liveRoutes >> "$dir/observations"
 echo cleanupDecisions >> "$dir/observations"
 echo taskAdmission >> "$dir/observations"
@@ -678,6 +679,27 @@ reject_changed_observation riskReplay "accepting a risk-adjusted tie" 's/1,1,0,0
 reject_changed_observation nativePolicies "dropping fresh tool evidence in checkpoint mode" 's/1,0,1,1/1,0,1,0/'
 reject_changed_observation trajectoryEvidence "counting missing telemetry as accounted" 's/1,1,0,1/1,1,1,1/'
 reject_changed_observation coordinatorDecisions "passing an ungraded ACP completion" 's/1,1,0,0,0,1/1,1,1,0,0,0/'
+reject_changed_observation trialCustody "accepting a different job" 's/0,1,1,2,60,1,/0,1,1,2,60,0,/'
+reject_changed_observation trialCustody "confusing a rehearsal with live execution" 's/1,1,1,2,60,1,1,/1,1,1,2,60,1,0,/'
+reject_changed_observation trialCustody "omitting the final charge" 's/0,1,1,2,60,1,1,1,1,1,1,2,14,14,2,2,/0,1,1,2,60,1,1,1,1,1,1,2,14,14,2,1,/'
+reject_changed_observation trialCustody "scoring a failed probe as passing" 's/1,1,1,2,60,1,1,1,1,1,1,2,14,14,/1,1,1,2,60,1,1,1,1,1,1,2,14,13,/'
+reject_changed_observation trialCustody "losing the economic projection" 's/2,1,1,2,60,1,1,1,1,1,1,2,14,14,2,2,1,1,1,/2,1,1,2,60,1,1,1,1,1,1,2,14,14,2,2,1,1,0,/'
+reject_changed_observation trialCustody "forgetting the second cached reading" 's/3,1,1,2,60,1,1,1,1,1,1,2,14,14,2,2,1,1,1,1,1,6000,1024,/3,1,1,2,60,1,1,1,1,1,1,2,14,14,2,2,1,1,1,1,1,6000,0,/'
+reject_changed_observation trialCustody "ending a limited exchange normally" 's/0,1,1,1,60,1,1,2,/0,1,1,1,60,1,1,1,/'
+reject_changed_observation trialCustody "passing the interrupted exchange" 's/1,1,1,1,60,1,1,2,0,0,2,/1,1,1,1,60,1,1,2,0,0,1,/'
+reject_changed_observation trialCustody "grading an interrupted candidate" 's/2,1,1,1,60,1,1,2,0,0,2,0,/2,1,1,1,60,1,1,2,0,0,2,2,/'
+reject_changed_observation trialCustody "discarding the retained repair" 's/3,1,1,1,60,1,1,2,0,0,2,0,0,0,1,1,1,1,1,1,1,3000,0,0,30,0,1,1\]/3,1,1,1,60,1,1,2,0,0,2,0,0,0,1,1,1,1,1,1,1,3000,0,0,30,0,1,0]/'
+reject_changed_observation trialCustody "publishing a different limited measurement" 's/0,1,1,1,60,1,1,2,0,0,2,0,0,0,1,1,1,1,0,1,1,3000,0,0,30,0,1,/0,1,1,1,60,1,1,2,0,0,2,0,0,0,1,1,1,1,0,1,1,3000,0,0,30,0,0,/'
+reject_changed_observation trialCustody "reusing a trial session" 's/4,8,/4,7,/'
+reject_changed_observation trialCustody "reusing an occupied batch" 's/4,8,1,/4,8,0,/'
+reject_changed_observation trialCustody "losing a changed journal" 's/4,8,1,1,1,/4,8,1,1,0,/'
+reject_changed_observation trialCustody "removing an unrelated file" 's/4,8,1,1,1,1,1,/4,8,1,1,1,1,0,/'
+reject_changed_observation trialCustody "losing the saved submission" 's/4,8,1,1,1,1,1,1,1,/4,8,1,1,1,1,1,1,0,/'
+reject_changed_observation trialCustody "deleting before verified publication" 's/4,8,1,1,1,1,1,1,1,1,/4,8,1,1,1,1,1,1,1,0,/'
+reject_changed_observation trialCustody "confusing interruption with incomplete records" 's/4,8,1,1,1,1,1,1,1,1,1,1,/4,8,1,1,1,1,1,1,1,1,1,0,/'
+reject_changed_observation trialCustody "pooling unequal profiles" 's/4,8,1,1,1,1,1,1,1,1,1,1,1,/4,8,1,1,1,1,1,1,1,1,1,1,0,/'
+reject_changed_observation trialCustody "dispatching a planned trial" 's/4,8,1,1,1,1,1,1,1,1,1,1,1,1,/4,8,1,1,1,1,1,1,1,1,1,1,1,0,/'
+reject_changed_observation trialCustody "ignoring a task-specific turn bound" 's/4,8,1,1,1,1,1,1,1,1,1,1,1,1,1\]/4,8,1,1,1,1,1,1,1,1,1,1,1,1,0]/'
 reject_changed_observation liveRoutes "substituting an API key for missing Codex authorization" 's/1,1,1,0,1,0/1,1,1,0,1,1/'
 reject_changed_observation cleanupDecisions "cleaning up before journal persistence" 's/1,1,1,1,0,0/1,1,1,1,0,1/'
 reject_changed_observation taskAdmission "admitting a planned task for execution" 's/0,1,1,1,0/0,1,1,1,1/'

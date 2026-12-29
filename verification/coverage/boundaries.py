@@ -209,7 +209,6 @@ def check_joint(graph, joint):
 # Every resource lacking a paired edge must be named explicitly. The separate
 # external checker validates producer/receipt and strength against its pins.
 OPEN = {
-    'trial': 'Task-selection policy does not witness a completed or refused drill.',
     'harbor': 'Adapter setup and consumption require a separate runner.',
     'installed': 'A Make plan does not execute the installed artifact.',
 }

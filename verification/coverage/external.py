@@ -15,6 +15,7 @@ HEADER = 'resource edge strength producer command capture receipt prediction lea
 # Separate from the proposed table: resource, exact writer, number of scenarios,
 # prediction/theorem module. A test owner is relative to the trajectory example.
 OWNERS = {
+    'trialCustody': ('trial', 'trajectory:coordinator::matched_drill', 9, 'System/Trial'),
     'sigilReplay': ('offline', 'sigilReplay', 15, 'Sigil/Replay'),
     'sigilLoopback': ('fixture', 'sigilFull', 12, 'Sigil/Loopback'),
     'sigilLease': ('fixture', 'sigilFull', 1, 'Sigil/Lease'),
@@ -41,8 +42,10 @@ COMMON = [POOL, 'Cargo.toml', 'verification/CheckSigil.lean', 'benchmarks/fixtur
           'verification/Coder/Sigil/Full.lean', 'scripts/dist.py', 'scripts/release_gate.py',
           'scripts/verify_release.py', 'deny.toml', 'Makefile', 'verification/install_probe.py',
           RELEASE, TRAJECTORY, FULL, REPLAY, FIXTURE, TOOLS,
-          SIGIL+'manual.rs', SIGIL+'lease.rs', 'benchmarks/tasks/registry.rs']
-COMMON += ['benchmarks/trajectory/'+m+'.rs' for m in ('evidence','login','coordinator')]
+          SIGIL+'manual.rs', SIGIL+'lease.rs', 'benchmarks/tasks/registry.rs',
+          'benchmarks/tasks/registry.toml', 'benchmarks/tasks/driver.rs',
+          'benchmarks/tasks/001-usage-repair/task.rs']
+COMMON += ['benchmarks/trajectory/'+m+'.rs' for m in ('evidence','login','coordinator','experiment','observe')]
 COMMON += [SIGIL+n+'.sgl' for n in ('coder','echo','bounded-loop','retry','invalid/missing-port',
            'invalid/stale','invalid/overlap','invalid/gap','invalid/cycle','invalid/recursive')]
 COMMON += sorted({'verification/Coder/'+o[3]+'.lean' for o in OWNERS.values()})
@@ -67,11 +70,16 @@ PINS = {
     "benchmarks/sigil/tools.rs": "c55965eee5de7f3776063dbdac866ed952b3dfab5ec13598c0620534b330d134",
     "benchmarks/sigil_full.rs": "cc801a5e4a1dfc8341d6c8e0eded932a162bcaf6845330ff3310b96ef09e56b0",
     "benchmarks/sigil_replay.rs": "0f8ba0dabc48fccb1acb8e59a02ccf7ca7fc70d9c6774a6cb77c6ae41cb12fce",
+    "benchmarks/tasks/001-usage-repair/task.rs": "835d6c062f1840abac3511be34a6dcfb9a6530f05dc2b0ce3017bfdaf82b07ed",
+    "benchmarks/tasks/driver.rs": "6722e5223251a9b139b81ca525ee207448e24728930935e3815db26e3abeb223",
     "benchmarks/tasks/registry.rs": "c2712748b26e999c55c303b32748fc5e1c91fb0306c5eef50fed7266625df99f",
+    "benchmarks/tasks/registry.toml": "cf71a6c3a4e34bdc8e8ff96f737b7ae89a9a50085bef8effc57d1d6af7a03153",
     "benchmarks/trajectory.rs": "6c76c8f13f510f05e1d7882e84b41a5e13db1fac42082a67790b3a87dbd6a7d3",
-    "benchmarks/trajectory/coordinator.rs": "6ada3b0791ace52fb5abbd5952853d08fc27d6ee5027625f3618db1a3f374b45",
+    "benchmarks/trajectory/coordinator.rs": "24aea060b3161ce162612f35558c493494545ecbbe19a4bc32a13437c7f0b645",
     "benchmarks/trajectory/evidence.rs": "0ef145d4024d56dcb965ff7527fbe8cd49a61222d3dc41f191081899688725b0",
+    "benchmarks/trajectory/experiment.rs": "7be6b4c2b4ae033bf974bcd0356eb2896eaf5c6a06bfcdae7b1e8ebfd22029d4",
     "benchmarks/trajectory/login.rs": "0b7c8ebfe9db7eb570c28c3906ad8124d5f362e14f03da31527c7a4f8b379c2c",
+    "benchmarks/trajectory/observe.rs": "9e43d425b7dddd0e507cbe2fb88cf1e677cf70cd872a9532a4a0a49133645f0c",
     "coordinatorDecisions": "be7a46844af7e1b29c26dd22838419749b8b65699f2820c585584d6369fa8243",
     "deny.toml": "783efa60bd8fb6cf90e37898eddde3367851e5aeb282eed3c0d62e2f7ba72fe0",
     "installPlan": "8d16b9533c3bd62db08196e691267cfd5f2bb119972aaec4c5959463a6d8d7ab",
@@ -80,7 +88,7 @@ PINS = {
     "scripts/dist.py": "db317343e198e859357c583a701b5729c4bc9698f807f3b93f88449d73a8ee8a",
     "scripts/release_gate.py": "0ff945c09fd5a875b3e52c66c8d49f32dc96e6318dec0c542774437b4113f96d",
     "scripts/verify_release.py": "9e0f691000183cfc9b2de4770a45da860ceb4c573c018ec2d9e3efc4b0ee627e",
-    "shell-links": "dcf55c00e9a77ad348d977547b6693dbe1844f5a5c576ed6ae17e22dd7aff6ec",
+    "shell-links": "58ae417970c26b9c4ad24384f97a7b1d20a0408f3f18f7729bbd33fc47df88ea",
     "sigilLease": "f52935f00a2585cbf5e54d0dee958a5e96156173ea160cd97b034ec8511d2642",
     "sigilLoopback": "ecc624501560f40b40921d42926e060f334556c819795e26f1032bf80d9cbc2a",
     "sigilManual": "61d516b667d5b13bc366e0c83b880dfc04d679b9f21d4296558fb6400f54cd53",
@@ -88,6 +96,7 @@ PINS = {
     "sigilTools": "85c71e6603b31d82dc1572c69d75cef4e67c471cdf7ac1797b74f194a7d79a89",
     "taskAdmission": "8b057ee600eb6766f38bcb26cae14c3cb8e7eb1d6cd6df41eca48cac027ac945",
     "trajectoryEvidence": "c2d2cef2c6192512be37edaf7e6fcf8db3d7a1e9bfe58e3332c5322f1c6335c9",
+    "trialCustody": "367d4ae3f313d59942bad5f0db63892dbb414655ea63c552a894e79aa35e1dde",
     "verification/CheckSigil.lean": "d92e4c9987506ab3a60db0d461658866915f898738cee7c3fa300600c95fd869",
     "verification/Coder/BuildReuse.lean": "49f428b5754dda8f332c32fb465cd444a6472280695506b0279203a4a28dcdae",
     "verification/Coder/Release.lean": "72425f19a8b627fa81a1174812e35e4c840457afddb3cc2720069cc4087a77ee",
@@ -97,9 +106,10 @@ PINS = {
     "verification/Coder/Sigil/Manual.lean": "64535d97e6af99de300f3f840266b1b1c4a26587234cfe13ea787cdcfdf83ecf",
     "verification/Coder/Sigil/Replay.lean": "f7a33d25a490d3916e9ab29e0251b7ad428d914d2475d96c2986b40cbbbbf133",
     "verification/Coder/Sigil/Tools.lean": "82be9a19c4e4f60273561a90e1fb751d05c5168cd8ae187c5474df406bd97056",
+    "verification/Coder/System/Trial.lean": "9934efdbdc34f49eed56f13c2789f5750d5d3afaa0b53214658107dbf5cbe25f",
     "verification/Coder/TaskRegistry.lean": "7b6013803640c5b37200ac993729e68c077efa285fd0039d81d76c9b463371a3",
     "verification/Coder/Trajectory.lean": "ab07f3c11bf942f807344a94d8e55b3224f5ce0c3f6863249ec4c138fb6c3bb5",
-    "verification/check.sh": "684d93262910528e488b64cb48d83ee2195020cc365d284f05c6978f2ffb51b2",
+    "verification/check.sh": "d17d45e5c743cc242e69df3921316c7e1abde4b601b10a07cb1c47d55c66278d",
     "verification/evidence.py": "1499c2a3672b48e0791568ac7a82eaeb31ed466daa14f4814a408927393ca4f2",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",
     "verification/release_evidence.py": "13453b22d8c8c880958bb6716a90bea5884bbca9d8c6eed6adcd1dc265099659"
@@ -240,7 +250,12 @@ def writer(row, sources, outputs):
              'example command '+label)
         need(f'#[path = "{path.removeprefix("benchmarks/")}"]\nmod {test[0]};' in sources[TRAJECTORY], 'example module '+label)
         text = sources[path]
-        hit = re.search(r'(?m)^([ ]*)#\[test\]\n\1fn '+test[-1]+r'\(\) -> Result<\(\)> \{',text)
+        attributes = r'(?m)^([ ]*)#\[test\]\n\1'
+        if label == 'trialCustody':
+            need(command.endswith('--example trajectory -- --include-ignored'), 'ignored drill runner')
+            attributes = (r'(?m)^()#\[cfg\(test\)\]\n#\[test\]\n'
+                          r'#\[ignore = "requires Coder; covered by make benchmark and the conformance gate"\]\n')
+        hit = re.search(attributes + 'fn '+test[-1]+r'\(\) -> Result<\(\)> \{',text)
         need(hit is not None, 'example test '+label)
         body = text[hit.end():].split('\n'+hit[1]+'}',1)[0]
         need('var_os("CODER_TEST_RECEIPTS")' in body and body.count('join("'+label+'.json")') == 1,
@@ -309,6 +324,9 @@ def receipt_shape(label, raw):
     for row in data:
         need(isinstance(row,list) and row and all(type(v) is int and v>=0 for v in row)
              and len(row)==widths.get(label,len(row)), 'invalid vector '+label)
+    if label == 'trialCustody':
+        need(list(map(len, data)) == [28]*8 + [15], 'trial receipt widths')
+        need([r[0] for r in data] == [0,1,2,3]*2 + [4], 'trial policy order')
     if label in ('taskAdmission','liveRoutes'):
         need(len({tuple(row[:-1]) for row in data})==32, 'missing flag combination '+label)
 
@@ -323,6 +341,12 @@ def probes(base):
         else:
             cells=rows[i].split('\t');cells[HEADER.index(column)]=value;rows[i]='\t'.join(cells)
         trials.append((reason, ('\n'.join(rows), *base[1:])))
+    edit('trialCustody','producer','trajectory:coordinator::decisions','owner trialCustody')
+    edit('trialCustody','strength','policy','review drift: trialCustody')
+    edit('trialCustody','lean','Trajectory.paired','index source Coder.Trajectory.paired')
+    # Challenge a coordinated edit of the command and its owner, not only a stale pin.
+    without = lambda s: s.replace('--example trajectory -- --include-ignored', '--example trajectory')
+    trials.append(('ignored drill runner', (without(text), {**src,SHELL:without(src[SHELL])}, *base[2:])))
     edit('sigilLease','drop','','receipt inventory')
     edit('sigilReplay','receipt','sigilLoopback','duplicate receipt')
     edit('sigilManual','producer','sigilReplay','owner sigilManual')
@@ -340,6 +364,8 @@ def probes(base):
     mutate(SHELL,'echo releaseGate >>','echo wrong >>','registration releaseGate')
     mutate(SHELL,'Coder.%s = %s := by decide','True := by trivial','missing replay equality')
     mutate(RELEASE,'        "notes",\n','','release fault inventory')
+    mutate('benchmarks/trajectory/coordinator.rs','trialCustody.json','wrong.json','example output trialCustody')
+    mutate('benchmarks/trajectory/coordinator.rs','fn matched_drill()', 'fn unmatched_drill()', 'example test trialCustody')
     mutate(TOOLS,'    "denied",\n','','ordered tool cases')
     mutate('benchmarks/trajectory/login.rs','liveRoutes.json','taskAdmission.json','example output')
     mutate('benchmarks/tasks/registry.rs','for bits in 0..8 {','for bits in 0..7 {','review drift: benchmarks/tasks/registry.rs')

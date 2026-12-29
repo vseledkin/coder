@@ -4919,6 +4919,35 @@ Coder.System.Transfer.seed	L3	definition	mixed	Feeds the interrupted reservation
 Coder.System.Transfer.start	L3	theorem	mixed	Uses the reachable reservation and matching model count to establish initial lock eligibility, not subsequent execution.
 Coder.System.Transfer.transfer	L3	theorem	mixed	Connects reservation reachability, image reload, lease serialization and restart ledger guarantees.
 Coder.System.Transfer.witnesses	L4	theorem	mixed	Exercises the native and graph restart paths from held reservation through loss, contention, payment and capped retry.
+Coder.System.Trial.Disposal	L2	type	integration	Track retained work, published submissions and teardown events.
+Coder.System.Trial.Event	L1	type	integration	Distinguish saved measurements from the removal and no-op audit records.
+Coder.System.Trial.Job	L1	type	integration	Bind the selected task constraints to a fresh rehearsal directory.
+Coder.System.Trial.Reply	L1	type	integration	Distinguish the calibration edit from the final assistant message.
+Coder.System.Trial.Slot	L2	type	integration	Associate the frozen job and registration with one policy, session and sealed attempt.
+Coder.System.Trial.accepted	L3	definition	integration	Combine registry admission and trace validity with a bound on the same successfully paired charge sequence.
+Coder.System.Trial.admission	L3	theorem	integration	Combine registry admission and trace validity with a bound on the same successfully paired charge sequence.
+Coder.System.Trial.batch	L3	definition	integration	Join local calibration, tool completion, scoring and ordered postings for the selected profile.
+Coder.System.Trial.comparable	L3	definition	integration	Compare two complete single-fixture batches under the same turn allowance.
+Coder.System.Trial.complete	L2	definition	integration	Check all four policy positions, distinct sessions and individual seals for report acceptance.
+Coder.System.Trial.controls	L4	definition	integration	Project the two four-policy scripts and the cross-batch refusal and publication checks.
+Coder.System.Trial.custody	L3	theorem	integration	Require acceptable attempts and verified copies together before authorizing scratch removal.
+Coder.System.Trial.grade	L1	definition	integration	Project a single grade from the existing ordered completion flags.
+Coder.System.Trial.graded	L3	theorem	integration	Separate registration, completion, grading and debit evidence on one slot.
+Coder.System.Trial.interrupted	L3	theorem	integration	Separate registration, completion, grading and debit evidence on one slot.
+Coder.System.Trial.limited	L3	theorem	integration	Show one successful charged edit survives the turn cutoff without grading.
+Coder.System.Trial.planned	L1	definition	integration	Normalize the validated single-stage task limits and planned counterprofile.
+Coder.System.Trial.play	L3	definition	integration	Join local calibration, tool completion, scoring and ordered postings for the selected profile.
+Coder.System.Trial.refusal	L3	theorem	integration	A retry cannot combine incomplete permission checks across attempts or revoke a saved submission.
+Coder.System.Trial.register	L1	definition	integration	Bind the selected task constraints to a fresh rehearsal directory.
+Coder.System.Trial.remove	L3	definition	integration	Require acceptable attempts and verified copies together before authorizing scratch removal.
+Coder.System.Trial.removed	L3	theorem	integration	A retry cannot combine incomplete permission checks across attempts or revoke a saved submission.
+Coder.System.Trial.row	L4	definition	integration	Project the two four-policy scripts and the cross-batch refusal and publication checks.
+Coder.System.Trial.script	L2	definition	integration	Truncate scripted successful replies at the admitted turn allowance.
+Coder.System.Trial.selected	L1	definition	integration	Normalize the validated single-stage task limits and planned counterprofile.
+Coder.System.Trial.shared	L3	theorem	integration	Keep all policy slots and session ordinals tied to the selected job and registry guards.
+Coder.System.Trial.step	L2	definition	integration	Authorize publication and deletion using same-attempt ownership, comparison and seal checks.
+Coder.System.Trial.teardown	L3	definition	integration	Authorize publication and deletion using same-attempt ownership, comparison and seal checks.
+Coder.System.Trial.witnesses	L4	theorem	integration	Exhibit both complete but unmatched batches plus rejected jobs and duplicate registration.
 Coder.System.Turns.Chain	L3	invariant	first	Conditional history invariant: each round has the expected view and a delivered host trace at the threaded session state. split establishes prefix closure.
 Coder.System.Turns.Delivered	L2	predicate	first	Describes one host execution containing a sent callback; admitted separately connects that to session authorization.
 Coder.System.Turns.Round	L1	type	first	A record of view, host events and receipt. Its fields need not describe an admissible execution.
@@ -5851,6 +5880,7 @@ Coder.traceEdits	L0	definition	uniform	Computes bidirectional missing items for 
 Coder.traceResume	L0	definition	uniform	Encodes two list deltas under repeated crash labels without simulating a restart.
 Coder.trajectoryEvidence	L1	definition	uniform	Exports the evidence validation matrix without establishing archive integrity.
 Coder.transcript	L1	definition	uniform	Chooses pending rows and scans the transcript under supplied interruption masks.
+Coder.trialCustody	L4	definition	integration	Project the two four-policy scripts and the cross-batch refusal and publication checks.
 Coder.uniqueUsage	L2	definition	uniform	Accumulates import totals through repeated counters, a carried last entry and revised per-message usage.
 Coder.unusable	L3	definition	uniform	Feeds main-call measurement and cost availability into subsequent spending and prompt admission.
 Coder.usageQuotes	L1	definition	uniform	Compares the local accounting update under alternative protected quote amounts.
