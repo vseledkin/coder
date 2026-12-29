@@ -183,6 +183,13 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/control.rs::Control::check", "-", "System.Decision.sampled_cost", "foregroundDecision"),
   ("src/agent.rs::check_cost", "-", "System.Decision.sampled_cost", "foregroundDecision"),
   ("src/agent.rs::continue_goal", "-", "System.Decision.exact_callback", "foregroundDecision"),
+  ("src/session.rs::Session::fork", "-", "System.Fork.Custody.installed_book", "forkCustody"),
+  ("src/usage.rs::Meter::resume", "-", "System.Fork.inherits", "forkCustody"),
+  ("src/control.rs::Control::configure", "-", "System.Fork.Custody.boundary", "forkCustody"),
+  ("src/console/bash.rs::grant", "-", "System.Fork.independent", "forkCustody"),
+  ("src/session.rs::Session::open_locked", "-", "System.Fork.Custody.cases_checked", "forkCustody"),
+  ("src/stats.rs::Report < \\'_ >::coder", "-", "System.Fork.Custody.child_only", "forkCustody"),
+  ("src/stats.rs::Report < \\'_ >::add", "-", "System.Fork.statistics", "forkCustody"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

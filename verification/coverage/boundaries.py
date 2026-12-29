@@ -205,6 +205,76 @@ def check_joint(graph, joint):
         require('-' not in (row['hypotheses_and_claim'], row['gap']), f'unscoped joint edge: {edge}')
 
 
+# Do not treat a plan, policy, or unobserved producer as a joint witness.
+# Every resource lacking a paired edge must be named explicitly. The separate
+# external checker validates producer/receipt and strength against its pins.
+OPEN = {
+    'trial': 'Task-selection policy does not witness a completed or refused drill.',
+    'harbor': 'Adapter setup and consumption require a separate runner.',
+    'installed': 'A Make plan does not execute the installed artifact.',
+}
+
+# No recovery function is asserted for these resources. Require a reason;
+# in particular an unresolved external action is not an ephemeral permission.
+NO_RECOVERY = {
+    'permit': 'expires: issue a fresh logical ticket, never replay one',
+    'visit': 'expires: activation belongs to the current interpreter run',
+    'delivery': 'expires: finalization token belongs to one window',
+    'attempt': 'unknown: remote outcome may outlive local cancellation',
+    'reminder': 'expires: recheck eligibility rather than reuse a previous poll',
+    'launch': 'reselect: parse the new invocation under current settings',
+    'program': 'reselect: validate the selected declaration and route again',
+    'authority': 'reselect: check the current host, workspace and consent',
+    'offline': 'reselect: start another planner run, not a recovered activation',
+    'fixture': 'reselect: rerun in a fresh root; task recovery is separate',
+    'trial': 'unknown: no general interrupted-worker recovery contract',
+    'harbor': 'expires: never reuse the same adapter after setup failure',
+    'candidate': 'reselect: reevaluate the current draft before release',
+    'installed': 'unknown: no general rollback after a partial installation',
+    'evidence': 'expires: capture into a fresh root, never complete an old receipt',
+}
+
+
+def witness_partition(graph, joint, external):
+    core = {r['resource'] for r in joint.values()}
+    other = {r['resource'] for r in external.values() if r['strength'] == 'joint'}
+    require(core | other <= graph.keys(), 'unknown witness resource')
+    require(graph.keys() - (core | other) == OPEN.keys(), 'unreviewed witness partition')
+    require({k for k, r in graph.items() if r['recovers'] == '-'} == NO_RECOVERY.keys(),
+            'missing recovery classification')
+    return ([f'core\t{key}' for key in core] + [f'external\t{key}' for key in other] +
+            [f'open\t{key}\t{gap}' for key, gap in OPEN.items()] +
+            [f'no recovery\t{key}\t{why}' for key, why in NO_RECOVERY.items()])
+
+
+def partition_probes(graph, joint, external):
+    from copy import deepcopy
+    for key in ('input', 'view', 'publication', 'offline', 'candidate', 'trial', 'installed', 'attempt'):
+        g, j, x = deepcopy((graph, joint, external))
+        reason = 'unreviewed witness partition'
+        if key == 'attempt':
+            g[key]['recovers'] = g[key]['creates']
+            reason = 'missing recovery classification'
+        elif key in OPEN:
+            row = next(r for r in x.values() if r['resource'] == key)
+            require(row['strength'] in ('policy', 'plan'), 'expected non-joint witness')
+            row['strength'] = 'joint'
+        else:
+            for edges in (j, x):
+                for edge in list(edges):
+                    if edges[edge]['resource'] == key:
+                        del edges[edge]
+        try:
+            witness_partition(g, j, x)
+        except ValueError as exc:
+            require(reason == str(exc), f'{key}: wrong rejection: {exc}')
+        else:
+            raise ValueError(f'accepted witness partition mutation: {key}')
+    witness_partition(graph, joint, external)
+    print(f'Witness inventory: {len(graph)-len(OPEN)}/{len(graph)} resources paired; '
+          f'open: {", ".join(sorted(OPEN))}. Rejected 8 partition mutations.')
+
+
 def summary(e, trust, graph, joint):
     anchors = check_trust(e, trust)
     cycles, sources = check_graph(e, graph)
@@ -218,6 +288,7 @@ def summary(e, trust, graph, joint):
         'joint': ['\t'.join(r.values()) for r in joint.values()],
         'owners': sources,
         'cycles': cycles,
+        'witnesses': witness_partition(graph, joint, records(HERE/'external.tsv', 'edge')),
         'producers': [f'{name}\t{e.receipts[name]}' for name in linked],
         'contracts': ['\t'.join(link) for link in e.links() if link[-1] in linked],
     }
@@ -317,6 +388,7 @@ def main():
         return
     require(actual == (HERE/'boundaries.tsv').read_text(), 'boundary drift: review changed groups')
     print(f'Checked {len(trust)} trust boundaries and {len(graph)} resources across {len(e.profiles)} profiles.')
+    partition_probes(graph, joint, records(HERE/'external.tsv', 'edge'))
     probe(e, trust, graph, joint, actual)
 
 

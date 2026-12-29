@@ -4817,3 +4817,479 @@ fn foreground_input() {
     }
     design::observe("foregroundInput.json", &rows);
 }
+
+// A copied charge belongs to the prefix, not to the new goal. Keep session
+// selection explicit: runtime::session returns the first directory only.
+fn fork_json(dir: &std::path::Path, file: &str) -> Value {
+    serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap()
+}
+
+fn fork_journal(dir: &std::path::Path) -> Vec<Value> {
+    fs::read_to_string(dir.join("log/journal.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn fork_sample(dir: &std::path::Path, known: bool, graph: bool) -> [u64; 9] {
+    let meta = fork_json(dir, ".state/meta.json");
+    let log = fork_journal(dir);
+    let count = |kind: &str| log.iter().filter(|e| e["type"] == kind).count() as u64;
+    let mut ids = vec![];
+    for e in log.iter().filter(|e| e["type"] == "usage") {
+        let id = e["billing_id"].as_str().unwrap();
+        assert!(!id.is_empty() && !ids.contains(&id));
+        ids.push(id);
+        assert_eq!(e["turn"], ids.len());
+        assert_eq!(e["cache_measured"], true);
+        assert_eq!(e["cost_known"], known || ids.len() > 1);
+        assert_eq!(e["usage_complete"], true);
+        assert_eq!(e["input_tokens"], 100);
+        assert_eq!(e["cached_tokens"], 80);
+        assert_eq!(e["cache_write_tokens"], 5);
+        assert_eq!(e["output_tokens"], 7);
+        if ids.len() == 1 && !known {
+            assert_eq!(e.get("cost_usd"), Some(&Value::Null));
+            assert!(e.get("provider_cost_usd").is_none());
+        } else {
+            assert_eq!(
+                active_micros(&e["cost_usd"]),
+                if ids.len() == 1 { 20_000 } else { 10_000 }
+            );
+            assert_eq!(e["provider_cost_usd"], e["cost_usd"]);
+        }
+    }
+    let calls = meta["model_calls"].as_u64().unwrap();
+    assert_eq!(meta["turn"], calls);
+    assert_eq!(meta["input_tokens"], 100 * calls);
+    assert_eq!(meta["cached_tokens"], 80 * calls);
+    assert_eq!(meta["cache_write_tokens"], 5 * calls);
+    assert_eq!(meta["output_tokens"], 7 * calls);
+    assert_eq!(meta["usage_complete"], true);
+    assert_eq!(meta["cost_known"], known);
+    assert_eq!(active_micros(&meta["cost_limit_extra_usd"]), 0);
+    assert!(meta["last_billing_id"].as_str() == ids.last().copied());
+    assert!(meta["billing_receipt"].is_null());
+    assert!(!dir.join(".state/pending.json").try_exists().unwrap());
+    assert_eq!(meta["bash_calls"], 0);
+    for kind in ["user", "model_call", "usage", "result"] {
+        assert_eq!(count(kind), calls, "{kind}");
+    }
+    assert_eq!(count("sigil_graph"), if graph { calls } else { 0 });
+    assert_eq!(count("goal_continuation") + count("recovery"), 0);
+    assert_eq!(meta["tool_calls"], count("tool_start"));
+    let settled = &log.iter().rfind(|e| e["type"] == "result").unwrap()["usage"];
+    for field in [
+        "model_calls",
+        "cost_known",
+        "cost_usd",
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+    ] {
+        assert_eq!(settled[field], meta[field], "{field}");
+    }
+    let goal = &meta["thread_goal"];
+    let status = match goal["status"].as_str() {
+        None if goal.is_null() => 0,
+        Some("paused") if goal["objective"] == "inspect parent" => 1,
+        Some("complete") if goal["objective"] == "inspect child" => 2,
+        _ => panic!("unexpected fork goal"),
+    };
+    if status != 0 {
+        assert_eq!(goal["token_budget"], 100);
+        assert_eq!(goal["estimated"], false);
+    }
+    [
+        calls,
+        count("usage"),
+        status,
+        goal["tokens_used"].as_u64().unwrap_or(0),
+        meta["cost_known"].as_bool().unwrap().into(),
+        active_micros(&meta["cost_usd"]),
+        count("tool_start"),
+        count("tool_end"),
+        count("sigil_graph"),
+    ]
+}
+
+// Capture the test CLI's aggregate, not values recomputed from metadata.
+fn fork_stats(f: &Fixture) -> [u64; 4] {
+    let output = success(f.cmd(&["stats"]).spawn().unwrap());
+    let fields: Vec<_> = output.trim().split(" · ").collect();
+    assert_eq!(fields[0], "Coder");
+    let number = |i: usize, label: &str| {
+        let (n, actual) = fields[i].split_once(' ').unwrap();
+        assert_eq!(actual.trim_end_matches('s'), label);
+        n.parse::<u64>().unwrap()
+    };
+    let amount = fields[5]
+        .strip_prefix('$')
+        .unwrap()
+        .strip_suffix(" known cost")
+        .unwrap();
+    let (dollars, fraction) = amount.split_once('.').unwrap();
+    assert_eq!(fraction.len(), 6);
+    [
+        number(2, "call"),
+        dollars.parse::<u64>().unwrap() * 1_000_000 + fraction.parse::<u64>().unwrap(),
+        number(6, "unpriced"),
+        number(7, "session"),
+    ]
+}
+
+fn fork_custody_case(graph: bool, case: u64) -> Vec<u64> {
+    let f = setup();
+    let known = case < 2;
+    let admit = matches!(case, 1 | 3);
+    let mut cfg = f.read("config.json");
+    // No usable cache read price. A supplied provider amount is still usable.
+    cfg["pricing_per_token"] = json!({"input":0.0001,"output":0.0002,"read_published":false});
+    if known {
+        cfg["max_cost_usd"] = json!(if admit { 0.04 } else { 0.02 });
+    }
+    let settings = f.home.path().join("config.json");
+    fs::write(&settings, cfg.to_string()).unwrap();
+    let mut engine = vec!["--context-policy", "full"];
+    if graph {
+        engine.extend(["--session-program", GRAPH]);
+    }
+    let mut seed = engine.clone();
+    seed.extend(["--max-turns", "1"]);
+    if known {
+        seed.extend(["--max-cost-usd", "1.00"]);
+    }
+    let process = plain(&f, &seed, "/goal --budget 100 inspect parent");
+    let mut req = f.request("/responses");
+    assert_eq!(req.method(), &tiny_http::Method::Post);
+    let first = body(&mut req);
+    goal_wire_owner(&req, &first, &metadata(&f));
+    goal_opening(&f, &first, "inspect parent", Some(100), false);
+    let mut progress = measured(text("parent progress"));
+    if known {
+        progress["usage"]["cost_usd"] = json!(0.02);
+    }
+    reply(req, 200, progress);
+    blocker_exit(&f, process);
+    let parent = session(&f);
+    let history = lifecycle_input(lifecycle_items(&f));
+    assert!(history.starts_with(first["input"].as_array().unwrap()));
+    let progress_seen = history
+        .iter()
+        .any(|item| item["role"] == "assistant" && item.to_string().contains("parent progress"));
+    assert!(progress_seen);
+    let seed_log = fork_journal(&parent);
+    goal_order(
+        &seed_log,
+        graph,
+        "session user model_call assistant usage sigil_graph result",
+    );
+    assert_eq!(seed_log.last().unwrap()["status"], "done");
+    if graph {
+        assert_eq!(seed_log[5]["exit"], "success");
+    }
+    let id = parent.file_name().unwrap().to_str().unwrap();
+    // Real grant, not a fabricated agent flag. Plain on a PTY keeps all
+    // streams terminal-backed. Neither consent probe submits a prompt.
+    let tty = |args: &[&str]| terminal::Terminal::sized(&f, args, 36, 160);
+    for extra in [true, false] {
+        let mut args = vec!["--plain", "--resume", id];
+        if extra {
+            args.push("--allow-bash");
+        }
+        assert!(tty(&args).finish().contains("Bash enabled"));
+    }
+    let grants = f.home.path().join("bash-grants");
+    let grant = || {
+        let names: Vec<_> = fs::read_dir(&grants)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(names.len(), 1);
+        (names[0].clone(), fs::read(&names[0]).unwrap())
+    };
+    let saved = grant();
+    let prefix = fork_journal(&parent);
+    assert!(prefix.starts_with(&seed_log));
+    goal_order(&prefix[seed_log.len()..], graph, "session session");
+    let source = || {
+        [
+            "log/journal.jsonl",
+            ".state/meta.json",
+            "session.json",
+            "config.json",
+            "transcript.json",
+            "messages.json",
+            "task.md",
+        ]
+        .map(|name| fs::read(parent.join(name)).unwrap())
+    };
+    let before = source();
+    let original = fork_sample(&parent, known, graph);
+    assert_eq!(
+        original,
+        [
+            1,
+            1,
+            1,
+            27,
+            known.into(),
+            if known { 20_000 } else { 0 },
+            0,
+            0,
+            graph.into()
+        ]
+    );
+    let initial = fork_json(&parent, ".state/meta.json");
+    assert!(initial["session_id"] == first["prompt_cache_key"]);
+    assert!(f.server.try_recv().unwrap().is_none());
+    // A current home default must not replace either saved cap.
+    if known {
+        cfg["max_cost_usd"] = json!(0.09);
+        fs::write(&settings, cfg.to_string()).unwrap();
+    }
+    let mut args = engine.clone();
+    args.extend(["--plain", "--resume", id, "--fork"]);
+    if case == 2 {
+        args.extend(["--max-cost-usd", "0.04"]);
+    }
+    let mut branch = tty(&args);
+    branch.send("/goal\r");
+    branch.wait("No goal is currently set.");
+    let dirs: Vec<_> = fs::read_dir(f.home.path().join("sessions"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|d| d != &parent)
+        .collect();
+    let [child] = dirs.as_slice() else {
+        panic!("expected exactly one fork")
+    };
+    let cid = child.file_name().unwrap().to_str().unwrap();
+    let local = fork_json(child, "session.json");
+    let distinct =
+        cid != id && local["id"] == cid && fork_json(&parent, "session.json")["id"] == id;
+    let start = fork_json(child, ".state/meta.json");
+    let provider = |m: &Value| uuid::Uuid::parse_str(m["session_id"].as_str().unwrap()).unwrap();
+    let rotated = provider(&start) != provider(&initial);
+    let copied = fs::read(child.join("log/journal.jsonl"))
+        .unwrap()
+        .starts_with(&before[0]);
+    let stamp = start["last_billing_id"] == initial["last_billing_id"];
+    assert!(distinct && rotated && copied && stamp);
+    assert!(source() == before && grant() == saved);
+    assert_eq!(local["interactive"], true);
+    assert!(fs::read(child.join("transcript.json")).unwrap() == before[4]);
+    assert!(fs::read(child.join("messages.json")).unwrap() == before[5]);
+    let log = fork_journal(child);
+    let split = prefix.len();
+    goal_order(&log[split..], graph, "fork_origin fork");
+    assert!(log[split + 1]["parent"] == id);
+    let limit = fork_json(child, "config.json")["max_cost_usd"].clone();
+    assert_eq!(limit, fork_json(&parent, "config.json")["max_cost_usd"]);
+    let cap = if limit.is_null() {
+        0
+    } else {
+        active_micros(&limit)
+    };
+    assert_eq!(cap, [20_000, 40_000, 0, 0][case as usize]);
+    let forked = fork_sample(child, known, graph);
+    let mut expected = original;
+    expected[2..4].fill(0);
+    assert_eq!(forked, expected);
+    assert!(f.server.try_recv().unwrap().is_none());
+    branch.send("/goal --budget 100 inspect child\r");
+    let mut sent = false;
+    if admit {
+        let mut request = f.request("/responses");
+        assert_eq!(request.method(), &tiny_http::Method::Post);
+        let packet = body(&mut request);
+        goal_wire_owner(&request, &packet, &start);
+        let input = packet["input"].as_array().unwrap();
+        let Some([last]) = input.strip_prefix(history.as_slice()) else {
+            panic!("expected copied history and one fresh prompt")
+        };
+        assert_eq!(packet["store"], false);
+        assert_eq!(packet["stream"], false);
+        assert_eq!(packet["model"], "local");
+        assert!(
+            last["role"] == "user"
+                && last.to_string().contains("inspect child")
+                && last.to_string().contains("remaining: 100.")
+        );
+        let tools = packet["tools"].as_array().unwrap();
+        assert!(
+            tools.len() == 2 && tools[0]["name"] == "get_goal" && tools[1]["name"] == "update_goal"
+        );
+        let active = fork_json(child, ".state/meta.json");
+        assert_eq!(active["thread_goal"]["objective"], "inspect child");
+        assert_eq!(active["thread_goal"]["token_budget"], 100);
+        assert!(active["session_id"] == start["session_id"]);
+        assert_eq!(active["thread_goal"]["tokens_used"], 0);
+        assert_eq!(active["thread_goal"]["status"], "active");
+        assert_eq!(active["model_calls"], 1);
+        assert!(active["last_billing_id"] == initial["last_billing_id"]);
+        sent = true;
+        let mut done = update("new", "complete");
+        done["usage"]["cost_usd"] = json!(0.01);
+        reply(request, 200, done);
+    }
+    // Do not enqueue /quit while the graph can still consult its input queue.
+    branch.wait(match case {
+        0 => "Reached cost limit of $0.02",
+        2 => "Cannot enforce a cost limit without pricing and usage",
+        _ => "Tokens used: 27 / 100",
+    });
+    let output = branch.finish();
+    let denied = |s: &str| {
+        if s.contains("Reached cost limit of $0.02") {
+            1
+        } else if s.contains("Cannot enforce a cost limit without pricing and usage") {
+            2
+        } else {
+            0
+        }
+    };
+    let verdict = denied(&output);
+    assert_eq!(verdict, [1, 0, 2, 0][case as usize]);
+    assert!(output.contains("no tools") && !output.contains("Bash enabled"));
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert_eq!(output.contains("/goal failed,"), !admit);
+    let after = fork_sample(child, known, graph);
+    if admit {
+        expected = [
+            2,
+            2,
+            2,
+            27,
+            known.into(),
+            if known { 30_000 } else { 10_000 },
+            1,
+            1,
+            2 * u64::from(graph),
+        ];
+    }
+    assert_eq!(after, expected);
+    let closed = fork_json(child, ".state/meta.json");
+    assert!(provider(&closed) == provider(&start) && source() == before && grant() == saved);
+    let new_stamp = closed["last_billing_id"] != start["last_billing_id"];
+    assert_eq!(new_stamp, admit);
+    let tail = fork_journal(child);
+    assert!(tail.starts_with(&log));
+    let journal = fs::read(child.join("log/journal.jsonl")).unwrap();
+    let transcript = fs::read(child.join("transcript.json")).unwrap();
+    let messages = fs::read(child.join("messages.json")).unwrap();
+    let delta = &tail[log.len()..];
+    if !admit {
+        assert!(delta.is_empty() && transcript == before[4]);
+        assert!(messages == before[5]);
+    } else {
+        goal_order(
+            delta,
+            graph,
+            "user model_call tool_start tool_end usage sigil_graph result",
+        );
+        assert_eq!(delta[0]["recall_text"], "/goal --budget 100 inspect child");
+        assert!(
+            delta[2]["name"] == "update_goal"
+                && delta[2]["call_id"] == "new"
+                && delta[3]["call_id"] == "new"
+        );
+        let preview: Value = serde_json::from_str(delta[3]["result"].as_str().unwrap()).unwrap();
+        for field in ["objective", "status", "tokens_used", "token_budget"] {
+            assert!(preview[field] == closed["thread_goal"][field]);
+        }
+        assert_eq!(preview["remaining_tokens"], 73);
+        if graph {
+            assert_eq!(delta[5]["exit"], "success");
+        }
+        let committed: Value = serde_json::from_slice(&transcript).unwrap();
+        let items = lifecycle_input(committed["items"].as_array().unwrap().clone());
+        let Some([prompt, call, reply]) = items.strip_prefix(history.as_slice()) else {
+            panic!("expected child goal, call and result after history")
+        };
+        assert!(prompt["content"][0]["text"] == delta[0]["text"]);
+        assert!(
+            call["call_id"] == "new"
+                && reply["call_id"] == "new"
+                && reply["output"] == delta[3]["result"]
+        );
+        let result = delta.last().unwrap();
+        assert!(result["session"] == cid && result["status"] == "done");
+    }
+    // Reopen in native mode to exercise real grant lookup even after Sigil.
+    let tight = if known && admit { "0.03" } else { "0.02" };
+    let mut reopen = tty(&["--plain", "--resume", cid, "--max-cost-usd", tight]);
+    reopen.send("/goal inspect again\r");
+    reopen.wait(if known {
+        "Reached cost limit"
+    } else {
+        "Cannot enforce a cost limit without pricing and usage"
+    });
+    let out = reopen.finish();
+    assert!(out.contains("/goal failed,"));
+    let blocked = if known {
+        out.contains(&format!("Reached cost limit of ${tight}"))
+    } else {
+        denied(&out) == 2
+    };
+    let isolated = out.contains("no tools") && !out.contains("Bash enabled") && grant() == saved;
+    let stable =
+        source() == before && provider(&fork_json(child, ".state/meta.json")) == provider(&start);
+    assert!(blocked && isolated && stable && f.server.try_recv().unwrap().is_none());
+    assert!(fs::read(child.join("transcript.json")).unwrap() == transcript);
+    assert!(fs::read(child.join("messages.json")).unwrap() == messages);
+    assert!(
+        fs::read(child.join("log/journal.jsonl"))
+            .unwrap()
+            .starts_with(&journal)
+    );
+    let restored = fork_sample(child, known, graph);
+    assert_eq!(restored, after);
+    let final_log = fork_journal(child);
+    let [selection] = &final_log[tail.len()..] else {
+        panic!("expected only the child reopen")
+    };
+    assert!(
+        selection["type"] == "session" && selection["id"] == cid && selection["resumed"] == true
+    );
+    assert!(fork_json(child, ".state/meta.json")["last_billing_id"] == closed["last_billing_id"]);
+    let mut row = vec![
+        graph.into(),
+        case,
+        cap,
+        distinct.into(),
+        rotated.into(),
+        copied.into(),
+        stamp.into(),
+        sent.into(),
+        verdict,
+        new_stamp.into(),
+        blocked.into(),
+        isolated.into(),
+        stable.into(),
+    ];
+    for sample in [original, forked, after, restored] {
+        row.extend(sample);
+    }
+    assert_eq!(row.len(), 49);
+    row.extend(fork_stats(&f));
+    // The copied prefix is never a child expense, even when the parent
+    // is outside the archive and cannot contribute any duplicate IDs.
+    let parked = f.home.path().join("parked-parent");
+    fs::rename(&parent, &parked).unwrap();
+    row.extend(fork_stats(&f));
+    fs::rename(&parked, &parent).unwrap();
+    assert!(source() == before && grant() == saved && f.server.try_recv().unwrap().is_none());
+    row
+}
+
+#[test]
+fn fork_custody() {
+    let rows: Vec<_> = [false, true]
+        .into_iter()
+        .flat_map(|graph| (0..4).map(move |case| fork_custody_case(graph, case)))
+        .collect();
+    design::observe("forkCustody.json", &rows);
+}

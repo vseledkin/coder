@@ -3139,6 +3139,62 @@ Coder.System.ForegroundInput.row	L4	definition	integration	Run the no-shell subm
 Coder.System.ForegroundInput.separate	L3	theorem	integration	A matching post and queued text yield a second session charge without another goal debit.
 Coder.System.ForegroundInput.signals	L0	definition	integration	Encode three predetermined input schedules.
 Coder.System.ForegroundInput.writes	L0	definition	integration	Read short-duration writes from the normalized sample on the supplied measured receipts.
+Coder.System.Fork.Custody.Book	L1	definition	integration	Carry the ordered receipt list and last key alongside lifecycle state.
+Coder.System.Fork.Custody.Limit	L0	type	integration	Select a cap from saved settings and this process only.
+Coder.System.Fork.Custody.Limit.active	L1	definition	integration	Select a cap from saved settings and this process only.
+Coder.System.Fork.Custody.Limit.copy	L1	definition	integration	Select a cap from saved settings and this process only.
+Coder.System.Fork.Custody.Linked	L2	invariant	integration	Keep the ledger count, unique keys and last posting synchronized.
+Coder.System.Fork.Custody.Snapshot	L1	type	integration	Carry the ordered receipt list and last key alongside lifecycle state.
+Coder.System.Fork.Custody.aggregate	L3	definition	integration	Discard copied rows before reporting even if only the child archive is visible.
+Coder.System.Fork.Custody.append	L2	definition	integration	Appending accepted child postings preserves linkage; only an empty suffix retains the last key.
+Coder.System.Fork.Custody.base	L3	definition	integration	Derive initial journal linkage and ownership from the parent history.
+Coder.System.Fork.Custody.base_linked	L3	theorem	integration	Derive initial journal linkage and ownership from the parent history.
+Coder.System.Fork.Custody.boundary	L3	theorem	integration	Inherited insufficiency blocks activation and dispatch under the selected child cap.
+Coder.System.Fork.Custody.cases_checked	L4	theorem	integration	Exhibit admitted and denied forks with retired usage and blocked reopen.
+Coder.System.Fork.Custody.childLimit	L3	definition	integration	Choose normalized saved and invocation limits for the four fork scripts.
+Coder.System.Fork.Custody.childSteps	L3	definition	integration	Route the explicit second goal and matching completion to the child only.
+Coder.System.Fork.Custody.child_only	L3	theorem	integration	Discard copied rows before reporting even if only the child archive is visible.
+Coder.System.Fork.Custody.installed_book	L3	theorem	integration	Copy the exact receipt history at an idle boundary and reject a pending parent.
+Coder.System.Fork.Custody.launchAt	L1	definition	integration	Choose distinct identity constants and construct a fresh budgeted command.
+Coder.System.Fork.Custody.pair	L0	definition	integration	Choose distinct identity constants and construct a fresh budgeted command.
+Coder.System.Fork.Custody.parent	L3	definition	integration	Post the first receipt through lifecycle and ledger and establish validity.
+Coder.System.Fork.Custody.proposals	L3	definition	integration	Bind one supplied reply to the issued key only after both admission checks.
+Coder.System.Fork.Custody.publish	L3	definition	integration	Copy the exact receipt history at an idle boundary and reject a pending parent.
+Coder.System.Fork.Custody.ready	L3	theorem	integration	Post the first receipt through lifecycle and ledger and establish validity.
+Coder.System.Fork.Custody.reason	L3	definition	integration	Encode spending refusal and the observed goal state.
+Coder.System.Fork.Custody.retry	L3	definition	integration	Reopen the branch and offer another explicit command under a tight cap.
+Coder.System.Fork.Custody.row	L4	definition	integration	Predict branch custody observations on two controllers and four price and cap cases.
+Coder.System.Fork.Custody.sample	L2	definition	integration	Project ledger, goal usage, log length and successful tool counts.
+Coder.System.Fork.Custody.seed	L3	definition	integration	Post the first receipt through lifecycle and ledger and establish validity.
+Coder.System.Fork.Custody.settings	L1	definition	integration	Choose normalized saved and invocation limits for the four fork scripts.
+Coder.System.Fork.Custody.status	L1	definition	integration	Encode spending refusal and the observed goal state.
+Coder.System.Fork.Custody.suffix	L3	theorem	integration	Appending accepted child postings preserves linkage; only an empty suffix retains the last key.
+Coder.System.Fork.Family	L1	definition	integration	Index two sessions and route proposals by distinct local owners.
+Coder.System.Fork.Input	L0	definition	integration	Index two sessions and route proposals by distinct local owners.
+Coder.System.Fork.Pair	L1	type	integration	Require fresh local and provider identities in one workspace.
+Coder.System.Fork.Side	L0	type	integration	Index two sessions and route proposals by distinct local owners.
+Coder.System.Fork.Sound	L3	invariant	integration	Maintain the joint ledger and lifecycle invariant for both sessions.
+Coder.System.Fork.barrier	L2	theorem	integration	Discard the copied reporting prefix at the journal fork marker.
+Coder.System.Fork.branch	L3	definition	integration	Retire the goal but preserve its ledger and all spending decisions in the branch.
+Coder.System.Fork.calls	L2	theorem	integration	Accumulate once per fresh id and count successful normalized postings.
+Coder.System.Fork.collect	L1	definition	integration	Discard the copied reporting prefix at the journal fork marker.
+Coder.System.Fork.floor	L3	theorem	integration	Neither branch admits capped work below the inherited protection floor.
+Coder.System.Fork.independent	L3	theorem	integration	No remembered parent grant on a new child key; child choices preserve the parent.
+Coder.System.Fork.inherits	L3	theorem	integration	Retire the goal but preserve its ledger and all spending decisions in the branch.
+Coder.System.Fork.installed	L3	theorem	integration	Maintain the joint ledger and lifecycle invariant for both sessions.
+Coder.System.Fork.isolate	L2	theorem	integration	Project branch interleavings to the ordered proposals seen on one side.
+Coder.System.Fork.localize	L1	definition	integration	Project branch interleavings to the ordered proposals seen on one side.
+Coder.System.Fork.next	L1	definition	integration	Project branch interleavings to the ordered proposals seen on one side.
+Coder.System.Fork.no_transfer	L3	theorem	integration	A foreign key can neither post nor change either branch after any interleaving.
+Coder.System.Fork.ordinary	L1	theorem	integration	Discard the copied reporting prefix at the journal fork marker.
+Coder.System.Fork.owner	L0	definition	integration	Index two sessions and route proposals by distinct local owners.
+Coder.System.Fork.posted	L1	definition	integration	Project only accepted replies and prove cross-branch key uniqueness.
+Coder.System.Fork.preserved	L3	theorem	integration	Maintain the joint ledger and lifecycle invariant for both sessions.
+Coder.System.Fork.receipts	L3	theorem	integration	Project only accepted replies and prove cross-branch key uniqueness.
+Coder.System.Fork.split	L1	definition	integration	Project branch interleavings to the ordered proposals seen on one side.
+Coder.System.Fork.stamped	L1	definition	integration	Accumulate once per fresh id and count successful normalized postings.
+Coder.System.Fork.statistics	L3	theorem	integration	Join local ledger counts to the global report with separate stamp freshness.
+Coder.System.Fork.total	L2	theorem	integration	Accumulate once per fresh id and count successful normalized postings.
 Coder.System.GoalBatch.Batch	L1	type	confirmed	Accumulator for pending goal request, launched shells, reads and rejections.
 Coder.System.GoalBatch.Call	L1	type	confirmed	Local batch instruction alphabet includes goal reads and updates, shell requests and invalid entries.
 Coder.System.GoalBatch.Closed	L3	invariant	confirmed	Maintained after a stop: the batch request is nonprogress and its goal settlement preview stays inactive.
@@ -5553,6 +5609,7 @@ Coder.foregroundDecision	L4	definition	integration	Predict live continuation obs
 Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and graph foreground histories for the six specified schedules.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.
+Coder.forkCustody	L4	definition	integration	Predict branch custody observations on two controllers and four price and cap cases.
 Coder.frameWrites	L2	definition	uniform	Accumulates requested and actual writes, cells and time across repeated frames and cursor changes.
 Coder.framing	L1	definition	uniform	Reassembles one line at selected cut positions with a bounded interchunk wait.
 Coder.fullActivationLimit	L2	definition	mixed	Enumerates interpreter fuel outcomes and event positions without checking a separate host ledger.

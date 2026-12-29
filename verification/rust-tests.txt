@@ -160,6 +160,7 @@ core goal::system_goal_turns systemTurns
 core goal::pending_goal_input goalPending
 core goal::lease_handoff leaseHandoff
 core goal::lock_identity lockIdentity
+core goal::fork_custody forkCustody
 core goal::refresh_identity refreshIdentity
 core goal::sigil_goal_cannot_acquire_shell_authority sigilGoalDenied
 core goal::default_goal_runs_continue_past_64_steps
