@@ -10,7 +10,7 @@ It actively [manages context](doc-for-human/context.md) to optimize token usage 
 
 ![Coder fixes a free shipping check at exactly $50, runs three boundary tests, and shows a follow-up question in the draft.](doc-for-human/screenshots/terminal.png)
 
-*Demo session with scripted model replies and real shell commands. Usage and cost are illustrative.*
+*Rendered from a Coder 0.1.3 terminal session with scripted replies and real shell commands. Usage and cost are illustrative.*
 
 ## Install
 
@@ -94,7 +94,9 @@ Run `coder coderscope` to browse saved sessions in a read-only desktop
 viewer. In a [Sigil terminal session](doc-for-human/coder-scope.md#watch-a-terminal-chat),
 type `/coderscope` to watch the agent's execution path and timings live.
 
-![Coder Scope shows two connected terminals, the selected agent's program graph, and live activity timings.](benchmarks/figures/scope-terminal.png)
+![Coder Scope shows two live terminals, the program graph, execution timings and the Sigil source for the selected step.](benchmarks/figures/scope-terminal.png)
+
+*Two local demo terminals with scripted replies. Select a step in Activity to inspect its source and control routes.*
 
 ## License
 
