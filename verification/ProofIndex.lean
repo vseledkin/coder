@@ -274,6 +274,10 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::open_locked", "-", "System.PendingRekey.accounting", "pendingFork"),
   ("src/session/recovery.rs::select", "-", "System.PendingRekey.checkpoint", "pendingFork"),
   ("src/session/billing.rs::Session::recover_receipt", "-", "System.PendingRekey.resume", "pendingFork"),
+  ("src/session.rs::Session::fork", "-", "System.ForkOrdinal.forked", "forkOrdinal"),
+  ("src/trace/shared.rs::Writer::request", "-", "System.ForkOrdinal.collision", "forkOrdinal"),
+  ("src/trace/shared.rs::Writer::finish", "-", "System.ForkOrdinal.collision", "forkOrdinal"),
+  ("src/stats.rs::Report < \\'_ >::coder", "-", "System.ArchiveFork.archives", "forkOrdinal"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

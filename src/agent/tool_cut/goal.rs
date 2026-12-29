@@ -1155,45 +1155,59 @@ const FORK_ARGS: [&str; 3] = [
     "--nocapture",
 ];
 
-fn fork_open(root: &Path, server: &Server, graph: bool, dir: &Path, phase: u64) {
+fn fork_driver(root: &Path) -> Command {
+    let mut cmd = Command::new(env::current_exe().unwrap());
+    cmd.current_dir(root)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", root)
+        .env("CODER_HOME", root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    cmd
+}
+
+fn fork_start(root: &Path, graph: bool, dir: &Path, phase: u64, input: &str) -> Process {
     let mut child = Process(
-        Command::new(env::current_exe().unwrap())
+        fork_driver(root)
             .args(FORK_ARGS)
-            .current_dir(root)
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("HOME", root)
-            .env("CODER_HOME", root)
             .env(FORK_ID, dir.file_name().unwrap())
             .env(FORK_PHASE, phase.to_string())
             .env(GRAPH, graph.to_string())
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
             .spawn()
             .unwrap(),
     );
-    writeln!(child.0.stdin.take().unwrap(), "/goal").unwrap();
+    writeln!(child.0.stdin.take().unwrap(), "{input}").unwrap();
+    child
+}
+
+fn fork_wait(
+    mut child: Process,
+    server: &Server,
+    mut serve: impl FnMut(tiny_http::Request),
+) -> String {
     let start = std::time::Instant::now();
     loop {
         if let Some(status) = child.0.try_wait().unwrap() {
-            assert!(status.success(), "fork inspection failed at phase {phase}");
+            assert!(status.success(), "fork subprocess failed");
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "fork inspection timed out"
+            "fork subprocess timed out"
         );
-        assert!(
-            server
-                .recv_timeout(Duration::from_millis(10))
-                .unwrap()
-                .is_none(),
-            "wire replay"
-        );
+        if let Some(req) = server.recv_timeout(Duration::from_millis(10)).unwrap() {
+            serve(req);
+        }
     }
     assert!(server.try_recv().unwrap().is_none());
-    let text = std::io::read_to_string(child.0.stdout.take().unwrap()).unwrap();
+    std::io::read_to_string(child.0.stdout.take().unwrap()).unwrap()
+}
+
+fn fork_open(root: &Path, server: &Server, graph: bool, dir: &Path, phase: u64) {
+    let child = fork_start(root, graph, dir, phase, "/goal");
+    let text = fork_wait(child, server, |_| panic!("wire replay at phase {phase}"));
     assert!(text.contains("Use /goal OBJECTIVE or /goal --budget"));
     assert_eq!(text.contains("No goal is currently set."), phase <= 3);
     assert_eq!(text.contains("Goal · paused"), phase >= 4);
@@ -1486,6 +1500,10 @@ impl ForkLoss {
 }
 
 fn fork_case(graph: bool, cut: Cut) -> Vec<Vec<u64>> {
+    fork_run(graph, cut, false)
+}
+
+fn fork_run(graph: bool, cut: Cut, ordinal: bool) -> Vec<Vec<u64>> {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let server = Server::http("127.0.0.1:0").unwrap();
@@ -1598,6 +1616,9 @@ fn fork_case(graph: bool, cut: Cut) -> Vec<Vec<u64>> {
     assert!(fs::read_to_string(trace(&loss.original.record)).unwrap() == wire);
     assert!(!trace(&branch.record).try_exists().unwrap());
     assert_eq!(fs::read_dir(root.join("sessions")).unwrap().count(), 2);
+    if ordinal {
+        return vec![loss.ordinal(root, &server, &source, child, &wire)];
+    }
     rows
 }
 
@@ -1630,4 +1651,290 @@ fn pending_fork() {
     }
     assert!(rows.len() == 48 && rows.iter().all(|row| row.len() == 34));
     crate::receipts::observe("pendingFork.json", &rows);
+}
+
+const ORDINAL_STATS: &str = "CODER_TEST_FORK_ORDINAL_STATS";
+const ORDINAL_ARGS: [&str; 3] = [
+    "--exact",
+    "agent::tool_cut::goal::fork_ordinal",
+    "--nocapture",
+];
+
+// Read the CLI aggregate in an isolated home; do not infer stats from the
+// child's lifetime meter or assume an enumeration order for shared stamps.
+fn ordinal_stats(root: &Path, server: &Server) -> [u64; 6] {
+    let child = Process(
+        fork_driver(root)
+            .args(ORDINAL_ARGS)
+            .env(ORDINAL_STATS, "1")
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let text = fork_wait(child, server, |_| panic!("wire traffic during stats"));
+    let (_, row) = text.split_once("Coder · ").unwrap();
+    let fields: Vec<_> = row.lines().next().unwrap().split(" · ").collect();
+    let number = |i: usize, label: &str| {
+        let (n, unit) = fields[i].split_once(' ').unwrap();
+        assert!(unit.trim_end_matches('s') == label);
+        n.parse::<u64>().unwrap()
+    };
+    let usd = fields[4]
+        .strip_prefix('$')
+        .unwrap()
+        .strip_suffix(" known cost")
+        .unwrap();
+    let (whole, fraction) = usd.split_once('.').unwrap();
+    assert_eq!(fraction.len(), 6);
+    let micros = whole.parse::<u64>().unwrap() * 1_000_000 + fraction.parse::<u64>().unwrap();
+    [
+        number(1, "call"),
+        number(2, "input"),
+        number(3, "output"),
+        micros,
+        number(5, "unpriced"),
+        number(6, "session"),
+    ]
+}
+
+impl ForkLoss {
+    // The inherited request number belongs to the source, including when
+    // receipt repair appended that usage *after* the child's fork marker.
+    fn ordinal(
+        &self,
+        root: &Path,
+        server: &Server,
+        source: &Path,
+        child: &Path,
+        source_wire: &str,
+    ) -> Vec<u64> {
+        use sha2::{Digest, Sha256};
+        let parent = ForkImage::capture(source);
+        let before = ForkImage::capture(child);
+        let prefix = journal(child);
+        let position = |kind: &str| prefix.iter().position(|e| e["type"] == kind).unwrap();
+        let inherited = &prefix[position("usage")];
+        let repaired = position("usage") > position("fork_origin");
+        assert_eq!(repaired, self.cut == Cut::Debited as u8);
+        let stamp = &self.pending["stamp"]["id"];
+        assert!(
+            inherited["billing_id"] == *stamp
+                && inherited["request"] == 1
+                && inherited["turn"] == 1
+        );
+        let old = before.json(META);
+        assert!(old["last_billing_id"] == *stamp && old["thread_goal"].is_null());
+        let trace = |record: &str| root.join("trace").join(record).join("requests.jsonl");
+        let local = trace(&before.record);
+        assert!(!local.try_exists().unwrap());
+        let command = "/goal --budget 100 inspect branch";
+        let run = fork_start(root, self.graph, child, 6, command);
+        let mut posts = 0u64;
+        let mut issued = None;
+        let text = fork_wait(run, server, |mut req| {
+            posts += 1;
+            assert_eq!(posts, 1, "unexpected replay");
+            assert!(req.method() == &tiny_http::Method::Post && req.url() == "/responses");
+            assert!(!req.headers().iter().any(|h| h.field.equiv("authorization")));
+            let header = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("session_id"))
+                .unwrap();
+            assert!(uuid::Uuid::parse_str(header.value.as_str()).unwrap() == before.provider);
+            let mut raw = Vec::new();
+            req.as_reader().read_to_end(&mut raw).unwrap();
+            let packet: Value = serde_json::from_slice(&raw).unwrap();
+            assert!(
+                packet["prompt_cache_key"] == old["session_id"]
+                    && packet["model"] == "local"
+                    && packet["stream"] == false
+                    && packet["store"] == false
+                    && packet["tools"][1]["name"] == "update_goal"
+            );
+            let input = packet["input"].as_array().unwrap();
+            let prior = before.json("transcript.json");
+            let [prompt] = input
+                .strip_prefix(prior["items"].as_array().unwrap().as_slice())
+                .unwrap()
+            else {
+                panic!("expected one new prompt")
+            };
+            assert!(
+                prompt["role"] == "user"
+                    && prompt["content"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .contains("inspect branch")
+            );
+            let held = journal(child);
+            let [opened, user, call] = held.strip_prefix(prefix.as_slice()).unwrap() else {
+                panic!("unexpected held suffix")
+            };
+            assert!(
+                opened["id"] == before.record
+                    && opened["resumed"] == true
+                    && user["recall_text"] == command
+                    && user["text"] == prompt["content"][0]["text"]
+                    && call["kind"] == "request_start"
+            );
+            let ask = read(&local);
+            assert!(
+                ask["kind"] == "request"
+                    && ask["bytes"] == raw.len()
+                    && ask["sha"] == crate::session::hex(&Sha256::digest(&raw))
+            );
+            assert!(
+                ask["n"] == inherited["request"] && ask["turn"] == 2 && call["turn"] == ask["turn"]
+            );
+            let active = read(&child.join(META));
+            assert!(
+                active["session_id"] == old["session_id"]
+                    && active["model_calls"] == old["model_calls"]
+                    && active["transcript_edit_pending"] == false
+            );
+            assert!(packet["input"] == read(&child.join("transcript.json"))["items"]);
+            assert!(
+                active["last_billing_id"] == *stamp
+                    && active["thread_goal"]["objective"] == "inspect branch"
+                    && active["thread_goal"]["token_budget"] == 100
+                    && active["thread_goal"]["status"] == "active"
+                    && active["thread_goal"]["tokens_used"] == 0
+            );
+            assert!(ForkImage::capture(source) == parent);
+            issued = Some((ask, held));
+            req.respond(
+                Response::from_string(r#"{"error":{"message":"rejected"}}"#).with_status_code(400),
+            )
+            .unwrap();
+        });
+        assert!(text.contains("Goal · paused"));
+        let (ask, held) = issued.unwrap();
+        let wire = fs::read_to_string(local).unwrap();
+        let pair: Vec<Value> = wire
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(pair.len() == 2 && pair[0] == ask);
+        let failure = &pair[1];
+        assert!(
+            failure["kind"] == "response"
+                && failure["n"] == ask["n"]
+                && failure["ok"] == false
+                && failure["status"] == 400
+        );
+        assert!(failure.get("usage").is_none() && failure.get("response").is_none());
+        let log = journal(child);
+        assert!(log.starts_with(&held));
+        let delta = &log[prefix.len()..];
+        let order = ["session", "user", "model_call", "sigil_graph", "result"];
+        assert!(
+            delta.iter().map(|e| e["type"].as_str().unwrap()).eq(order
+                .into_iter()
+                .filter(|k| self.graph || *k != "sigil_graph"))
+        );
+        if self.graph {
+            assert!(
+                delta[3]["exit"] == "InvalidInput"
+                    && delta[3]["revision"] == crate::program::FULL_REVISION
+            );
+        }
+        let result = delta.last().unwrap();
+        let after = ForkImage::capture(child);
+        let m = after.json(META);
+        assert!(after.journal.starts_with(&before.journal));
+        assert!(
+            after.directory == before.directory
+                && after.record == before.record
+                && after.provider == before.provider
+        );
+        assert!(
+            result["session"] == after.record
+                && result["status"] == "error"
+                && result["summary"] == m["finish_summary"]
+                && m["status"] == "error"
+        );
+        assert!(m["thread_goal"]["status"] == "paused" && m["thread_goal"]["tokens_used"] == 0);
+        assert!(m["billing_receipt"].is_null() && !after.files.contains_key(PENDING));
+        for key in [
+            "model_calls",
+            "turn",
+            "input_tokens",
+            "cached_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+            "cost_usd",
+            "cost_known",
+            "usage_complete",
+        ] {
+            assert!(
+                m[key] == old[key] && result["usage"][key] == m[key],
+                "changed meter: {key}"
+            );
+        }
+        assert!(m["tool_calls"] == old["tool_calls"] && m["bash_calls"] == old["bash_calls"]);
+        let same = m["last_billing_id"] == *stamp;
+        let distinct = after.provider != parent.provider;
+        // Both records can supply one stamp, but the child alone contributes
+        // only a repaired post-marker row, never the copied prefix.
+        let both = ordinal_stats(root, server);
+        let parked = root.join("parked-source");
+        fs::rename(source, &parked).unwrap();
+        let alone = ordinal_stats(root, server);
+        fs::rename(&parked, source).unwrap();
+        let stable = ForkImage::capture(source) == parent
+            && fs::read_to_string(trace(&parent.record)).unwrap() == source_wire;
+        assert!(same && distinct && stable && ForkImage::capture(child) == after);
+        assert!(server.try_recv().unwrap().is_none());
+        assert_eq!(both, [1, 100, 7, 10_000, 0, 1]);
+        assert_eq!(alone, if repaired { both } else { [0; 6] });
+        let count = |kind: &str| events(delta, kind).len() as u64;
+        let mut row = vec![
+            self.graph.into(),
+            self.cut.into(),
+            self.posts,
+            posts,
+            repaired.into(),
+            inherited["request"].as_u64().unwrap(),
+            inherited["turn"].as_u64().unwrap(),
+            ask["n"].as_u64().unwrap(),
+            ask["turn"].as_u64().unwrap(),
+            failure["ok"].as_bool().unwrap().into(),
+            failure["status"].as_u64().unwrap(),
+            count("model_call"),
+            count("usage"),
+            count("tool_start"),
+            m["model_calls"].as_u64().unwrap(),
+            (m["cost_usd"].as_f64().unwrap() * 1_000_000.0).round() as u64,
+            same.into(),
+            stable.into(),
+            distinct.into(),
+            (result["status"] == "error").into(),
+        ];
+        row.extend(both);
+        row.extend(alone);
+        row
+    }
+}
+
+#[test]
+fn fork_ordinal() {
+    if env::var_os(ORDINAL_STATS).is_some() {
+        assert!(
+            env::args_os()
+                .skip(1)
+                .eq(ORDINAL_ARGS.map(std::ffi::OsString::from))
+        );
+        let cli = crate::Cli::try_parse_from(["coder", "stats"]).unwrap();
+        assert_eq!(crate::dispatch(cli).unwrap(), ExitCode::SUCCESS);
+        return;
+    }
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for cut in [Cut::Debited, Cut::Merged] {
+            rows.extend(fork_run(graph, cut, true));
+        }
+    }
+    assert!(rows.len() == 4 && rows.iter().all(|r| r.len() == 32));
+    crate::receipts::observe("forkOrdinal.json", &rows);
 }

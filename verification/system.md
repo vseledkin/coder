@@ -926,6 +926,29 @@ The [Rust fixture](../src/agent/tool_cut/goal.rs) forks before the parent recove
 
 Scope: a single goal update, stable checked bindings, supplied transport outcomes, normalized billing data and successful child publication. The model does not prove allocator freshness, OS locking, a live Sigil producer from a visit label, tool consent from a slot, retry budgets, progress after uncertainty, arbitrary storage failures or compiled refinement. The replay tests four cuts, not all six. The full store, concurrent observers and external effects remain outside this machine.
 
+### Which request paid for this entry?
+
+**A request number is local to its trace.** A child can issue request 1 after inheriting usage for request 1. The [two-controller test](../src/agent/tool_cut/goal.rs) makes the child send a new prompt, holds the request while checking its owner and input, then returns HTTP 400. It observes the parent's files, the child journal, request trace, metadata and `coder stats`. The denied request is on turn 2. It creates a call start, but no usage, new stamp or tool invocation.
+
+The [four predictions](Coder/System/ForkOrdinal.lean) for `forkOrdinal` distinguish the two histories below. Each controller runs both cuts. The first 20 fields cover controller, cut, traffic, marker order, request and turn numbers, response, event deltas, lifetime meter, stamp, parent stability, provider separation and error result. Each of the two archive views adds calls, input, output, micro-USD, unpriced calls and contributing sessions.
+
+| Interrupted parent | Child usage position | Child lifetime | Both records in stats | Only child in stats |
+|---|---|---|---|---|
+| Debited, prior to journal repair | after `fork_origin` | 1 call | 1 call | 1 call |
+| Merged | copied before `fork_origin` | 1 call | 1 call | 0 calls |
+
+[ArchiveFork](Coder/System/ArchiveFork.lean) proves this distinction for a single known charge, reusing the recovery cuts, prefix barrier and stamp deduplication. Scanning both archives in either order counts the same charge once. The child alone reports a repair after the marker, not the copied prefix. Equal lifetime bills cannot determine that answer. The theorem takes the original timestamp as input, and the fixture uses the in-range case.
+
+**What the model checks for arbitrary finite proposals:**
+
+* [OwnerFrames](Coder/System/OwnerFrames.lean) separates reads for executing an action from reads for checking permission. It proves agreement on the decision under equal relevant observations, unchanged projections outside the write set and local goal simulation. A rejected writer attempt stutters. A processed command can still return a failed save. Installing another owner is a branch operation, not an ordinary goal step.
+* [OwnerChallenge](Coder/System/OwnerChallenge.lean) exhibits A → B → A: testing only that a child differs from its immediate parent can restore an expired grant. [BindingTrail](Coder/System/BindingTrail.lean) remembers full bindings on one lineage. [Monitored](Coder/System/Monitored.lean) proves the record is exactly the initial binding and successful destinations; refusals allocate nothing. A monitor denial is a separate event, not a fabricated writer rejection. After rotation no suffix can use the old grant to reserve or launch. Truncating the record can preserve local validity but restore the grant. This monitor is a specification, not evidence that the Rust allocator enforces historical uniqueness.
+* [OwnerTrail](Coder/System/OwnerTrail.lean) and [WireTrail](Coder/System/WireTrail.lean) conserve ordered paid answers and physical sends separately. A retained debt is not a posting, and an unknown outcome consumes a response slot without permitting retry. [Provenance](Coder/System/Provenance.lean) and [RetryChain](Coder/System/RetryChain.lean) locate each posting's reservation, ordered decline pairs, permitted launch, matching paid response and settlement in the same monitored execution. The protocol view omits command and policy events, but checks the launch at its actual pre-state. [RetireReady](Coder/System/RetireReady.lean) separately models terminal retirement of a revoked ready slot, never a waiting, uncertain or paid one. It is not a restart rule.
+
+**A well-formed visit label alone is insufficient.** The unguarded writer can reserve twice on the same label. [VisitOwner](Coder/System/VisitOwner.lean) and [VisitRun](Coder/System/VisitRun.lean) compose one fixed invocation's admission ledger with the writer. Each reservation requires the actual live root `Coder.ask` and a previously unused visit ID. An unresolved request prevents the graph from advancing. A retry consumes no new visit. `one_answer` rules out different paid answers attributed to the same visit ID. `payment` projects one proposal history onto both machines and relates every journal entry to an admitted start. The controls reject a repeated reservation even before the visit closes and accept a new reservation on the next visit. This checks synchronous ledger events supplied to the model, not VM edge generation, native calls, switching sessions during an invocation or compiled execution.
+
+These results do not establish global allocator freshness across siblings, exact provider billing, the meaning of every HTTP failure or a refinement of compiled Rust. The child replay checks one refusal, not a subsequent retry or a real external provider.
+
 ### Forked session spending and reporting
 
 A branch has two different accounting boundaries. **Admission uses the entire saved bill.** The usage report counts only **new work** in the branch. Hiding the old conversation, or starting another goal, cannot restore a spending allowance.

@@ -2679,6 +2679,32 @@ Coder.System.Admission.turns	L3	definition	integration	Compare native and graph 
 Coder.System.AfterCut.commit	L3	theorem	integration	Prove the reacquired holder posts exactly the third charge on admission or releases without a change.
 Coder.System.AfterCut.gate_after	L3	theorem	integration	Combine saved completion, projected spend and reset admission across every crash cut.
 Coder.System.AfterCut.reset_ticket	L2	theorem	integration	Derive first-ticket eligibility and compare controllers on reset.
+Coder.System.ArchiveFork.Controls.challenge	L4	theorem	integration	Exhibits equal child histories with differing archive visibility and a concrete doubled report under identity substitution.
+Coder.System.ArchiveFork.Controls.job	L0	definition	integration	Supplies a normalized known charge and quote on the existing synthetic reservation.
+Coder.System.ArchiveFork.Controls.pair	L0	definition	integration	Instantiates independent synthetic record and provider identities sharing one workspace.
+Coder.System.ArchiveFork.Controls.witness	L4	theorem	integration	Connects reachable single-receipt admission, valid branch history, exact reports and date exclusion for every cut.
+Coder.System.ArchiveFork.archives	L3	theorem	integration	Computes child-only and combined reports in either scan order from the same normalized receipt identity.
+Coder.System.ArchiveFork.barrier	L2	theorem	integration	Erases an arbitrary copied prefix and proves that two presentations of the same receipt count only once.
+Coder.System.ArchiveFork.book	L2	definition	integration	Builds a comparison book by charging a supplied receipt and retiring its usage without a live objective.
+Coder.System.ArchiveFork.branchRows	L2	definition	integration	Folds the actual fork collector over the marked journal for a recovered child.
+Coder.System.ArchiveFork.count	L1	definition	integration	Folds the existing billing report update with the given date boundary and seen state.
+Coder.System.ArchiveFork.excluded	L3	theorem	integration	Proves that neither fork nor repair circumvents the timestamp filter or an existing seen identity.
+Coder.System.ArchiveFork.inRange	L3	theorem	integration	Computes exact seen identity, call count and amount for an in-range original receipt from an empty report.
+Coder.System.ArchiveFork.indistinguishable	L3	theorem	integration	Shows equal recovered histories can have distinct child-only statistics and exposes the missing-marker error.
+Coder.System.ArchiveFork.inherited	L2	definition	integration	Selects only the child historical projection of the matched interrupted disk and captured image.
+Coder.System.ArchiveFork.journal	L1	definition	integration	Projects the one-stamp journal using its stored entry count.
+Coder.System.ArchiveFork.lifetime	L3	theorem	integration	Connects equal inherited bills on both sides under reply-free fork continuations to the cut-dependent child archive.
+Coder.System.ArchiveFork.marked	L1	definition	integration	Places the fork barrier between copied journal rows and the remaining normalized extension.
+Coder.System.ArchiveFork.missing	L0	definition	integration	Classifies cuts lacking a journal entry, independently checked against interrupted billing states.
+Coder.System.ArchiveFork.partition	L3	theorem	integration	Identifies the exact child suffix and reconstructs the complete journal as copied prefix plus post-marker repair.
+Coder.System.ArchiveFork.recovered	L3	theorem	integration	Obtains the unique normalized stamped row and absolute lifetime debit from historical recovery.
+Coder.System.ArchiveFork.relabel	L3	theorem	integration	Shows replacing the inherited identity on the repaired row doubles the combined report count and amount.
+Coder.System.ArchiveFork.reopened	L3	theorem	integration	Relates independent parent recovery to the child lifetime bill and counts duplicated visible repair rows only once.
+Coder.System.ArchiveFork.repairPhases	L3	theorem	integration	Locates post-marker rows in receipt repair or later pending settlement and excludes other child postings.
+Coder.System.ArchiveFork.row	L1	definition	integration	Extracts one normalized priced row from the retained stamp, original time and scoped meter, never inventing a missing price.
+Coder.System.ArchiveFork.sound	L3	theorem	integration	Establishes accounted-goal validity and exact historical bill for the one-receipt comparison book.
+Coder.System.ArchiveFork.source	L3	theorem	integration	Derives journal and committed receipt multiplicities for all six matched interruptions.
+Coder.System.ArchiveFork.visible	L1	definition	integration	Includes the committed uncleared receipt alongside the scoped journal rows.
 Coder.System.AttemptScope.Cursor	L1	type	integration	Carries authority state and current physical progress for one flight.
 Coder.System.AttemptScope.Event	L1	type	integration	Defines the physical monitor vocabulary with typed return labels.
 Coder.System.AttemptScope.Pair	L3	relation	integration	Threads two monitored flights through one scoped delivery and reservation.
@@ -2839,6 +2865,31 @@ Coder.System.BasisReplay.ready	L1	theorem	mixed	Checks consistency, usable count
 Coder.System.BasisReplay.snapshot	L1	definition	mixed	Summarizes a supplied ledger and missing cache evidence without advancing the schedule.
 Coder.System.BasisReplay.timeline	L4	definition	mixed	Runs the named offline switch scenario from an already changed tariff through reopen, quiet opens and followup payment.
 Coder.System.BasisReplay.witness	L3	theorem	mixed	Compares recovered ledger values with provider totals and shows equal estimated bills need not imply equal read evidence.
+Coder.System.BindingTrail.Path	L2	type	integration	Pairs the live selected-writer state with a list of bindings for one branch lineage.
+Coder.System.BindingTrail.Valid	L3	invariant	integration	Requires live coherence, membership of the current binding and no duplicate full bindings in the retained list.
+Coder.System.BindingTrail.advance	L3	definition	integration	Leaves a denied proposal unchanged and otherwise installs the base successor and prepends any branch destination.
+Coder.System.BindingTrail.allow	L3	definition	integration	Guards the actual ownership attempt with the branch history check, returning no successor on either rejection.
+Coder.System.BindingTrail.base	L3	theorem	integration	Recovers both historical freshness and the same successful base transition from a monitor acceptance.
+Coder.System.BindingTrail.components	L3	theorem	integration	Lift write frames, goal simulation and the exact journal delta through checked labels.
+Coder.System.BindingTrail.conserved	L3	theorem	integration	Preserve distinct launch addresses, ordered returns and paid obligations under monitoring.
+Coder.System.BindingTrail.destination	L1	definition	integration	Extracts one proposed binding for branch installation and no allocation for any other action.
+Coder.System.BindingTrail.exact_history	L3	theorem	integration	The retained lineage records exactly accepted destinations in reverse insertion order.
+Coder.System.BindingTrail.fresh	L2	definition	integration	Excludes a proposed branch whose entire binding already occurs in this path, independently of the generation argument.
+Coder.System.BindingTrail.initial_valid	L3	theorem	integration	Combines empty writer coherence with a singleton history containing the original binding.
+Coder.System.BindingTrail.monitored	L3	definition	integration	Emit checked proposal labels and require a pre-state reason for monitor-only refusal.
+Coder.System.BindingTrail.move	L3	theorem	integration	Bounds the selected binding after a successful base step by the old binding and the proposed destination.
+Coder.System.BindingTrail.no_revival	L3	theorem	integration	Keeps an expired grant with a recorded binding expired and absent from accepted reservations and sends along every monitored suffix.
+Coder.System.BindingTrail.preserve	L3	theorem	integration	Preserves live coherence, current binding membership and list uniqueness across both blocked and processed proposals.
+Coder.System.BindingTrail.project	L3	theorem	integration	Replays the accepted subsequence on the base writer, preserves path validity and excludes every initially recorded binding from its branch actions.
+Coder.System.BindingTrail.projected	L3	definition	integration	Collects only monitor-accepted actions in order while threading the monitored state through all proposals.
+Coder.System.BindingTrail.reachable_live	L3	theorem	integration	Starting from the original singleton yields a reachable selected writer after projection.
+Coder.System.BindingTrail.rotate_suffix	L3	theorem	integration	Every suffix after rotation excludes the old grant from both reservation and send.
+Coder.System.BindingTrail.security	L3	theorem	integration	Prove effect permission and preservation, including a previously used destination on denial.
+Coder.System.BindingTrail.startAt	L2	definition	integration	Seeds the monitor with an initial selected writer and its original binding, not an imported history.
+Coder.System.BindingTrail.truncated	L4	theorem	integration	A locally valid but truncated history revives the revoked grant; a busy refusal allocates nothing.
+Coder.System.BindingTrail.verdict	L2	definition	integration	Keep a monitor denial separate from a successful or rejected base attempt.
+Coder.System.BindingTrail.witness	L4	theorem	integration	Exercises the paid split and blocked return to the original binding, leaving the descendant selected without an outstanding request.
+Coder.System.BindingTrail.writer	L3	definition	integration	Erase only monitor denials to stutter and retain all ordinary writer decisions.
 Coder.System.BlockAudit.Blocks	L1	predicate	mixed	Classifies a single settled receive with blocked output, not a property maintained by later states.
 Coder.System.BlockAudit.Demo.Data	L0	type	mixed	Encodes a demonstration subject, charge amount and requested update.
 Coder.System.BlockAudit.Demo.atThird	L2	definition	mixed	Executes the lifecycle script up to the third outstanding turn under a chosen cap.
@@ -3608,6 +3659,18 @@ Coder.System.Fork.split	L1	definition	integration	Project branch interleavings t
 Coder.System.Fork.stamped	L1	definition	integration	Accumulate once per fresh id and count successful normalized postings.
 Coder.System.Fork.statistics	L3	theorem	integration	Join local ledger counts to the global report with separate stamp freshness.
 Coder.System.Fork.total	L2	theorem	integration	Accumulate once per fresh id and count successful normalized postings.
+Coder.System.ForkOrdinal.archive	L3	definition	integration	Project single-stamp reports with both archives or the isolated child after prefix removal.
+Coder.System.ForkOrdinal.attemptChild	L2	definition	integration	Provide a fresh child command and a single definitive local rejection.
+Coder.System.ForkOrdinal.beforeFork	L3	definition	integration	Use the live settlement and branch path as a specification, not a parent write.
+Coder.System.ForkOrdinal.collision	L4	theorem	integration	Reject the original source despite a repeated ordinal and retain the inherited book.
+Coder.System.ForkOrdinal.dispatch	L0	definition	integration	Construct the normalized exchange and optional controller visit for one owner.
+Coder.System.ForkOrdinal.forked	L3	theorem	integration	Realize the rekeying square from a reachable pending answer for every modeled cut.
+Coder.System.ForkOrdinal.loaded	L3	definition	integration	Rebuild writer selection from the interrupted disk and inherited answer.
+Coder.System.ForkOrdinal.old	L0	definition	integration	Reuse the pending stamp and supplied charge with the original exchange.
+Coder.System.ForkOrdinal.parent	L2	definition	integration	Supply the four proposals through receipt but not settlement.
+Coder.System.ForkOrdinal.root	L0	definition	integration	Give the child a distinct synthetic archive record and conversation.
+Coder.System.ForkOrdinal.row	L4	definition	integration	Compare trace numbering, child refusal, lifetime meter and archive visibility on one schedule.
+Coder.System.ForkOrdinal.stopped	L3	definition	integration	Evaluate the child attempt after recovery through the writer guards.
 Coder.System.FreshPair.ask	L0	definition	integration	Name a dispatch attempt subject to the local spending gate.
 Coder.System.FreshPair.begin_run	L3	theorem	integration	Derive successful fresh creation and first dispatch from spending, command bounds and launch permission.
 Coder.System.FreshPair.continue_run	L3	theorem	integration	Simulate the two reply settlements and the intervening send in the lifecycle ledger.
@@ -4384,6 +4447,148 @@ Coder.System.Observe.shown_bound	L2	theorem	mixed	Derives source and reader curs
 Coder.System.Observe.stop	L1	definition	mixed	One local shutdown update seals the link and closes the reader.
 Coder.System.Observe.sync	L3	definition	mixed	Carries producer retention loss into the stream snapshot reader.
 Coder.System.Observe.sync_safe	L2	theorem	mixed	Only needs snapshot acceptance or prior prefix for accuracy, independent of the loss bit.
+Coder.System.OwnerChallenge.Checks.again	L1	definition	integration	Extends the return-to-ancestor schedule with a reservation at the next journal position and a send.
+Coder.System.OwnerChallenge.Checks.ancestor	L4	theorem	integration	Exhibits a reachable base branch cycle restoring the old grant and turn but rejecting the old occurrence before a new send.
+Coder.System.OwnerChallenge.Checks.back	L1	definition	integration	Scripts revocation, two adjacent splits, equal-policy regrant and a fresh goal command after a posting.
+Coder.System.OwnerChallenge.Checks.beginGoal	L1	definition	integration	Supplies one uncapped replacement intent with ordinary checks for the challenge schedules.
+Coder.System.OwnerChallenge.Checks.delayed	L4	theorem	integration	Shows that a previously rejected response can be proposed again at the right phase without changing the clean retry path or posting twice.
+Coder.System.OwnerChallenge.Checks.flight	L1	definition	integration	Orders a goal intent, first logical reservation and first physical send as proposals.
+Coder.System.OwnerChallenge.Checks.home	L0	definition	integration	Supplies the synthetic original writer binding with distinct workspace, record, lease and conversation coordinates.
+Coder.System.OwnerChallenge.Checks.lost_refusal	L4	theorem	integration	Gives distinct accepted first-attempt channels that leave identical final writer states after the same retry and settlement.
+Coder.System.OwnerChallenge.Checks.malformed	L4	theorem	integration	Separates local coherence from reachability by excluding a misnumbered single-entry journal from every initialization.
+Coder.System.OwnerChallenge.Checks.mixed	L1	definition	integration	Intersperses stale exchanges, mismatched payment data, busy branching and misplaced settlements with a valid fresh answer.
+Coder.System.OwnerChallenge.Checks.noisy	L1	definition	integration	Adds early, repeated and late proposals around the successful single-refusal retry schedule.
+Coder.System.OwnerChallenge.Checks.other	L0	definition	integration	Supplies the synthetic second binding in the same workspace with different session and acquisition coordinates.
+Coder.System.OwnerChallenge.Checks.paidOnce	L1	definition	integration	Adds a matching paid outcome and settlement to the first flight schedule.
+Coder.System.OwnerChallenge.Checks.paths	L1	definition	integration	Varies the channel of a declined first attempt while fixing the later exchange and payment.
+Coder.System.OwnerChallenge.Checks.q	L0	definition	integration	Constructs a synthetic question with fixed grant, lifecycle key and visit but a chosen occurrence.
+Coder.System.OwnerChallenge.Checks.qNext	L0	definition	integration	Changes the second occurrence to the next lifecycle turn while preserving its visit label.
+Coder.System.OwnerChallenge.Checks.r	L0	definition	integration	Supplies a normalized progress answer with occurrence-indexed exchange and stamp and fixed billing evidence.
+Coder.System.OwnerChallenge.Checks.refused	L1	definition	integration	Adds a definitive refusal of the first launched exchange to the flight proposals.
+Coder.System.OwnerChallenge.Checks.repeated_visit	L4	theorem	integration	Contrasts two accepted writer issues sharing a visit with the admission monitor's duplicate rejection and the supplied cap alternatives.
+Coder.System.OwnerChallenge.Checks.retry	L1	definition	integration	Selects the next physical ordinal for the original question while reusing the channel label.
+Coder.System.OwnerChallenge.Checks.run	L3	definition	integration	Evaluates a proposal list with the existing selected-writer transition from the concrete initial selection.
+Coder.System.OwnerChallenge.Checks.sameVisit	L1	definition	integration	Scripts a second reservation and send after payment without a branch or a new visit label.
+Coder.System.OwnerChallenge.Checks.sel	L0	definition	integration	Fixes the initial checkpoint, effect epoch and optional policy over the home binding.
+Coder.System.OwnerChallenge.Checks.stale	L1	definition	integration	Rotates to equal policy flags immediately after definitive refusal.
+Coder.System.OwnerChallenge.Checks.stranded	L4	theorem	integration	Shows a previously retryable question stranded by equal-policy rotation with every future suffix preserving the pending slot and blocking work.
+Coder.System.OwnerChallenge.Checks.substitutes	L4	theorem	integration	Rejects old exchanges, substituted sources and inherited stamps even when the coarse permit holds, then accepts a newly attributed payment once.
+Coder.System.OwnerChallenge.Checks.swapped	L3	definition	integration	Replaces the sole historical answer of a real paid state with a payload-equivalent answer at the wrong occurrence.
+Coder.System.OwnerChallenge.Checks.unresolved	L4	theorem	integration	Keeps a reachable unknown outcome unresolved under all continuations despite initially live authority, rejecting late payment and retry.
+Coder.System.OwnerChallenge.Checks.v	L0	definition	integration	Specifies the synthetic first root visit used to compare visit admission and writer issue.
+Coder.System.OwnerChallenge.Checks.weak_key	L4	theorem	integration	Shows an old reply matching the reconstructed lifecycle key while the actual writer rejects the old exchange and cannot post.
+Coder.System.OwnerChallenge.Checks.x	L0	definition	integration	Builds a first physical exchange with fixed ordinal and channel for a chosen question occurrence.
+Coder.System.OwnerChallenge.Checks.xNext	L0	definition	integration	Pairs the next-turn question with the same initial physical ordinal and channel labels.
+Coder.System.OwnerChallenge.Numbered	L3	invariant	integration	Requires consecutive zero-based occurrences across all journal questions and the optional outstanding question.
+Coder.System.OwnerChallenge.Stuck	L3	invariant	integration	Identifies a retained slot with stale ready authority or unresolved delivery that persists under every coherent suffix.
+Coder.System.OwnerChallenge.answered	L1	definition	integration	Extracts the exchange addressed by a response action, including declined and unknown outcomes.
+Coder.System.OwnerChallenge.ask	L1	definition	integration	Extracts a question from a reservation action without deciding whether it was accepted.
+Coder.System.OwnerChallenge.asks	L2	definition	integration	Reconstructs the ordered issue sequence from journal sources followed by the possible open question.
+Coder.System.OwnerChallenge.blocked	L3	theorem	integration	Rules out launch, response, posting, reservation and child installation at a stuck slot, not command or rotation processing.
+Coder.System.OwnerChallenge.books	L3	theorem	integration	Relates one successful ownership attempt to the exact appended question and payment projections.
+Coder.System.OwnerChallenge.calls	L2	theorem	integration	Counts call increments of an answer fold from any initial accounting ledger without inferring prices from counts.
+Coder.System.OwnerChallenge.channel_history	L3	theorem	integration	Matches the ordered sends from initialization to the response exchanges and any single exchange still waiting.
+Coder.System.OwnerChallenge.channel_step	L3	theorem	integration	Balances prior waiting exchange and current send against the current response and resulting waiting exchange for a processed action.
+Coder.System.OwnerChallenge.channel_suffix	L3	theorem	integration	Carries exact send and response balance through an arbitrary proposal suffix including rejected stutters.
+Coder.System.OwnerChallenge.commit	L1	definition	integration	Recognizes settlement proposals for counting after acceptance filtering.
+Coder.System.OwnerChallenge.count	L2	definition	integration	Counts prior refusals and an extra occupied attempt except at the ready phase, returning zero when no question is open.
+Coder.System.OwnerChallenge.delta	L3	theorem	integration	Shows a processed attempt extends the existing journal by exactly one entry for settlement and none otherwise.
+Coder.System.OwnerChallenge.due	L2	definition	integration	Extracts the singleton retained paid answer only from a due open slot.
+Coder.System.OwnerChallenge.expired	L2	predicate	integration	Tests whether the grant binding differs from the live selection or the grant epoch predates the selection epoch.
+Coder.System.OwnerChallenge.expired_ne	L2	theorem	integration	Excludes equality with current authority for a grant whose binding or epoch is expired.
+Coder.System.OwnerChallenge.expired_suffix	L3	theorem	integration	Preserves expiry and excludes new reservations or sends on the grant when the accepted suffix never reinstalls its binding.
+Coder.System.OwnerChallenge.expiry_step	L3	theorem	integration	Propagates expiry through one successful non-reinstalling action and excludes use of that grant for new work.
+Coder.System.OwnerChallenge.extends_book	L3	theorem	integration	Preserves the full initial journal as a prefix and equates extension length with accepted settlement count over arbitrary proposals.
+Coder.System.OwnerChallenge.frontier	L3	theorem	integration	Proves monotone passage of wire coordinates and strict crossing of the coordinate used by a successful send.
+Coder.System.OwnerChallenge.histories	L3	theorem	integration	Connects reachable writer state to accepted reservation and payment sequences, distinct liability stamps and the journal-derived bill.
+Coder.System.OwnerChallenge.newWork	L1	definition	integration	Extracts an effect grant only for a reservation or send, excluding response processing and settlement.
+Coder.System.OwnerChallenge.no_reissue	L3	theorem	integration	Identifies accepted reservation occurrences from initialization with the exact consecutive range of their count.
+Coder.System.OwnerChallenge.no_revival	L3	theorem	integration	After rotating away from a live grant, excludes its final authority and subsequent work when accepted branches avoid the same binding.
+Coder.System.OwnerChallenge.numbered	L3	theorem	integration	Establishes consecutive issue numbering in every state reachable under the base ownership machine.
+Coder.System.OwnerChallenge.numbering	L3	theorem	integration	Preserves the journal and outstanding occurrence sequence invariant under an accepted ownership transition.
+Coder.System.OwnerChallenge.paid	L2	definition	integration	Combines booked answers and the optional retained due answer without counting a waiting or uncertain result as paid.
+Coder.System.OwnerChallenge.past	L2	predicate	integration	Compares an occurrence and ordinal to the current journal length and occupied attempt count.
+Coder.System.OwnerChallenge.payment	L1	definition	integration	Extracts the answer carried by a paid response action only.
+Coder.System.OwnerChallenge.pending	L2	definition	integration	Projects the singleton unanswered exchange from a waiting slot, excluding uncertainty and completed return.
+Coder.System.OwnerChallenge.question	L1	definition	integration	Projects the originating question from the full exchange recorded on an answer.
+Coder.System.OwnerChallenge.sent	L1	definition	integration	Extracts an exchange from a send action regardless of its eventual outcome.
+Coder.System.OwnerChallenge.serial	L3	theorem	integration	Proves accepted send coordinates are distinct and none was already past the starting frontier of a coherent suffix.
+Coder.System.OwnerChallenge.stuck_suffix	L3	theorem	integration	Preserves the same stuck slot, journal, local lifecycle and bill across all continuations from a coherent stuck state.
+Coder.System.OwnerChallenge.suffix	L3	theorem	integration	Preserves writer coherence and extends reconstructed question and payment sequences by exactly the successful actions of a suffix.
+Coder.System.OwnerChallenge.taken	L3	definition	integration	Filters for processed base actions while threading every proposal through the actual ownership successor.
+Coder.System.OwnerChallenge.tally	L3	theorem	integration	Equates bill calls, journal length and accepted settlement count for every proposal history from initialization.
+Coder.System.OwnerChallenge.unique_stamp	L3	theorem	integration	Extends journal stamp uniqueness to include the possibly retained due answer in a coherent state.
+Coder.System.OwnerChallenge.wire	L1	definition	integration	Projects a send to logical occurrence and physical ordinal, intentionally forgetting the channel and grant.
+Coder.System.OwnerFrames.Effect	L1	type	integration	Distinguishes idle participation, an ordinary proposal and branch installation.
+Coder.System.OwnerFrames.Field	L0	type	integration	Names separate selection, lifecycle, accounting, journal and open-slot projections.
+Coder.System.OwnerFrames.Matches	L1	predicate	integration	Requires equal rejection or equality of the successful write projections without demanding global state equality.
+Coder.System.OwnerFrames.PermitReads	L2	predicate	integration	Separates the permission support of each action from the executable guard and change dependencies.
+Coder.System.OwnerFrames.Reads	L2	predicate	integration	Specifies operational input agreement sufficient for attempt status and updated projections per action.
+Coder.System.OwnerFrames.ReplyReads	L1	predicate	integration	Separates the refusal word, no extra read and candidate stamp membership by outcome kind.
+Coder.System.OwnerFrames.Same	L1	predicate	integration	Compares one projection, preserving the distinction between an absent slot and an empty refusal history.
+Coder.System.OwnerFrames.Simulates	L3	predicate	integration	Specifies goal equality, a real accounted-goal step or separate branch inheritance with a new selection.
+Coder.System.OwnerFrames.checks	L2	definition	integration	Combines the intent admission bit with live spending eligibility, preserving the other command checks.
+Coder.System.OwnerFrames.components	L3	theorem	integration	Identifies exact selection, open-slot and answer-journal outputs for each actual machine step.
+Coder.System.OwnerFrames.debit	L1	definition	integration	Projects the original due answer only for a processed settlement.
+Coder.System.OwnerFrames.dispatched	L3	theorem	integration	Realizes a processed reservation as an accounted dispatch with the exact sent verdict.
+Coder.System.OwnerFrames.distinct	L3	theorem	integration	Excludes ordinary accounted advancement and goal stutter as explanations for a coherent owner-changing branch.
+Coder.System.OwnerFrames.due	L1	definition	integration	Projects a retained answer only from the due channel.
+Coder.System.OwnerFrames.edit	L3	theorem	integration	Connects the processed command to its exact checked lifecycle verdict and successor, preserving pending status.
+Coder.System.OwnerFrames.editFrame	L3	theorem	integration	Frames every projection outside the local lifecycle and possible retirement updates of a command.
+Coder.System.OwnerFrames.editReplay	L3	theorem	integration	Determines updated command projections from lifecycle, effective checks and conditional retirement support.
+Coder.System.OwnerFrames.effect	L2	definition	integration	Selects the goal participation mode from the processing bit, action and pre-state answer.
+Coder.System.OwnerFrames.footprint	L1	definition	integration	Assigns no writes to rejected attempts and the action-specific write set to processed labels.
+Coder.System.OwnerFrames.frame	L3	theorem	integration	Frames the complement of the labeled footprint for all machine steps, including stutters.
+Coder.System.OwnerFrames.grant	L2	theorem	integration	Projects current authority through rotation, branch revocation and all authority-preserving steps.
+Coder.System.OwnerFrames.launchKey	L1	definition	integration	Exposes the question and refusal count only from a ready slot.
+Coder.System.OwnerFrames.origin	L0	definition	integration	Projects the workspace, root, descriptor and conversation used for branch separation.
+Coder.System.OwnerFrames.outside	L3	theorem	integration	Proves noninterference outside successful write sets for every operational action.
+Coder.System.OwnerFrames.paidGate	L3	theorem	integration	Separates waiting response permission from actual source and fresh-stamp acceptance and proves mismatch stutters.
+Coder.System.OwnerFrames.payment	L3	theorem	integration	Inverts an accepted settlement to the exact retained answer, advance, journal extension and slot release.
+Coder.System.OwnerFrames.permission	L3	theorem	integration	Preserves independent action permission under its own read support, including unconditional edit admission implications.
+Coder.System.OwnerFrames.processed	L2	theorem	integration	Recovers the actual successful attempt and successor from the true processing label.
+Coder.System.OwnerFrames.replay	L3	theorem	integration	Establishes operational read support across successful and disabled actions on unrestricted states.
+Coder.System.OwnerFrames.replayStep	L3	theorem	integration	Transports the actual labeled step and equal written outputs to a second state agreeing on operational reads.
+Coder.System.OwnerFrames.responseReplay	L3	theorem	integration	Replays a waiting return with only the additional outcome-dependent refusal or stamp evidence.
+Coder.System.OwnerFrames.selected	L1	definition	integration	Projects the rotated, installed or unchanged selection for each processed or rejected label.
+Coder.System.OwnerFrames.sendPermission	L2	theorem	integration	Recovers bound grant coordinates from authority and uses slot and lifecycle key agreement to replay send permission.
+Coder.System.OwnerFrames.sendReplay	L3	theorem	integration	Replays launch using only current authority and the ready question and ordinal view.
+Coder.System.OwnerFrames.separate	L1	theorem	integration	Preserves the separation test under agreement of the relevant origin fields.
+Coder.System.OwnerFrames.settleReplay	L3	theorem	integration	Replays payment from the due answer, lifecycle, bill and journal without reading launch authority.
+Coder.System.OwnerFrames.settled	L3	theorem	integration	Realizes coherent payment as a settled lifecycle reply and exact lifetime impact for the appended answer.
+Coder.System.OwnerFrames.simulate	L3	theorem	integration	Relates every labeled ownership step to the local goal component including rejection and installation.
+Coder.System.OwnerFrames.slotAfter	L2	definition	integration	Identifies the exact outstanding slot including retained refusals, channel transitions and settlement release.
+Coder.System.OwnerFrames.slotView	L1	definition	integration	Exposes the open channel, question and refusal count for independent permission checks.
+Coder.System.OwnerFrames.stutter	L2	theorem	integration	Recovers failed attempt and exact state equality from the false processing label.
+Coder.System.OwnerFrames.vacant	L1	theorem	integration	Transfers slot vacancy across equal presence bits.
+Coder.System.OwnerFrames.waitingFor	L1	definition	integration	Extracts the precise exchange only from a waiting slot.
+Coder.System.OwnerFrames.writes	L1	definition	integration	Bounds the fields changed by successful actions, distinguishing command kinds and response outcomes.
+Coder.System.OwnerTrail.Explains	L3	predicate	integration	Relate an open slot to a reservation, every refusal and the unterminated suffix.
+Coder.System.OwnerTrail.atCut	L3	definition	integration	Compute selection and ownership after all proposals in a prefix.
+Coder.System.OwnerTrail.booked	L2	definition	integration	A settlement consumes only the pre-state answer.
+Coder.System.OwnerTrail.chain	L3	theorem	integration	Every permitted send follows its reservation and precisely numbered rejected exchanges.
+Coder.System.OwnerTrail.collect	L3	definition	integration	Sample accepted observations at their own pre-states while stepping every proposal.
+Coder.System.OwnerTrail.debt	L1	definition	integration	Read the retained paid response without inferring a debit from receipt.
+Coder.System.OwnerTrail.explain_step	L3	theorem	integration	Update the suffix using only admitted wire outcomes; settlement closes the slot.
+Coder.System.OwnerTrail.explain_suffix	L3	theorem	integration	Thread an arbitrary suffix through processing, including failed proposals.
+Coder.System.OwnerTrail.flight	L1	definition	integration	Extract the exact exchange still waiting for an outcome.
+Coder.System.OwnerTrail.history	L3	theorem	integration	Preserve the initial book and account for the initial and final unposted debts.
+Coder.System.OwnerTrail.locate	L3	theorem	integration	Locate an accepted observation at the actual prefix where its guard succeeded.
+Coder.System.OwnerTrail.ordered	L3	theorem	integration	Relate the ordered paid sequence to actual postings, retained answer and metered calls.
+Coder.System.OwnerTrail.paid	L2	definition	integration	Select the supplied paid payload, never the enclosing event label.
+Coder.System.OwnerTrail.pair	L1	definition	integration	Require a matching explicit decline after the selected retry predecessor.
+Coder.System.OwnerTrail.payment	L3	theorem	integration	Locate the earlier accepted response that supplied the outstanding debt.
+Coder.System.OwnerTrail.prior	L3	theorem	integration	An admitted response consumes the unmatched last send, not a fresh callback.
+Coder.System.OwnerTrail.protocol	L1	definition	integration	Keep reservation, send, response, settlement and branch events when viewing the protocol.
+Coder.System.OwnerTrail.provenance	L3	theorem	integration	Order permitted launch, source-matched response and one append in the same history.
+Coder.System.OwnerTrail.receipt	L3	theorem	integration	Recover reservation, refusal pairs, actual launch authority and paid settlement from a monitored book.
+Coder.System.OwnerTrail.returns	L2	definition	integration	Distinguish declined and uncertain outcomes from the source in a paid answer.
+Coder.System.OwnerTrail.sends	L1	definition	integration	Observe one physical launch, not a logical reservation.
+Coder.System.OwnerTrail.step	L3	theorem	integration	Transfer a retained answer into the ordered journal or preserve the posting boundary.
+Coder.System.OwnerTrail.tail	L1	definition	integration	Read the final source and outcome from the current channel, including uncertainty.
+Coder.System.OwnerTrail.transport	L3	theorem	integration	Preserve ordered outstanding wire obligations across one processed proposal.
+Coder.System.OwnerTrail.unique	L3	theorem	integration	Separate the due stamp from every posted identity.
+Coder.System.OwnerTrail.wire	L3	theorem	integration	Match consumed exchanges to launches in order, allowing one unreturned send.
 Coder.System.Ownership.Action	L2	type	integration	Describes proposals crossing the selection, lifecycle and reply boundaries.
 Coder.System.Ownership.Answer	L1	type	integration	Groups the attributed exchange, accounting basis, stamp, normalized payload and ordered tool labels for one accepted answer.
 Coder.System.Ownership.Binding	L1	type	integration	Packages the selected workspace, record, writer acquisition, descriptor, load and provider conversation without validating them.
@@ -5557,6 +5762,13 @@ Coder.System.RestartIsolation.step_iff	L2	theorem	first	Gives equivalent operati
 Coder.System.RestartIsolation.suffix	L4	theorem	confirmed	Extends any reachable multi-owner prefix through a schedule with per-owner restart and ledger preservation.
 Coder.System.RestartIsolation.two_owners	L4	theorem	confirmed	Links peer framing, both saved histories, send permission and cross-owner post exclusion in the restart product.
 Coder.System.RestartIsolation.witnesses	L4	theorem	confirmed	Exhibits diverging model histories, costs and next admission decisions after actual two-owner recovery and restarts.
+Coder.System.RetireReady.guard	L2	theorem	integration	Characterize exactly the state cut permitting retirement.
+Coder.System.RetireReady.park	L3	definition	integration	Apply the lifecycle stop only after discharging the retired local reservation.
+Coder.System.RetireReady.release	L1	definition	integration	Clear the local pending bit for a terminal segment, not a new start.
+Coder.System.RetireReady.release_valid	L2	theorem	integration	Dropping that bit preserves the remaining lifecycle constraints.
+Coder.System.RetireReady.retained_obligation	L2	theorem	integration	Protect waiting exchanges, uncertain outcomes and accepted debts from retirement.
+Coder.System.RetireReady.retire	L2	definition	integration	Permit terminal retirement only at an expired ready slot.
+Coder.System.RetireReady.stop	L3	theorem	integration	Derive no immediate launch or payment while preserving the selected book and spending.
 Coder.System.RetryPair.contend	L3	theorem	integration	Relate the pending second visit to contender stutters before any second reservation.
 Coder.System.RetryPair.key	L1	definition	integration	Name the peer acquisition separately from the prior writer.
 Coder.System.RetryPair.no_send	L2	theorem	integration	Relate terminal status to both ticket evaluators and saved submission refusal.
@@ -6699,6 +6911,35 @@ Coder.System.VisitLink.owner	L0	definition	mixed	Projects two configuration fiel
 Coder.System.VisitLink.row	L0	definition	mixed	Encodes one bridge entry as a keyed visit row, choosing agent from frame depth.
 Coder.System.VisitLink.sample	L1	definition	mixed	Constructs a static report fragment list without proving its path or charges.
 Coder.System.VisitLink.witness	L2	theorem	mixed	Evaluates the callback and report validator on matching, foreign-owner and shortened examples only.
+Coder.System.VisitOwner.Active	L2	predicate	integration	Require the exact current top-level Coder ask as the request source.
+Coder.System.VisitOwner.Aligned	L3	invariant	integration	Relate every question to an actual start and keep its source live until payment.
+Coder.System.VisitOwner.Checks.controls	L4	theorem	integration	Separate duplicate reservation, stale source, fresh admission and physical retry.
+Coder.System.VisitOwner.Checks.enter	L1	definition	integration	Offer a named admission.
+Coder.System.VisitOwner.Checks.exit	L1	definition	integration	Offer a normal visit close.
+Coder.System.VisitOwner.Checks.freshVisit	L1	definition	integration	Reuse the site with a second serial admission.
+Coder.System.VisitOwner.Checks.newQ	L1	definition	integration	Replace only the producer of the second request.
+Coder.System.VisitOwner.Checks.play	L2	definition	integration	Evaluate the synthetic invocation and writer from initialization.
+Coder.System.VisitOwner.Decision	L2	type	integration	Distinguish joint refusal from graph success and a processed writer verdict.
+Coder.System.VisitOwner.Input	L2	type	integration	Distinguish a graph observation from an independent writer proposal.
+Coder.System.VisitOwner.Joint	L2	type	integration	Hold one selected lineage alongside one invocation ledger.
+Coder.System.VisitOwner.admitted	L3	definition	integration	Extract outer admissions while stepping the complete proposal history.
+Coder.System.VisitOwner.apply	L3	definition	integration	Step the checked ledger or writer, blocking asynchronous graph progress while busy.
+Coder.System.VisitOwner.committed	L3	theorem	integration	Preserve the producer link under accepted attempts, retaining IDs across settlement.
+Coder.System.VisitOwner.decideAt	L2	definition	integration	Classify proposals before projecting away the other participant.
+Coder.System.VisitOwner.enabled	L2	definition	integration	Allow each live ask one reservation, with no selection changes in an invocation.
+Coder.System.VisitOwner.guard	L2	theorem	integration	Recover the active root and unused ID from the executable reservation check.
+Coder.System.VisitOwner.hostEvent	L2	definition	integration	Retain writer labels including rejected base proposals.
+Coder.System.VisitOwner.ids	L2	definition	integration	Read producer IDs of the journal and any retained outstanding request.
+Coder.System.VisitOwner.init	L2	definition	integration	Pair the initial writer with an empty invocation ledger.
+Coder.System.VisitOwner.labels	L2	theorem	integration	Prove that the filtered visit IDs preserve every journal position when all sources are labeled.
+Coder.System.VisitOwner.move	L2	definition	integration	Make a refused outer proposal an explicit stutter.
+Coder.System.VisitOwner.one_answer	L3	theorem	integration	One admitted visit cannot pay for distinct answers even with different exchange metadata.
+Coder.System.VisitOwner.payment	L3	theorem	integration	Bind all charged sources to admitted visits and recover the exact settlement journal and bill.
+Coder.System.VisitOwner.preserve	L3	theorem	integration	Maintain alignment across graph and writer transitions including ordinary rejections.
+Coder.System.VisitOwner.producer	L2	definition	integration	Read a numeric producer key after accounting separately for missing labels.
+Coder.System.VisitOwner.projections	L3	theorem	integration	Recover the actual ledger and selected writer by separate replay of the same history.
+Coder.System.VisitOwner.start	L3	theorem	integration	Construct initial alignment rather than assuming a valid prior trace.
+Coder.System.VisitOwner.vmEvent	L2	definition	integration	Retain graph labels in their original order.
 Coder.System.VisitReplay.Sample	L1	type	mixed	Local replay accumulator for session state, item and transport counters.
 Coder.System.VisitReplay.Samples	L0	definition	mixed	Alias for site sample triples.
 Coder.System.VisitReplay.Schedule	L0	type	mixed	Input tuple for budget, limit, retry and optional completion position.
@@ -7348,6 +7589,7 @@ Coder.foregroundScreen	L4	definition	integration	Enumerate native and reviewed g
 Coder.foregroundVeto	L4	definition	integration	Collect both successful and refused observation rows for the live text profile.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.
 Coder.forkCustody	L4	definition	integration	Predict branch custody observations on two controllers and four price and cap cases.
+Coder.forkOrdinal	L4	definition	integration	Enumerate two interruption points for the native and reviewed graph controllers.
 Coder.frameWrites	L2	definition	uniform	Accumulates requested and actual writes, cells and time across repeated frames and cursor changes.
 Coder.framing	L1	definition	uniform	Reassembles one line at selected cut positions with a bounded interchunk wait.
 Coder.fullActivationLimit	L2	definition	mixed	Enumerates interpreter fuel outcomes and event positions without checking a separate host ledger.

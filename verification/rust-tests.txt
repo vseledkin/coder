@@ -665,6 +665,7 @@ core agent::tool_cut::goal::goal_handoff goalHandoff
 core agent::tool_cut::goal::restart_isolation restartIsolation
 core agent::tool_cut::goal::pending_image pendingImage
 core agent::tool_cut::goal::pending_fork pendingFork
+core agent::tool_cut::goal::fork_ordinal forkOrdinal
 core agent::tool_cut::goal::save_return saveReturn
 core agent::tool_cut::interrupted_tool sigilToolCut
 core sigil_manual::explicit_retry sigilManualSession
