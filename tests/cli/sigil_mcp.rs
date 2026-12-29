@@ -114,12 +114,28 @@ fn prompt(f: &Fixture, peer: &mut Peer, sid: &str, turn: u64, requests: &mut usi
 }
 
 fn setup(graph: bool) -> (Fixture, &'static [&'static str], Peer, String, Value) {
+    editor(graph, None)
+}
+
+fn editor(
+    graph: bool,
+    cap: Option<u64>,
+) -> (Fixture, &'static [&'static str], Peer, String, Value) {
     let f = Fixture::new();
     let cwd = f.home.path().join("project");
     fs::create_dir(&cwd).unwrap();
-    let config = json!({"provider":"openai-responses","api_base":f.base,"auth":"none",
+    let mut config = json!({"provider":"openai-responses","api_base":f.base,"auth":"none",
         "model":MODEL,"stream":false,"session_titles":"off","mid_turn_steering":false,
         "project_instructions":false,"shell_environment_policy":{"inherit":"none"}});
+    let mut command = f.cmd(&[]);
+    if let Some(cap) = cap {
+        command.arg("--max-cost-usd").arg(format!("0.{cap:06}"));
+        config["status_line"] = json!(false);
+        config["progress_updates"] = json!(false);
+        config["unbounded_connection_retries"] = json!(false);
+        config["request_max_retries"] = json!(0);
+        config["stream_max_retries"] = json!(0);
+    }
     fs::write(f.home.path().join("config.json"), config.to_string()).unwrap();
     let args: &[&str] = if graph {
         &[
@@ -132,12 +148,12 @@ fn setup(graph: bool) -> (Fixture, &'static [&'static str], Peer, String, Value)
     } else {
         &["--context-policy", "full", "acp", "--allow-bash"]
     };
-    let start = || Peer::start(f.cmd(args));
+    command.args(args);
     let registration = |mode: &str| {
         json!({"cwd":cwd,"mcpServers":[{"name":"counter","command":"/bin/sh",
             "args":["-c",WORKER],"env":[{"name":"EDITOR_COUNTER_MODE","value":mode}]}]})
     };
-    let mut peer = start();
+    let mut peer = Peer::start(command);
     peer.send(2, "session/new", registration("fixture-original"));
     let sid = peer.until(2)["result"]["sessionId"]
         .as_str()
@@ -316,4 +332,674 @@ fn after_cancel() {
     let graph = run(true);
     assert_eq!(graph[..6], native[..6]);
     receipts::observe("sigilEditorReset.json", &[graph]);
+}
+
+// A cost rejection and a failure in submit can have the same RPC code and
+// zero new POSTs. Only the latter may have replaced the cancelled broker.
+mod renewal {
+    use super::*;
+    use nix::{sys::stat::Mode, unistd::mkfifo};
+    use sha2::{Digest, Sha256};
+    use std::{
+        io::ErrorKind,
+        os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+        path::{Path, PathBuf},
+        sync::mpsc,
+        time::Duration,
+    };
+    use wait_timeout::ChildExt;
+
+    const GATE: &str = "{ printf ready; IFS= read -r release; } < renewal-gate";
+    const WAIT: Duration = Duration::from_secs(10);
+    const QUOTE: u64 = 15_625;
+    const NEXT: &str = "next counter";
+    const RETRY: &str = "repaired counter";
+
+    #[derive(Debug, PartialEq, Eq, Clone, Copy)]
+    #[repr(u64)]
+    enum Reply {
+        End,
+        Reached,
+        Failed,
+        Cancelled,
+    }
+
+    fn usage(n: usize) -> Value {
+        json!({"input_tokens":40,"output_tokens":2,"cost_usd":0.015625,
+            "input_tokens_details":{"cached_tokens":if n == 1 {8} else {0},"cache_write_tokens":0}})
+    }
+
+    fn micros(cost: &Value) -> u64 {
+        (cost.as_f64().unwrap() * 1e6).round() as u64
+    }
+
+    fn digest(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    fn ordinal(line: &str) -> u64 {
+        let n = line.trim().strip_prefix("live-").unwrap().parse().unwrap();
+        assert!(n > 0);
+        n
+    }
+
+    // Keep the old inode allocated, even if the publisher replaces the file.
+    struct Marker {
+        pin: fs::File,
+        contents: String,
+        socket: String,
+        present: bool,
+    }
+
+    impl Marker {
+        fn read(dir: &Path) -> Self {
+            let pin = fs::File::open(dir.join(".state/acp-mcp.json")).unwrap();
+            let contents = std::io::read_to_string(&pin).unwrap();
+            let mut value: Value = serde_json::from_str(&contents).unwrap();
+            let socket = value["socket"].take().as_str().unwrap().to_owned();
+            assert!(
+                !socket.is_empty()
+                    && value["names"] == json!(["counter"])
+                    && value["removed"] == json!([])
+            );
+            check_private(&value, &socket);
+            let present = match fs::symlink_metadata(&socket) {
+                Ok(meta) => {
+                    assert!(meta.file_type().is_socket());
+                    true
+                }
+                Err(e) => {
+                    assert_eq!(e.kind(), ErrorKind::NotFound);
+                    false
+                }
+            };
+            Self {
+                pin,
+                contents,
+                socket,
+                present,
+            }
+        }
+        fn identity(&self) -> (u64, u64) {
+            let meta = self.pin.metadata().unwrap();
+            (meta.dev(), meta.ino())
+        }
+        fn same(&self, other: &Self) -> bool {
+            self.identity() == other.identity() && self.contents == other.contents
+        }
+    }
+
+    fn records(path: PathBuf) -> Vec<Value> {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect()
+    }
+
+    #[derive(PartialEq)]
+    struct Image {
+        journal: Vec<Value>,
+        trace: Vec<Value>,
+        meta: Value,
+        history: Value,
+        messages: Value,
+    }
+
+    impl Image {
+        fn events(&self, kind: &str) -> Vec<&Value> {
+            self.journal.iter().filter(|e| e["type"] == kind).collect()
+        }
+        // Both error paths have opened the session, but neither submitted text.
+        fn only_resume(&self, before: &Self) -> bool {
+            matches!(self.journal.strip_prefix(before.journal.as_slice()), Some([e]) if e["type"]=="session" && e["resumed"]==true)
+                && self.trace == before.trace
+                && self.meta == before.meta
+                && self.history == before.history
+                && self.messages == before.messages
+        }
+        fn settled(&self, graph: bool, calls: usize) {
+            let usage_rows = self.events("usage");
+            assert_eq!(usage_rows.len(), calls);
+            assert_eq!(self.events("model_call").len(), calls);
+            assert_eq!(self.trace.len(), 2 * calls);
+            let mut stamps = HashSet::new();
+            for (i, row) in usage_rows.iter().enumerate() {
+                let n = i + 1;
+                let ask = &self.trace[2 * i];
+                let answer = &self.trace[2 * i + 1];
+                let expected = usage(n);
+                assert!(ask["kind"] == "request" && ask["turn"] == n && ask["n"] == n);
+                assert!(answer["kind"] == "response" && answer["n"] == n && answer["ok"] == true);
+                assert!(answer["usage"] == expected && row["request"] == n && row["turn"] == n);
+                let id = row["billing_id"].as_str().unwrap();
+                assert!(!id.is_empty() && stamps.insert(id));
+                for key in ["input_tokens", "output_tokens", "cost_usd"] {
+                    assert!(row[key] == expected[key]);
+                }
+                for key in ["cached_tokens", "cache_write_tokens"] {
+                    assert!(row[key] == expected["input_tokens_details"][key]);
+                }
+                assert!(row["provider_cost_usd"] == expected["cost_usd"]);
+                for key in ["usage_complete", "cost_known", "cache_measured"] {
+                    assert!(row[key] == true);
+                }
+            }
+            let m = &self.meta;
+            assert!(m["status"] == "idle" && m["model_calls"] == calls && m["turn"] == calls);
+            assert!(m["last_billing_id"] == usage_rows.last().unwrap()["billing_id"]);
+            assert!(m["input_tokens"] == 40 * calls && m["output_tokens"] == 2 * calls);
+            assert!(m["cached_tokens"] == 8 && m["cache_write_tokens"] == 0);
+            assert!(
+                m["cost_known"] == true
+                    && m["usage_complete"] == true
+                    && m["billing_receipt"].is_null()
+            );
+            assert_eq!(micros(&m["cost_usd"]), calls as u64 * QUOTE);
+            assert_eq!(m["cost_limit_extra_usd"].as_f64(), Some(0.0));
+            let mut order =
+                String::from("user model_call tool_start tool_end tool_start tool_end usage");
+            if graph {
+                order.push_str(" sigil_graph");
+            }
+            order.push_str(" interrupt result");
+            if calls > 1 {
+                order.push_str(
+                    " user model_call tool_start tool_end usage model_call assistant usage",
+                );
+                if graph {
+                    order.push_str(" sigil_graph");
+                }
+                order.push_str(" result");
+            }
+            let types = self
+                .journal
+                .iter()
+                .map(|e| e["type"].as_str().unwrap())
+                .filter(|&k| k != "session");
+            assert!(types.eq(order.split_whitespace()));
+            for (i, event) in self.events("sigil_graph").iter().enumerate() {
+                assert!(event["exit"] == if i == 0 { "LoopbackFailure" } else { "success" });
+                assert!(event["revision"] == digest(&fs::read(PROGRAM).unwrap()));
+            }
+            assert!(self.events("result")[0]["status"] == "interrupted");
+            if calls > 1 {
+                assert!(self.events("result")[1]["status"] == "done");
+            }
+        }
+    }
+
+    struct Trial<'a> {
+        f: &'a Fixture,
+        peer: Peer,
+        sid: String,
+        dir: PathBuf,
+        original: Marker,
+        posts: usize,
+        tool_ids: HashSet<String>,
+        repair: bool,
+    }
+
+    impl Trial<'_> {
+        fn read(&self, file: &str) -> Value {
+            serde_json::from_slice(&fs::read(self.dir.join(file)).unwrap()).unwrap()
+        }
+        fn trace(&self) -> Vec<Value> {
+            records(
+                self.f
+                    .home
+                    .path()
+                    .join(format!("trace/{}/requests.jsonl", self.sid)),
+            )
+        }
+        fn image(&self) -> Image {
+            assert!(self.f.server.try_recv().unwrap().is_none());
+            Image {
+                journal: records(self.dir.join("log/journal.jsonl")),
+                trace: self.trace(),
+                meta: self.read(".state/meta.json"),
+                history: self.read("transcript.json"),
+                messages: self.read("messages.json"),
+            }
+        }
+        fn prompt(&mut self, id: u64, question: &str) {
+            self.peer.send(
+                id,
+                "session/prompt",
+                json!({"sessionId":self.sid,"prompt":[{"type":"text","text":question}]}),
+            );
+        }
+        fn frame(&self) -> Value {
+            let msg = self.peer.rx.recv_timeout(WAIT).unwrap();
+            assert!(msg["jsonrpc"] == "2.0");
+            msg
+        }
+        fn result(&self, id: u64) -> Reply {
+            let msg = self.frame();
+            assert!(msg["id"] == id && msg.get("method").is_none());
+            if let Some(error) = msg.get("error") {
+                assert!(msg.get("result").is_none() && error["code"] == -32603);
+                match error["message"].as_str().unwrap() {
+                    "Session cost limit reached." => Reply::Reached,
+                    "Coder could not complete this turn." => Reply::Failed,
+                    _ => panic!("unexpected ACP error"),
+                }
+            } else {
+                match msg["result"]["stopReason"].as_str().unwrap() {
+                    "end_turn" => Reply::End,
+                    "cancelled" => Reply::Cancelled,
+                    _ => panic!("unexpected ACP stop"),
+                }
+            }
+        }
+        fn update(&self, kind: &str) -> Value {
+            let mut msg = self.frame();
+            assert!(
+                msg.get("id").is_none()
+                    && msg["method"] == "session/update"
+                    && msg["params"]["sessionId"] == self.sid
+            );
+            let event = msg["params"]["update"].take();
+            assert!(event["sessionUpdate"] == kind);
+            event
+        }
+        fn start(&mut self, cmd: &str) -> String {
+            let event = self.update("tool_call");
+            assert!(event["status"] == "in_progress" && event["rawInput"]["command"] == cmd);
+            let id = event["toolCallId"].as_str().unwrap().to_owned();
+            assert!(!id.is_empty() && self.tool_ids.insert(id.clone()));
+            id
+        }
+        fn output(&self, id: &str, status: &str) -> String {
+            // Progress is cumulative and may arrive in more than one read.
+            let mut prefix = String::new();
+            loop {
+                let event = self.update("tool_call_update");
+                assert!(event["toolCallId"] == id);
+                let value = event["content"][0]["content"]["text"].as_str().unwrap();
+                if event["status"] == status && (status != "in_progress" || value == "ready") {
+                    return value.to_owned();
+                }
+                assert!(
+                    event["status"] == "in_progress"
+                        && value.starts_with(&prefix)
+                        && value.len() > prefix.len()
+                );
+                prefix = value.to_owned();
+            }
+        }
+        fn exchange(&mut self, mut response: Value) -> Value {
+            let mut req = self.f.request("/responses");
+            assert!(
+                req.method() == &tiny_http::Method::Post && header(&req, "Authorization").is_none()
+            );
+            let provider = uuid::Uuid::parse_str(header(&req, "session_id").unwrap()).unwrap();
+            let mut raw = Vec::new();
+            req.as_reader().read_to_end(&mut raw).unwrap();
+            let body: Value = serde_json::from_slice(&raw).unwrap();
+            self.posts += 1;
+            let trace = self.trace();
+            let ask = trace.last().unwrap();
+            assert!(
+                ask["kind"] == "request"
+                    && ask["n"] == self.posts
+                    && ask["bytes"] == raw.len()
+                    && ask["sha"] == digest(&raw)
+            );
+            assert!(
+                body["prompt_cache_key"] == provider.simple().to_string()
+                    && body["prompt_cache_key"] == self.read(".state/meta.json")["session_id"]
+            );
+            assert!(
+                body["model"] == MODEL
+                    && body["stream"] == false
+                    && body["store"] == false
+                    && body["tools"].as_array().unwrap().len() == 1
+                    && body["tools"][0]["name"] == "bash"
+            );
+            assert!(body["input"] == self.read("transcript.json")["items"]);
+            if self.repair && self.posts > 1 {
+                assert!(!body.to_string().contains(NEXT));
+            }
+            let active = Marker::read(&self.dir);
+            assert!(active.present);
+            check_private(&body, &self.original.socket);
+            check_private(&body, &active.socket);
+            let info = self.read("session.json");
+            assert!(info["acp_mcp_names"] == json!(["counter"]));
+            for value in [
+                &info,
+                &self.read("config.json"),
+                &self.f.read("config.json"),
+            ] {
+                check_private(value, &active.socket);
+            }
+
+            response["usage"] = usage(self.posts);
+            reply(req, 200, response);
+            body["input"].as_array().unwrap().last().unwrap().clone()
+        }
+        fn count(&mut self, question: &str) -> u64 {
+            let first = self.posts == 0;
+            let exe = env!("CARGO_BIN_EXE_coder").replace('\'', "'\"'\"'");
+            let command = format!("'{exe}' mcp call counter next");
+            let mut response = bash(&command);
+            response["output"][0]["call_id"] = json!(if first { "initial" } else { "again" });
+            if first {
+                response["output"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(bash(GATE)["output"][0].take());
+            }
+            let user = self.exchange(response);
+            assert!(user["role"] == "user");
+            let content = user["content"][0]["text"].as_str().unwrap();
+            if first {
+                assert!(
+                    content.contains("Available servers:\n- counter\n")
+                        && content.trim_end().ends_with(question)
+                );
+            } else {
+                assert!(content == question);
+            }
+            let id = self.start(&command);
+            ordinal(&self.output(&id, "completed"))
+        }
+        fn finish(&mut self, id: u64, question: &str) -> (Reply, u64) {
+            let count = self.count(question);
+            let output = self.exchange(text("done"));
+            assert!(output["type"] == "function_call_output" && output["call_id"] == "again");
+            assert!(self.update("agent_message_chunk")["content"]["text"] == "done");
+            let result = self.result(id);
+            // Done is sent only after the worker has released its session.
+            let image = self.image();
+            let end = image.events("tool_end").pop().unwrap();
+            assert!(
+                end["call_id"] == "again"
+                    && end["exit_code"] == 0
+                    && end["result"] == output["output"]
+            );
+            let line = end["result"].as_str().unwrap().lines().next().unwrap();
+            assert_eq!(ordinal(line), count);
+            (result, count)
+        }
+        fn probe(&self) -> u64 {
+            // A real session-bound CLI client, not an ACP prompt. This consumes
+            // one count on a live worker and must never start a broker itself.
+            let mut child = self
+                .f
+                .cmd(&["mcp", "call", "counter", "next", "--timeout", "5"])
+                .env("CODER_SESSION", &self.dir)
+                .spawn()
+                .unwrap();
+            if child.wait_timeout(WAIT).unwrap().is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("counter stalled");
+            }
+            let out = child.wait_with_output().unwrap();
+            if out.status.success() {
+                ordinal(std::str::from_utf8(&out.stdout).unwrap())
+            } else {
+                assert!(
+                    out.status.code() == Some(1)
+                        && out.stdout.is_empty()
+                        && String::from_utf8_lossy(&out.stderr)
+                            .contains("Please reconnect the ACP client")
+                );
+                0
+            }
+        }
+    }
+
+    struct Cancellation {
+        initial: u64,
+        pending: bool,
+        cancelled: bool,
+        stale: Marker,
+        paid: Image,
+    }
+
+    fn cancel(t: &mut Trial<'_>, graph: bool) -> Cancellation {
+        // The group opens the FIFO before printing. A silent writer prevents EOF.
+        let gate = t.f.home.path().join("project/renewal-gate");
+        mkfifo(&gate, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NONBLOCK)
+            .open(&gate)
+            .unwrap();
+        let writer = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(nix::libc::O_NONBLOCK)
+            .open(&gate)
+            .unwrap();
+        t.prompt(3, "hold counter");
+        let initial = t.count("hold counter");
+        assert_eq!(initial, 1);
+        let tool = t.start(GATE);
+        assert!(t.output(&tool, "in_progress") == "ready");
+        let cue = Marker::read(&t.dir);
+        assert!(cue.same(&t.original) && cue.present);
+        let saved = t.read(".state/pending.json");
+        let stamp = &saved["stamp"]["id"];
+        let pending = saved["usage"] == usage(1) && stamp.as_str().is_some_and(|s| !s.is_empty());
+        assert!(pending);
+        let held = t.image();
+        assert_eq!(held.events("user").len(), 1);
+        assert_eq!(held.events("model_call").len(), 1);
+        let starts = held.events("tool_start");
+        assert_eq!(starts.len(), 2);
+        assert!(starts[0]["call_id"] == "initial" && starts[1]["call_id"] == "edit");
+        let ends = held.events("tool_end");
+        assert_eq!(ends.len(), 1);
+        assert!(ends[0]["call_id"] == "initial" && ends[0]["exit_code"] == 0);
+        assert!(held.trace.len() == 2 && held.trace[1]["ok"] == true);
+        assert!(held.trace[1]["usage"] == saved["usage"] && held.events("usage").is_empty());
+        assert!(held.meta["model_calls"] == 0 && micros(&held.meta["cost_usd"]) == 0);
+        let tail = saved["tail"].as_array().unwrap();
+        assert_eq!(tail.len(), 4);
+        for i in 0..2 {
+            assert!(
+                tail[i]["type"] == "function_call" && tail[i]["call_id"] == starts[i]["call_id"]
+            );
+            assert!(
+                tail[i + 2]["type"] == "function_call_output"
+                    && tail[i + 2]["call_id"] == tail[i]["call_id"]
+            );
+        }
+        assert!(tail[2]["output"] == ends[0]["result"]);
+        assert!(tail[2]["output"].as_str().unwrap().starts_with("live-1\n"));
+        let missing = tail[3]["output"].as_str().unwrap();
+        assert!(missing.starts_with("[harness] Interrupted before"));
+        t.peer.send(0, "session/cancel", json!({"sessionId":t.sid}));
+        assert!(t.output(&tool, "failed") == "bash: Interrupted");
+        let cancelled = t.result(3) == Reply::Cancelled;
+        assert!(cancelled);
+        drop((reader, writer));
+        let stale = Marker::read(&t.dir);
+        assert!(stale.same(&t.original) && !stale.present);
+        let paid = t.image();
+        paid.settled(graph, 1);
+        assert!(paid.journal.starts_with(&held.journal) && paid.trace == held.trace);
+        assert!(
+            paid.events("usage")[0]["billing_id"] == *stamp
+                && !t.dir.join(".state/pending.json").try_exists().unwrap()
+        );
+        let items = paid.history["items"].as_array().unwrap();
+        let end = paid.events("tool_end")[1];
+        assert!(
+            end["call_id"] == "edit"
+                && end["exit_code"].is_null()
+                && end["result"] == "bash: Interrupted"
+        );
+        assert!(items.len() == 6 && items[1..4] == tail[..3]);
+        assert!(items[4]["output"] == end["result"] && items[4]["call_id"] == "edit");
+        let note = "[harness] the user interrupted your previous turn.";
+        assert!(items[5]["role"] == "developer" && items[5]["content"][0]["text"] == note);
+
+        Cancellation {
+            initial,
+            pending,
+            cancelled,
+            stale,
+            paid,
+        }
+    }
+
+    pub(super) fn run(graph: bool, cap: u64, wrong: bool) -> [u64; 16] {
+        let (f, _, peer, sid, _) = editor(graph, Some(cap));
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert!(peer.events.is_empty());
+        let dir = f.home.path().join("sessions").join(&sid);
+        let original = Marker::read(&dir);
+        assert!(original.present);
+        let mut t = Trial {
+            f: &f,
+            peer,
+            sid,
+            dir,
+            original,
+            posts: 0,
+            tool_ids: HashSet::new(),
+            repair: wrong,
+        };
+        let Cancellation {
+            initial,
+            pending,
+            cancelled,
+            stale,
+            paid,
+        } = cancel(&mut t, graph);
+
+        // A regular object passes layout checks, but submit requires an array.
+        let index = t.dir.join("messages.json");
+        let bytes = fs::read(&index).unwrap();
+        if wrong {
+            fs::write(&index, b"{}").unwrap();
+        }
+        let before = t.image();
+        if wrong {
+            assert!(before.messages == json!({}));
+        } else {
+            assert!(before == paid);
+        }
+        let posts = t.posts;
+        assert_eq!(posts, 1);
+        let room = cap > QUOTE;
+        t.prompt(4, NEXT);
+        let (reply4, mut next) = if room && !wrong {
+            t.finish(4, NEXT)
+        } else {
+            (t.result(4), 0)
+        };
+        let current = Marker::read(&t.dir);
+        let after = t.image();
+        let changed = current.identity() != t.original.identity();
+        let posts4 = t.posts - posts;
+        let usage4 = after.events("usage").len() - before.events("usage").len();
+        assert_eq!(changed, room);
+        assert_eq!(current.present, room);
+        if !room {
+            assert!(current.same(&stale));
+        }
+        if room && !wrong {
+            assert_eq!((reply4, next, posts4, usage4), (Reply::End, 1, 2, 2));
+        } else {
+            assert_eq!(reply4, if room { Reply::Failed } else { Reply::Reached });
+            assert!(after.only_resume(&before) && posts4 == 0 && usage4 == 0);
+        }
+        if wrong {
+            fs::write(&index, &bytes).unwrap();
+            assert!(fs::read(&index).unwrap() == bytes);
+        }
+        let restored = t.image();
+        if wrong {
+            assert!(restored.only_resume(&paid));
+        }
+        let probe = t.probe();
+        // Fresh worker after failed submit; normal success already consumed one.
+        let expected = match (room, wrong) {
+            (false, _) => 0,
+            (true, true) => 1,
+            (true, false) => 2,
+        };
+        assert_eq!(probe, expected);
+        assert!(t.image() == restored);
+        if room && wrong {
+            t.prompt(5, RETRY);
+            let (reply5, count) = t.finish(5, RETRY);
+            assert_eq!((reply5, count), (Reply::End, 2));
+            next = count;
+        }
+        let final_state = t.image();
+        if wrong || !room {
+            let observed = json!([
+                final_state.history,
+                final_state.meta,
+                final_state.messages,
+                final_state.journal
+            ]);
+            assert!(!observed.to_string().contains(NEXT));
+        }
+        assert!(final_state.journal.starts_with(&paid.journal));
+        assert!(final_state.trace.starts_with(&paid.trace));
+        assert!(final_state.meta["session_id"] == paid.meta["session_id"]);
+        final_state.settled(graph, t.posts);
+        assert_eq!(micros(&final_state.meta["cost_usd"]), cap);
+        assert!(!t.dir.join(".state/pending.json").try_exists().unwrap());
+        let binding = Marker::read(&t.dir);
+        assert!(binding.same(&current) && binding.present == current.present);
+        t.prompt(6, "denied counter");
+        let denied = t.result(6) == Reply::Reached;
+        let last = Marker::read(&t.dir);
+        let preserved = denied
+            && binding.same(&last)
+            && binding.present == last.present
+            && t.image().only_resume(&final_state);
+        assert!(preserved);
+        // Keep the real receiver alive while Peer closes stdin and reaps ACP.
+        let rx = std::mem::replace(&mut t.peer.rx, mpsc::channel().1);
+        drop(t.peer);
+        assert!(matches!(
+            rx.recv_timeout(WAIT),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        assert!(f.server.try_recv().unwrap().is_none());
+        [
+            graph.into(),
+            cap,
+            wrong.into(),
+            initial,
+            pending.into(),
+            cancelled.into(),
+            stale.present.into(),
+            micros(&paid.meta["cost_usd"]),
+            reply4 as u64,
+            changed.into(),
+            current.present.into(),
+            posts4 as u64,
+            usage4 as u64,
+            probe,
+            next,
+            preserved.into(),
+        ]
+    }
+}
+
+#[test]
+fn renewal_spending() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for cap in [15_625, 46_875] {
+            for wrong in [false, true] {
+                rows.push(renewal::run(graph, cap, wrong));
+            }
+        }
+    }
+    assert_eq!(rows.len(), 8);
+    receipts::observe("editorRenewal.json", &rows);
 }

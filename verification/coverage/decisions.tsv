@@ -3512,6 +3512,51 @@ Coder.System.EditorCycle.reaped	L3	theorem	integration	Composes worker admission
 Coder.System.EditorCycle.repeatId	L2	definition	integration	Reuses the same released RPC with distinct successive pin samples.
 Coder.System.EditorCycle.run	L3	definition	integration	Threads accepted renewal rounds from the checked cancellation prefix, stopping at refusal.
 Coder.System.EditorCycle.unpriced	L3	theorem	integration	Transfers missing price and exact calls from the live editor trace to the slot spending check.
+Coder.System.EditorPaidReplay.Suffix	L3	relation	integration	Builds sequences of completed prompts and local probes under one policy and controller.
+Coder.System.EditorPaidReplay.after_cancel	L3	theorem	integration	Starting at the held second tool, the interruption and any completed suffix retain the same wire and billing order.
+Coder.System.EditorPaidReplay.answered	L3	theorem	integration	Each returned priced exchange extends the paired history with its own input and receipt.
+Coder.System.EditorPaidReplay.ask	L2	definition	integration	Supplies the next priced peer response to a controller step.
+Coder.System.EditorPaidReplay.contrast	L4	theorem	integration	Checks equal traffic with opposite service availability and distinguishes the two invocation orders.
+Coder.System.EditorPaidReplay.cue	L3	definition	integration	Opens the first priced prompt and holds its second tool before cancellation.
+Coder.System.EditorPaidReplay.lease	L1	definition	integration	Pins one synthetic registered session with distinct owner and marker coordinates.
+Coder.System.EditorPaidReplay.opened	L2	definition	integration	Acquires the original editor chat with one registered counter.
+Coder.System.EditorPaidReplay.ordered	L3	theorem	integration	Each successful worker contributes two more ordered pairs, retaining all earlier pairs across probes and failures.
+Coder.System.EditorPaidReplay.paid_cut	L4	theorem	integration	Exhibits a cancelled history for either cap, including refusal to start over unpaid debt.
+Coder.System.EditorPaidReplay.prompt	L3	definition	integration	Distinguishes spending refusal, strict local submission failure and a successful two-exchange worker.
+Coder.System.EditorPaidReplay.ready	L3	definition	integration	Supplies matching boundary observations for the current publication generation.
+Coder.System.EditorPaidReplay.receipt	L2	definition	integration	Uses the shared pricing rule to normalize the supplied binary-exact quote and measured inputs.
+Coder.System.EditorPaidReplay.refused	L3	theorem	integration	Reached spending preserves every modeled field for either submission shape.
+Coder.System.EditorPaidReplay.row	L4	definition	integration	Projects the paired cancellation, fault, local probe, repair and final spending observations.
+Coder.System.EditorPaidReplay.starts	L3	theorem	integration	Constructs a one-answer reference history from successful execution at the held-tool cue.
+Coder.System.EditorPaidReplay.strict_failure	L3	theorem	integration	Post-admission submission failure exposes a new usable generation without a charge or POST.
+Coder.System.EditorPaidReplay.worker	L3	theorem	integration	A completed prompt pays for two responses on success and no responses on either local error.
+Coder.System.EditorPayment.Balanced	L3	invariant	integration	Requires the full meter fold and one wire entry per charged or retained reply.
+Coder.System.EditorPayment.Corresponds	L3	invariant	integration	Requires ordered wire and charge projections, not merely equal totals or cardinalities.
+Coder.System.EditorPayment.History	L3	relation	integration	Generates accounting histories with fixed spending policy and independently tracked response pairs.
+Coder.System.EditorPayment.Pairing	L2	definition	integration	Couples a routed request to the receipt supplied for the same answered exchange.
+Coder.System.EditorPayment.State	L1	type	integration	Stores the editor trace, ordered settled receipts and optional unsettled reply.
+Coder.System.EditorPayment.admissible	L3	theorem	integration	A cap requires a known protected subtotal strictly below its limit.
+Coder.System.EditorPayment.admission	L2	definition	integration	Maps the idle chat to the existing ACP spending guard at a worker boundary.
+Coder.System.EditorPayment.authorized	L3	theorem	integration	Derives grant, prior identity, admission and branch-specific obligations from a successful preparation.
+Coder.System.EditorPayment.batch_order	L3	theorem	integration	Both calls precede the two saved outputs and interruption note while one receipt is paid once.
+Coder.System.EditorPayment.before_renewal	L3	theorem	integration	Admission implies all prior answers are paid and the same meter satisfies the fixed cap.
+Coder.System.EditorPayment.exact_history	L3	theorem	integration	Proves the two ordered projections by induction through every admitted accounting event.
+Coder.System.EditorPayment.hold	L2	definition	integration	Advances from the first counter result to the second tool of the same response.
+Coder.System.EditorPayment.interrupt	L3	definition	integration	Combines the editor cancellation step with posting the retained charge.
+Coder.System.EditorPayment.interrupted	L3	theorem	integration	Reaping an interrupted tool drops the broker but pays once, even under repeated cancellation.
+Coder.System.EditorPayment.meter	L2	definition	integration	Recomputes the ledger from the ordered normalized receipts.
+Coder.System.EditorPayment.ordinal	L2	definition	integration	Reads the number of invocations on this broker generation.
+Coder.System.EditorPayment.ownership	L3	theorem	integration	Publication preserves the wire, saved conversation and accounting while rotating only after a drop.
+Coder.System.EditorPayment.payment	L3	theorem	integration	Paying a debt preserves balance and repeating the operation has no effect.
+Coder.System.EditorPayment.prepare	L3	definition	integration	Checks the prior pin and spending before accepting a replacement or keeping a live binding.
+Coder.System.EditorPayment.probe	L2	definition	integration	A separate local invocation advances a live counter, otherwise reports no service.
+Coder.System.EditorPayment.probe_frame	L3	theorem	integration	Local invocation preserves the generation, availability, ledger, transcript and wire traffic.
+Coder.System.EditorPayment.publish	L2	definition	integration	Installs a fresh broker generation with no invocations on this lease.
+Coder.System.EditorPayment.receive	L3	definition	integration	Couples the lease and spending checks to a controller exchange that returns a retained receipt.
+Coder.System.EditorPayment.received	L3	theorem	integration	A successful controller exchange appends one input and creates debt without posting it.
+Coder.System.EditorPayment.same_answer	L3	theorem	integration	The second tool keeps the same wire history, settled ledger and outstanding debt.
+Coder.System.EditorPayment.settle	L2	definition	integration	Consumes one debt without a second send or change to the editor chat.
+Coder.System.EditorPayment.socket	L2	definition	integration	Observes availability of the broker for the held lease.
 Coder.System.EditorReplay.book	L2	definition	integration	Constructs the addressed serial-zero debit carrying the profile receipt of its target.
 Coder.System.EditorReplay.cap	L0	definition	integration	Supplies the fixed synthetic cap in normalized ledger units.
 Coder.System.EditorReplay.counts	L0	definition	integration	Encodes two synthetic cache partitions including short and extended writes.
@@ -3541,6 +3586,17 @@ Coder.System.EditorSlot.post	L2	definition	integration	Checks a live unpaid seri
 Coder.System.EditorSlot.posted	L2	theorem	integration	Maintains the inherited ledger, occupied ID and completion prefix and rules out a second debit before release.
 Coder.System.EditorSlot.spent	L1	definition	integration	Publishes the protected chat subtotal only while the ledger remains priced.
 Coder.System.EditorSlot.started	L2	theorem	integration	Preserves the inherited chat contract on idle admission, installing the requested ID without changing the bill.
+Coder.System.EditorWitness.big	L1	definition	integration	Fixes the spending cap at the price of three answers.
+Coder.System.EditorWitness.cache	L4	theorem	integration	Checks the full read and write partitions, outputs, posted charges and provider quotes on all three answers.
+Coder.System.EditorWitness.cut	L2	definition	integration	Reaps the interrupted second tool and posts the first receipt.
+Coder.System.EditorWitness.final	L2	definition	integration	Runs a local probe and, only after local submission failure, retries the repaired worker.
+Coder.System.EditorWitness.held	L2	definition	integration	Projects the started worker before cancellation.
+Coder.System.EditorWitness.interleaved	L2	definition	integration	Deliberately misorders a completed counter output relative to the second call.
+Coder.System.EditorWitness.job	L2	definition	integration	Prepares a worker with the restored binding at the larger cap.
+Coder.System.EditorWitness.joined	L4	theorem	integration	Applies the general correspondence to both concrete three-answer histories.
+Coder.System.EditorWitness.larger	L4	theorem	integration	Constructs the successful suffix on both controllers and tests denial at exact spending.
+Coder.System.EditorWitness.order	L4	theorem	integration	The next request carries the saved batch in transcript order rather than notification order.
+Coder.System.EditorWitness.savedItems	L2	definition	integration	Describes both tool calls before the two saved outputs and interruption note.
 Coder.System.ExchangeAudit.blocked	L3	theorem	uniform	Joins physical exchange debits and final update to the actual lifecycle launch and blocking evidence.
 Coder.System.Exchanges.Legal	L3	predicate	integration	Hypothesis on a proposed future packet list and its admission checks, not guaranteed by a reached window.
 Coder.System.Exchanges.Open	L3	predicate	mixed	Dispatch guard combines active goal and spending permission, not a persistent fact.
@@ -7716,6 +7772,7 @@ Coder.drafts	L2	definition	uniform	Tracks entry, restoration, optional resubmiss
 Coder.duplicateCalls	L3	definition	uniform	Checks duplicate dispatch alongside a billed reply whose spending outcome controls further admission.
 Coder.earlyReply	L1	definition	uniform	Exercises the local send then receive protocol on a closed peer with supplied replies.
 Coder.economicRecovery	L2	definition	uniform	Exercises retries, duplicate tickets, installation and valid or corrupt reloads of session accounting.
+Coder.editorRenewal	L4	definition	integration	Enumerates both controllers, both caps and the two message-index shapes.
 Coder.effort	L1	definition	uniform	Computes the fitted preference for every requested rank under every menu subset, not evidence source precedence.
 Coder.effortPicker	L1	definition	uniform	Resolves a provider menu then selects its last element without simulating terminal interaction.
 Coder.effortSources	L1	definition	uniform	Resolves menu evidence by scope, reasoning permission and source freshness for each supplied case.

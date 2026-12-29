@@ -283,6 +283,12 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent.rs::check_cost", "-", "System.EditorConnection.stopped", "acpPriority"),
   ("src/acp.rs::Turn::run", "-", "System.EditorSlot.posted", "acpPriority"),
   ("src/acp.rs::serve", "-", "System.EditorReplay.windows", "acpPriority"),
+  ("src/acp.rs::Server::prompt", "-", "System.EditorPayment.before_renewal", "editorRenewal"),
+  ("src/mcp/editor.rs::Broker::start", "-", "System.EditorPayment.ownership", "editorRenewal"),
+  ("src/acp.rs::Turn::run", "-", "System.EditorPaidReplay.strict_failure", "editorRenewal"),
+  ("src/session.rs::Session::submit", "-", "System.EditorPaidReplay.contrast", "editorRenewal"),
+  ("src/acp.rs::serve", "-", "System.EditorPayment.interrupted", "editorRenewal"),
+  ("src/agent.rs::check_cost", "-", "System.EditorPaidReplay.refused", "editorRenewal"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

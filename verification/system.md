@@ -944,6 +944,47 @@ cache evidence. The worker source and serial describe the originating channel, n
 wire fields. The model assumes valid prompts, healthy local operations, one answered call per new worker
 and trustworthy routing. It does not establish OS identity, atomic sampling, fairness or Rust refinement.
 
+### Can a failed prompt replace a broker?
+
+Yes. A spending denial and a failure to read the message index can both report `-32603` with **no new
+provider request**. In the second case a replacement broker can already be live. A client should not
+infer the state of its editor tools from the error code or from an unchanged bill.
+
+[EditorPayment](Coder/System/EditorPayment.lean) uses the same protected meter for admission and
+payment. [EditorDispatch](Coder/System/EditorDispatch.lean) retains the answered exchange while two
+Bash tools run. Interrupting the second tool consumes that receipt once and drops the broker, not the
+published binding. The saved transcript lists both calls, then both outputs, then the interruption note.
+This differs from live progress order. The disk placeholder before cancellation is not a completed output.
+[EditorCorrespondence](Coder/System/EditorCorrespondence.lean) proves by induction
+that the ordered requests and their ordered receipts project from the same history. The only unposted
+receipt can be the last one. Successful preparation requires that all are posted. A local probe can
+advance the counter without advancing either accounting projection.
+[EditorPromptHistory](Coder/System/EditorPromptHistory.lean) connects these histories to the executable
+workers. Starting at the interrupted second tool, any sequence of completed worker projections and local
+probes with `n` successful prompts has exactly `1 + 2n` paired requests and charges in the same order.
+The first is the cancelled prompt's paid answer. Neither kind of local error adds a pair.
+
+[The Rust test](../tests/cli/sigil_mcp.rs) holds the second tool at a FIFO, joins the saved stamp to the
+interrupted posting, pins the old marker by file identity and checks the socket separately. Each local
+response supplies a $0.015625 quote, 40 input tokens (eight measured reads initially, then zero), no
+writes and two output tokens. [Independent predictions](Coder/System/EditorPaidReplay.lean) and
+[reachable contrasts](Coder/System/EditorRenewalCuts.lean) distinguish these cuts after cancellation:
+
+| Cap | Message index | Next reply | Marker / socket | New POSTs / charges | Local probe |
+|---|---|---|---|---|---|
+| $0.015625 | Either | Limit reached | Original / absent | 0 / 0 | Disconnected |
+| $0.046875 | Array | End turn | Replaced / present | 2 / 2 | Second invocation |
+| $0.046875 | Object | Turn failure | Replaced / present | 0 / 0 | First invocation |
+
+Restoring the array in the last case lets the model make the second invocation on the same broker.
+At the final cap denial neither binding nor charges change. Both native and reviewed Sigil Full matched
+all 128 fields across eight runs. [Separate Lean checks](Coder/System/EditorWitness.lean) distinguish the order of the next request and
+measured read counts even when prices agree. The accounting induction permits more action orders than the replay;
+it does not prove scheduling. Generations identify successful publications, not distinct socket strings.
+The check assumes a fixed lease, working local storage except for the deliberate index fault, successful
+publication and cancellation observed by both worker and server. It does not cover late cancellation,
+partial publication, arbitrary peer behavior or compiled Rust refinement.
+
 ### Selected writer and pending forks
 
 **Starting work and paying for work have different authority.** [System.State](Coder/System/Owners.lean) describes one selected writer, an accounted goal, a journal of attributed answers and at most one outstanding request. It starts with an empty bill, not an arbitrary imported session. The [identity register](coverage/identity.tsv) lists the owner, reuse, invalidation and fork rules for eleven coordinates. Run `python3 -B verification/coverage/identity.py --probe` to check reviewed source excerpts and declaration names. This detects drift; it does not establish reachability or authenticate an identity.

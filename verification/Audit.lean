@@ -104,6 +104,33 @@ end SourceCheck
 -- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.EditorPayment.payment,
+  ``System.EditorPayment.admissible,
+  ``System.EditorPayment.authorized,
+  ``System.EditorPayment.ownership,
+  ``System.EditorPayment.received,
+  ``System.EditorPayment.same_answer,
+  ``System.EditorPayment.interrupted,
+  ``System.EditorPayment.batch_order,
+  ``System.EditorPayment.probe_frame,
+  ``System.EditorPayment.exact_history,
+  ``System.EditorPayment.before_renewal,
+  ``System.EditorPaidReplay.answered,
+  ``System.EditorPaidReplay.starts,
+  ``System.EditorPaidReplay.refused,
+  ``System.EditorPaidReplay.strict_failure,
+  ``System.EditorPaidReplay.contrast,
+  ``System.EditorPaidReplay.paid_cut,
+  ``System.EditorPaidReplay.worker,
+  ``System.EditorPaidReplay.ordered,
+  ``System.EditorPaidReplay.after_cancel,
+  ``System.EditorWitness.larger,
+  ``System.EditorWitness.joined,
+  ``System.EditorWitness.order,
+  ``System.EditorWitness.cache]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.EditorSlot.empty,
   ``System.EditorSlot.started,
   ``System.EditorSlot.posted,
@@ -2588,6 +2615,15 @@ private partial def reachesPricing (env : Environment) (n : Name) : StateM NameS
 run_cmd Lean.Elab.Command.liftCoreM do
   let env ← getEnv
   let economic := [``Accounting.pricedCall, ``Pricing.call, ``Pricing.flat_rate,
+    ``System.EditorWitness.held, ``System.EditorWitness.cut, ``System.EditorWitness.job,
+    ``System.EditorWitness.final, ``System.EditorWitness.larger, ``System.EditorWitness.joined,
+    ``System.EditorWitness.order, ``System.EditorWitness.cache,
+    ``System.EditorPaidReplay.receipt, ``System.EditorPaidReplay.ask, ``System.EditorPaidReplay.cue,
+    ``System.EditorPaidReplay.prompt, ``System.EditorPaidReplay.row, ``editorRenewal,
+    ``System.EditorPaidReplay.answered, ``System.EditorPaidReplay.worker, ``System.EditorPaidReplay.Suffix,
+    ``System.EditorPaidReplay.ordered, ``System.EditorPaidReplay.after_cancel,
+    ``System.EditorPaidReplay.starts, ``System.EditorPaidReplay.strict_failure,
+    ``System.EditorPaidReplay.refused, ``System.EditorPaidReplay.contrast, ``System.EditorPaidReplay.paid_cut,
     ``System.EditorReplay.receipt, ``System.EditorReplay.book, ``System.EditorReplay.schedule,
     ``System.EditorReplay.windows, ``acpPriority, ``System.EditorChallenge.retarget,
     ``System.EditorChallenge.ordering, ``System.EditorChallenge.second, ``System.EditorChallenge.fresh,
