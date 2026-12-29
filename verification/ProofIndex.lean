@@ -121,6 +121,7 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session/billing.rs::Session::recover_receipt", "-", "System.Lineage.repaired", "mixedRecovery"),
   ("src/session.rs::Session::merge_turn", "-", "System.Lineage.restored", "mixedRecovery"),
   ("src/session.rs::Session::open_locked", "-", "System.Mixed.witness", "mixedRecovery"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.VisitSettlement.joined", "foregroundDelivery"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

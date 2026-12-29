@@ -1179,6 +1179,11 @@ reject_changed_observation mixedRecovery 'discarding the pending reply at recove
 reject_changed_observation mixedRecovery 'reversing the usage journal order' 's/\[1,8,3,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,12,1,1,0,2\]/[1,8,3,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,21,1,1,0,2]/'
 reject_changed_observation mixedRecovery 'debiting twice on the final reopen' 's/\[1,8,5,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4\]/[1,8,5,2,5,3,2,1,3,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4]/'
 reject_changed_observation mixedRecovery 'forgetting the second session reopen' 's/\[1,8,5,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4\]/[1,8,5,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,3]/'
+reject_changed_observation foregroundDelivery 'misclassifying a progress finish as tool completion' 's/\[1,4,42,9,20,18,0,1,1,1,1,2,1,1,1,1,27,0,1,2,1,1,1\]/[1,4,42,9,20,18,0,2,1,1,1,2,1,1,1,1,27,0,1,2,1,1,1]/'
+reject_changed_observation foregroundDelivery 'forgetting the reserved result before finishing' 's/\[1,4,93,2,19,38,0,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\]/[1,4,93,2,19,38,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]/'
+reject_changed_observation foregroundDelivery 'billing the second response on the first visit' 's/\[1,4,95,9,20,39,0,2,1,1,3,5,2,2,2,2,54,1,3,2,2,2,2\]/[1,4,95,9,20,18,0,2,1,1,3,5,2,2,2,2,54,1,3,2,2,2,2]/'
+reject_changed_observation foregroundDelivery 'erasing the earlier goal debit before the second POST' 's/\[1,4,79,18,13,32,0,200,1,1,2,3,2,1,1,1,27,1,1,1,2,1,1\]/[1,4,79,18,13,32,0,200,1,1,2,3,2,1,1,1,0,1,1,1,2,1,1]/'
+reject_changed_observation foregroundDelivery 'counting a third physical request after completion' 's/\[1,4,107,20,0,0,0,1,1,1,3,5,2,2,2,2,54,1,3,1,2,2,2\]/[1,4,107,20,0,0,0,1,1,1,3,5,2,2,2,2,54,1,3,1,3,2,2]/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

@@ -462,6 +462,29 @@ The witnesses reject a 28-unit replacement for a reserved 27-unit reply under th
 
 The 32 snapshots cover both held requests, three initial cuts, an interrupted repair after debit, and two clean reopens. Each row records controller, initial cut, stage, POST count, transcript length and shared prefix, pair image, tool and model counts, output, goal units and status, last and outstanding billing IDs, distinctness, generation match, pending presence, request and reminder entries, ordered usage IDs, tool starts and ends, recoveries and session opens. IDs are first-seen ordinals; `12` means first then second. Rust separately checks raw prefix, identity and file continuity. The replay is finite; the accounting proof uses normalized observations, not a proof of the JSON or filesystem implementation.
 
+### Frames and live settlement for the first slice
+
+Start **after** a fresh goal submission. The run, workspace, objective version, writer and goal-only permission are fixed inputs; no graph, prompt or response can change them in this slice. `Session.key` names a logical dispatch, not an HTTP attempt, interpreter visit, billing stamp or filesystem identity. A pending request survives queue and cancellation notices. A rejected proposal is not a transport failure; a process loss is modeled only after the singleton tool reservation or at the named repair boundary. No claim about lost text replies or competing writers follows.
+
+[Footprint](Coder/System/Footprint.lean) partitions the selective phase into 18 fields. `separates` proves equality on the fields determines the phase. `local_step` gives participant equations and a frame for every other field. `replay` proves the read lists sufficient: for fixed inputs and the same proposed action, another state with those reads can take the step with identical written values. Copying an unchanged value does not count as a read. This is not a list of physical Rust memory accesses or a proof that arbitrary replacements preserve validity.
+
+| Action | What can change |
+|---|---|
+| Send | Tickets, pending, goal turn, consumed view |
+| Enqueue / cancel | Only its own latch; a repeat can stutter |
+| Reject, deny shape or substitution | Nothing; verdict stays visible |
+| Direct text / held settlement | Bill, pending, goal, estimate, view; held settlement also releases mode, slot and image |
+| Reserve | Mode, slot and captured image, no charge |
+| Crash | Transfer to disk and cut identity; debit fields only past the commit point |
+| Recover | Repair billing, merge and park; no fresh ticket or cleared input latch |
+| Interrupted repair | Cut and billing only; no new settled entry |
+
+[LineageFrame](Coder/System/LineageFrame.lean) adds the settled prefix to this contract. `local_step` proves an exact zero-or-one append, `trace` frames untouched projections across arbitrary prefixes, and `replay` checks reads including participation of the prior book. The archived origin is proof state, **not** input to `Image.load`. Use `Lineage.safe` for validity and pre-effect permission on reachable states. Six isolated hidden-write challenges to the physical frame failed, including clearing a queued or cancelled latch at settlement. `Footprint.simultaneous` reaches both latches with two charged calls; accounting alone would miss that corruption.
+
+[VisitSettlement](Coder/System/VisitSettlement.lean) joins the successful Full report to that same live machine. `joined` requires an admissible submission, first ticket, ordinary text and singleton completion classifications, a continuation route on the first posted state and a matching callback history. Visits 13 and 32 issue logical requests 1 and 2. Finish 18 posts directly; reserve 37 precedes tools 38 and finish 39. The projected history ends with a **model challenge** to send a third time. It is denied, not a third wire attempt. `witness` reaches completion at 54 units and rejects a text-only report. The earlier `VisitBridge.foreground` counts normalized calls; that lemma alone does not establish the first reply's shape.
+
+`captures` checks every nested callback position and returned outcome code for case 4 of [the foreground replay](Coder/System/VisitReplay.lean). Native has no synthetic graph notifications. Peer and posted snapshots agree on both engines, including separate physical, accepted and billed attempt numbers. The [Rust observer](../src/agent/loopback/foreground.rs) and the full-row equality separately check the surrounding history. This narrow projection is not an erasure rule for failed callbacks, authentication of normalized replies, or a complete Rust refinement.
+
 ### Same-session writer handoff
 
 [Lease](Coder/System/Lease.lean) serializes explicit restarts against **one** goal ledger. `busy` keeps a competing acquisition from changing the writer or ledger. `serial` projects every finite action history to the ordered commits of current owners. `no_late` excludes reuse after release, even by the same process; epochs are proof identities, not Rust counters. `after_recovery` carries unknown cost and capped denial through this projection. Admission can still decline a commit attempt. Coherent reload, stable path identity, exclusive OS locks, and successful persistence are premises. Abandonment is before submission, not a rollback of external effects.
