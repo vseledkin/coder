@@ -95,7 +95,7 @@ PINS = {
     "liveRoutes": "a8c66d770c56ad4c330ec964c34e940090ddd41945ecced021fa537f42840dd5",
     "releaseGate": "e4964c848fa4a5a053923e1791c6e5e0248d779e9697d31c0e404ab76e4b454e",
     "scripts/dist.py": "1e9a58cf344eb739596c87c89cde6dea23c3cc6972be692c658ffc749753ffd6",
-    "scripts/release_gate.py": "0a930dab4b1ad248f98cc1649f1f3e381e1d39a798de66e808e75aaa001d30a1",
+    "scripts/release_gate.py": "47ce6f7299c62c4bab8846a739e25d80b167227348fadf95413ebd526a814788",
     "scripts/verify_release.py": "d70c4bd3e0306a1c5c919623369c5e9d0e62763db781c0d45c7ed494aae23602",
     "shell-links": "b0c87767198ed5fd86f72fe4414de632bc0821b5d47585f6a774662ab4010be3",
     "sigilLease": "87133d2eff2d8ed1de35ae767c2c14ad65a6918385e14461dedec806260f0600",
@@ -132,7 +132,7 @@ PINS = {
     "verification/harbor_local.py": "81e2bc7884e912bd53a86c6e4abb8d4e299fd2533bc9b022df01708efa9d9bc5",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",
     "verification/installed_local.py": "d2e5e0b2ee0f9abc0293d86faf207200b2339d99e5f31ce471ff227288cbd9a9",
-    "verification/release_evidence.py": "0c6039be460c371f34dbb50ec75b8e92e3bf2b48452736657016b985e3f152b3"
+    "verification/release_evidence.py": "6000fdc25face717faae45f88c93d3746217de67d28a35edabbc8b2a2dce5665"
 }
 
 

@@ -21,12 +21,13 @@ Homebrew provides prebuilt binaries for Apple Silicon Macs and Linux
 brew tap vseledkin/coder https://github.com/vseledkin/coder.git
 brew install vseledkin/coder/coder-agent
 coder --version
+coder-voice --version
 ```
 
 Use the full formula name. Homebrew's `coder` is a different application.
-The current 0.1.2 tap installs the CLI. The [0.1.3 release plan](doc-for-human/releases/0.1.3.md)
-adds the `coder-voice` executable to the same package. To use voice before
-the tap updates, [install from a checkout](doc-for-human/getting-started.md#install-from-a-checkout).
+Homebrew installs `coder` and `coder-voice` together. Both commands should
+report the same version. See the [0.1.3 release notes](doc-for-human/releases/0.1.3.md)
+for upgrade instructions and [set up local dictation](doc-for-human/voice.md).
 The experimental [Coder Scope viewer](#inspect-a-session-with-coder-scope)
 is available only from source.
 

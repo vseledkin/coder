@@ -1,12 +1,12 @@
 class CoderAgent < Formula
   desc "Terminal coding agent with interactive and scripted sessions"
   homepage "https://github.com/vseledkin/coder"
-  version "0.1.2"
+  version "0.1.3"
   license "MIT"
 
   on_macos do
-    url "https://github.com/vseledkin/coder/releases/download/v0.1.2/coder-0.1.2-aarch64-apple-darwin.tar.gz"
-    sha256 "52356f93517a2d78224ede1b818584d0ad57d2eeef25c1e4df527f757ed69e57"
+    url "https://github.com/vseledkin/coder/releases/download/v0.1.3/coder-0.1.3-aarch64-apple-darwin.tar.gz"
+    sha256 "22259f0d0750b397be99173c2fd11e77ffc2b4f14aec303edb3d0d2fa32a4a5d"
 
     depends_on arch: :arm64
   end
@@ -14,12 +14,12 @@ class CoderAgent < Formula
   on_linux do
     depends_on "alsa-lib" if version >= Version.new("0.1.3")
     on_arm do
-      url "https://github.com/vseledkin/coder/releases/download/v0.1.2/coder-0.1.2-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "3cf096248788d29fe957bc7746832b4a8cfb556526fc79804a2e32ee1f9eab87"
+      url "https://github.com/vseledkin/coder/releases/download/v0.1.3/coder-0.1.3-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "b1774cea46ebcc30671e115680e533785c481dfa350e91d3040314de48f73726"
     end
     on_intel do
-      url "https://github.com/vseledkin/coder/releases/download/v0.1.2/coder-0.1.2-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "0fbdef363caa58f56f8f4fa4093f748e01314c88132006d896ebe355774f9d00"
+      url "https://github.com/vseledkin/coder/releases/download/v0.1.3/coder-0.1.3-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "f09ff1dffdd78d9d529f51818da772358dcbde57f924ea71d0b41073d4e1e491"
     end
   end
 

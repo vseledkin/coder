@@ -2,23 +2,23 @@
    verified immutable release. No formula source or build output is imported. -/
 def package : String → String → Option (String × String)
   | "Darwin", "arm64" => some ("aarch64-apple-darwin",
-      "52356f93517a2d78224ede1b818584d0ad57d2eeef25c1e4df527f757ed69e57")
+      "22259f0d0750b397be99173c2fd11e77ffc2b4f14aec303edb3d0d2fa32a4a5d")
   | "Linux", "aarch64" => some ("aarch64-unknown-linux-gnu",
-      "3cf096248788d29fe957bc7746832b4a8cfb556526fc79804a2e32ee1f9eab87")
+      "b1774cea46ebcc30671e115680e533785c481dfa350e91d3040314de48f73726")
   | "Linux", "x86_64" => some ("x86_64-unknown-linux-gnu",
-      "0fbdef363caa58f56f8f4fa4093f748e01314c88132006d896ebe355774f9d00")
+      "f09ff1dffdd78d9d529f51818da772358dcbde57f924ea71d0b41073d4e1e491")
   | _, _ => none
 
 def accepts (os arch url digest : String) : Bool :=
   match package os arch with
   | none => false
   | some (target, hash) =>
-    url == "https://github.com/vseledkin/coder/releases/download/v0.1.2/coder-0.1.2-" ++ target ++ ".tar.gz" &&
+    url == "https://github.com/vseledkin/coder/releases/download/v0.1.3/coder-0.1.3-" ++ target ++ ".tar.gz" &&
       digest == hash
 
 theorem approvedPair (os arch url digest : String) (h : accepts os arch url digest) :
     ∃ target, package os arch = some (target, digest) ∧
-      url = "https://github.com/vseledkin/coder/releases/download/v0.1.2/coder-0.1.2-" ++ target ++ ".tar.gz" := by
+      url = "https://github.com/vseledkin/coder/releases/download/v0.1.3/coder-0.1.3-" ++ target ++ ".tar.gz" := by
   unfold accepts at h
   split at h
   · contradiction

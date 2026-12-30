@@ -1,6 +1,6 @@
 # Coder changelog
 
-## 0.1.3 (unreleased)
+## 0.1.3 (2026-12-30)
 
 - Install `coder` and `coder-voice` together. Use `/voice` for editable local
   dictation with noise suppression, spoken commands and one shared helper.
