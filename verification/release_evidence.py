@@ -206,6 +206,8 @@ def observe(args, fault):
             return assets[int(cmd[-1].split("/")[-1])].read_bytes()
         if cmd[0] == "/usr/bin/codesign" and cmd[-1].name == "coder-voice":
             if "--entitlements" in cmd:
+                if "--xml" not in cmd:
+                    return b"[Dict]\n"
                 return plistlib.dumps({"com.apple.security.device.audio-input": fault != "audio"})
             if fault == "helper-signature":
                 raise subprocess.CalledProcessError(1, cmd)

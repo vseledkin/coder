@@ -176,7 +176,7 @@ def check_platform(archive, binary, target, tag, sha, team):
             "/usr/bin/codesign", "--verify", "--strict", "--check-notarization", "-R=" + requirement, binary
         )
         if binary.name == "coder-voice":
-            raw = run("/usr/bin/codesign", "-d", "--entitlements", "-", binary)
+            raw = run("/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", binary)
             try:
                 rights = plistlib.loads(raw)
             except (plistlib.InvalidFileException, ValueError) as error:

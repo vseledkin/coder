@@ -24,9 +24,9 @@ whether an older installation takes precedence on `PATH`.
 
 To upgrade, run `brew update` and `brew upgrade vseledkin/coder/coder-agent`.
 
-The 0.1.2 formula installs only the CLI. [Version 0.1.3](releases/0.1.3.md)
-adds [local dictation](voice.md). Check that `coder --version` and
-`coder-voice --version` both show 0.1.3. Restart your terminals and run
+Starting with [0.1.3](releases/0.1.3.md), Homebrew installs the CLI and the
+[local dictation helper](voice.md) together. Check that `coder --version` and
+`coder-voice --version` match. Restart open Coder sessions and run
 `/voice` to approve model downloads. The experimental [Coder Scope viewer](coder-scope.md)
 is available only from source, outside Homebrew and the 0.1.3 archives.
 

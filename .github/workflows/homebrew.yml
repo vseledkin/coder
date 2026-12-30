@@ -73,11 +73,41 @@ jobs:
           mkdir "$RUNNER_TEMP/original"
           tar -xzf "$archive" -C "$RUNNER_TEMP/original" --strip-components=1
           cmp "$RUNNER_TEMP/original/coder" "$prefix/bin/coder"
-          if [[ "$version" != 0.1.2 ]]; then
-            test "$(command -v coder-voice)" -ef "$prefix/bin/coder-voice"
-            test "$(coder-voice --version)" = "coder-voice $version"
-            cmp "$RUNNER_TEMP/original/coder-voice" "$prefix/bin/coder-voice"
-          fi
+          test "$(command -v coder-voice)" -ef "$prefix/bin/coder-voice"
+          test "$(coder-voice --version)" = "coder-voice $version"
+          cmp "$RUNNER_TEMP/original/coder-voice" "$prefix/bin/coder-voice"
           for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md DEPENDENCY_LICENSES.txt; do
             cmp "$RUNNER_TEMP/original/$file" "$prefix/share/coder-agent/$file"
+          done
+      - name: Upgrade the CLI-only installation from 0.1.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          formula=vseledkin/coder/coder-agent
+          tapped="$(brew --repository vseledkin/coder)/Formula/coder-agent.rb"
+          # The release tag still points Homebrew at the previous immutable release.
+          old="$RUNNER_TEMP/previous.rb"
+          curl --fail --silent --show-error --retry 3 -o "$old" \
+            https://raw.githubusercontent.com/vseledkin/coder/999fae33e3735ce641fef3797e9a7fe4a4c9715e/Formula/coder-agent.rb
+          echo "b70add9ef34afd8ea0bc0393e23efe1b893ca7889c0569f416c2a106ecf8bb10  $old" | shasum -a 256 -c -
+          brew uninstall "$formula"
+          cp "$old" "$tapped"
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --formula "$formula"
+          fi
+          brew install "$formula"
+          test "$(coder --version)" = "coder 0.1.2"
+          test ! -e "$(brew --prefix "$formula")/bin/coder-voice"
+          cp Formula/coder-agent.rb "$tapped"
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --formula "$formula"
+          fi
+          brew upgrade "$formula"
+          brew test "$formula"
+          prefix=$(brew --prefix "$formula")
+          version=$(jq -er '.formulae[0].versions.stable' "$RUNNER_TEMP/metadata.json")
+          for binary in coder coder-voice; do
+            test "$(command -v "$binary")" -ef "$prefix/bin/$binary"
+            test "$("$binary" --version)" = "$binary $version"
+            cmp "$RUNNER_TEMP/original/$binary" "$prefix/bin/$binary"
           done
