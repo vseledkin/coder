@@ -1,0 +1,115 @@
+{
+  "schema": "build-reuse-v1",
+  "tools": {
+    "cargo": "1.100.1",
+    "rustc": "1.100.1",
+    "mbx": "2.5.1",
+    "os": "macos",
+    "arch": "aarch64"
+  },
+  "build": [
+    "build",
+    "--frozen",
+    "--bin",
+    "coder",
+    "--example",
+    "trajectory"
+  ],
+  "complete": true,
+  "phases": [
+    {
+      "phase": "cargo",
+      "wall_ms": 16285,
+      "workers": [
+        {
+          "succeeded": true,
+          "elapsed_ms": 16285,
+          "cache": null
+        }
+      ],
+      "valid": true
+    },
+    {
+      "phase": "cold",
+      "wall_ms": 19905,
+      "workers": [
+        {
+          "succeeded": true,
+          "elapsed_ms": 19904,
+          "cache": {
+            "hits": 1,
+            "misses": 0,
+            "downloaded_bytes": 0,
+            "uploaded_bytes": 0,
+            "divergences": 0
+          }
+        }
+      ],
+      "valid": true
+    },
+    {
+      "phase": "warm",
+      "wall_ms": 5859,
+      "workers": [
+        {
+          "succeeded": true,
+          "elapsed_ms": 5858,
+          "cache": {
+            "hits": 350,
+            "misses": 0,
+            "downloaded_bytes": 0,
+            "uploaded_bytes": 0,
+            "divergences": 0
+          }
+        }
+      ],
+      "valid": true
+    },
+    {
+      "phase": "cargo_pair",
+      "wall_ms": 23287,
+      "workers": [
+        {
+          "succeeded": true,
+          "elapsed_ms": 23273,
+          "cache": null
+        },
+        {
+          "succeeded": true,
+          "elapsed_ms": 23287,
+          "cache": null
+        }
+      ],
+      "valid": true
+    },
+    {
+      "phase": "warm_pair",
+      "wall_ms": 7470,
+      "workers": [
+        {
+          "succeeded": true,
+          "elapsed_ms": 7469,
+          "cache": {
+            "hits": 350,
+            "misses": 0,
+            "downloaded_bytes": 0,
+            "uploaded_bytes": 0,
+            "divergences": 0
+          }
+        },
+        {
+          "succeeded": true,
+          "elapsed_ms": 7422,
+          "cache": {
+            "hits": 350,
+            "misses": 0,
+            "downloaded_bytes": 0,
+            "uploaded_bytes": 0,
+            "divergences": 0
+          }
+        }
+      ],
+      "valid": true
+    }
+  ]
+}

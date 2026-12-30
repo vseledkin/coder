@@ -4,7 +4,7 @@
 
 use super::{Control, Route, interrupted};
 use crate::{auth::field, config::RESPONSES, stream::Decoder};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -40,6 +40,9 @@ struct Chain<'a> {
     acknowledged: usize,
     accepted: Vec<usize>,
     prior: Vec<(crate::agent::Turn, Vec<usize>)>,
+    // Fallback evidence only. A successful release bills through the turns.
+    reports: Vec<Value>,
+    terminal: super::Capture,
 }
 
 impl Chain<'_> {
@@ -59,12 +62,39 @@ impl Chain<'_> {
     fn begin_continuation(&mut self, previous: Value) -> Result<()> {
         ensure!(!self.accepted.is_empty(), "Unexpected model continuation");
         let previous = crate::agent::decode_response(previous)?;
+        self.reports.extend(self.terminal.usage.take());
         let messages = self.accepted.iter().filter_map(|&i| self.sent[i].as_ref());
         self.control
             .continue_response(&previous.text, messages.map(|line| line.text.as_str()));
         self.prior
             .push((previous, std::mem::take(&mut self.accepted)));
         Ok(())
+    }
+
+    fn abandon(&mut self, error: anyhow::Error) -> anyhow::Error {
+        // An unreported refusal is still an unknown call. When a predecessor
+        // has a bill, this wrapper (not the normal refusal path) owns both.
+        if self.terminal.usage.is_none()
+            && !self.reports.is_empty()
+            && error.is::<crate::agent::Refusal>()
+        {
+            self.reports.push(Value::Null);
+        }
+        self.reports.extend(self.terminal.usage.take());
+        // A terminal held for an acknowledgement is not publishable text.
+        if self.prior.is_empty() && (!self.reports.is_empty() || self.pending()) {
+            self.control.discard_stream();
+        }
+        if self.reports.is_empty() {
+            return error;
+        }
+        super::Reported {
+            reports: std::mem::take(&mut self.reports),
+            plan_limit: error.is::<super::PlanLimit>(),
+            refusal: error.downcast::<crate::agent::Refusal>().ok(),
+            status: None,
+        }
+        .into()
     }
 
     fn finish(&mut self, continued: &super::Continuations) {
@@ -107,13 +137,155 @@ pub(super) async fn request(
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
     };
-    tokio::select! {
-        value=exchange(control,url,token,workspace,session,body,continued)=>value,
+    // Cancellation drops exchange. Keep both the reserved inputs and terminal
+    // evidence in this attempt, outside either branch of the select.
+    let mut chain = Chain {
+        control,
+        sent: vec![],
+        acknowledged: 0,
+        accepted: vec![],
+        prior: vec![],
+        reports: vec![],
+        terminal: super::Capture {
+            enabled: true,
+            ..Default::default()
+        },
+    };
+    let result = tokio::select! {
+        value=exchange(&mut chain,url,token,workspace,session,body,continued)=>value,
         value=cancel=>value,
+    };
+    result.map_err(|error| chain.abandon(error))
+}
+
+// One decoder per response, one set of retired names per socket. A gateway
+// may omit IDs, but every supplied alias must agree before any UI mutation.
+#[derive(Default)]
+struct Slot {
+    created: bool,
+    current: Option<String>,
+    ended: std::collections::HashSet<String>,
+    completed: Option<Value>,
+    // Only a held, explicitly named reply without usage can be enriched.
+    unreported: Option<Value>,
+    decoder: Decoder,
+}
+
+fn response_id(event: &Value) -> Result<Option<&str>> {
+    fn read(v: &Value) -> Result<&str> {
+        v.as_str()
+            .filter(|s| !s.trim().is_empty())
+            .context("Invalid response ID")
+    }
+    let inner = event["response"].get("id").map(read).transpose()?;
+    let outer = event.get("response_id").map(read).transpose()?;
+    ensure!(
+        inner.zip(outer).is_none_or(|(a, b)| a == b),
+        "Conflicting response IDs"
+    );
+    Ok(inner.or(outer))
+}
+
+// Compare the original envelopes, not the decoder's assembled output. A
+// repeated completion is never a new turn. Only the bill may be new.
+fn without_usage(mut event: Value) -> Value {
+    if let Some(body) = event["response"].as_object_mut() {
+        body.remove("usage");
+    }
+    if let Some(outer) = event.as_object_mut() {
+        outer.remove("usage");
+    }
+    event
+}
+
+impl Slot {
+    fn ingest(&mut self, chain: &mut Chain<'_>, kind: &str, event: &Value) -> Result<()> {
+        let id = response_id(event)?;
+        if let Some(bare) = &self.unreported
+            && id.is_some()
+            && matches!(kind, "response.completed" | "response.incomplete")
+            && *bare == without_usage(event.clone())
+        {
+            chain.terminal.note(event);
+            bail!("Repeated model completion");
+        }
+        ensure!(
+            id.is_none_or(|key| !self.ended.contains(key)),
+            "Repeated response ID"
+        );
+        if kind == "response.created" {
+            ensure!(event["response"].is_object(), "Missing created response");
+            if let Some(previous) = self.completed.take() {
+                chain.begin_continuation(previous)?;
+            } else {
+                ensure!(!self.created, "Unexpected response creation");
+            }
+            self.created = true;
+            self.current = id.map(str::to_owned);
+            self.unreported = None;
+            self.decoder = Decoder::default();
+            return Ok(());
+        }
+        ensure!(
+            self.completed.is_none(),
+            "Unexpected frame after model completion"
+        );
+        ensure!(
+            id.zip(self.current.as_deref()).is_none_or(|(a, b)| a == b),
+            "Unexpected response ID"
+        );
+        ensure!(
+            kind == "error" || kind.starts_with("response."),
+            "Unexpected model stream event"
+        );
+        if matches!(
+            kind,
+            "response.completed"
+                | "response.incomplete"
+                | "response.failed"
+                | "response.cancelled"
+                | "error"
+        ) {
+            if let Some(key) = id.or(self.current.as_deref()) {
+                self.ended.insert(key.to_owned());
+            }
+            chain.terminal.note(event);
+            if matches!(kind, "response.failed" | "error") {
+                return super::failure::reply(event, None);
+            }
+            if kind == "response.cancelled" {
+                bail!("Model response cancelled");
+            }
+            let body = &event["response"];
+            if body["status"] == "failed" {
+                super::failure::Detail::parse(body)?;
+                bail!("Model response failed");
+            }
+            if !body["error"].is_null() {
+                return super::failure::reply(body, None);
+            }
+        }
+        if let Some(mut data) = self.decoder.push(kind, event, Some(chain.control))? {
+            if let Some(usage) = &chain.terminal.usage
+                && data["usage"] != *usage
+            {
+                data["usage"] = usage.clone();
+            }
+            if chain.pending()
+                && id.is_some()
+                && event["response"]["usage"].is_null()
+                && event["usage"].is_null()
+            {
+                self.unreported = Some(without_usage(event.clone()));
+            }
+            self.completed = Some(data);
+        }
+        Ok(())
     }
 }
+
 async fn exchange(
-    control: &Control,
+    chain: &mut Chain<'_>,
     url: &str,
     token: Option<&str>,
     workspace: Option<&str>,
@@ -121,6 +293,7 @@ async fn exchange(
     body: &Value,
     continued: &super::Continuations,
 ) -> Result<Option<Value>> {
+    let control = chain.control;
     let url = url.replacen("http", "ws", 1);
     let mut req = url.into_client_request()?;
     if let Some(id) = session {
@@ -163,16 +336,7 @@ async fn exchange(
         .send(Message::text(create.to_string()))
         .await
         .map_err(|_| interrupted())?;
-    let mut chain = Chain {
-        control,
-        sent: vec![],
-        acknowledged: 0,
-        accepted: vec![],
-        prior: vec![],
-    };
-    let mut decoder = Decoder::default();
-    let mut current = None::<String>;
-    let mut completed = None::<Value>;
+    let mut slot = Slot::default();
     let mut tick = tokio::time::interval(Duration::from_millis(30));
     let mut last = tokio::time::Instant::now();
     let mut progress = last;
@@ -180,7 +344,8 @@ async fn exchange(
         let msg = tokio::select! {
             _=tick.tick()=>{
                 if last.elapsed()>=control.idle || progress.elapsed()>=control.idle*4{return Err(interrupted())}
-                if completed.is_none() && let Some(id) = &current && let Some(line) = control.reserve() {
+                control.check()?;
+                if slot.completed.is_none() && let Some(id) = &slot.current && let Some(line) = control.reserve() {
                     let steer=json!({"type":"response.steer","previous_response_id":id,"input":line.prompt()});
                     chain.sent.push(Some(line));
                     socket.send(Message::text(steer.to_string())).await.map_err(|_|interrupted())?;
@@ -211,29 +376,25 @@ async fn exchange(
         match kind {
             "response.steer.accepted" => chain.acknowledge(true),
             "response.steer.failed" => chain.acknowledge(false),
-            "response.created" => {
-                if let Some(previous) = completed.take() {
-                    chain.begin_continuation(previous)?;
-                }
-                current = field(&event["response"], "id").map(str::to_owned);
-                decoder = Decoder::default();
-            }
-            "error" | "response.failed" => return super::failure::reply(&event, None),
             _ => {
-                if let Some(data) = decoder.push(kind, &event, Some(control))? {
-                    completed = Some(data)
+                if let Err(error) = slot.ingest(chain, kind, &event) {
+                    control.discard_stream();
+                    return Err(error);
                 }
             }
         }
-        if let Some(data) = &completed {
+        if let Some(data) = &slot.completed {
             let tool = data["output"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .any(|v| v["type"] == "function_call");
             if tool || !chain.pending() {
+                // Cancellation observed before this point restores inputs and
+                // accounts held reports instead of releasing continuations.
+                control.check()?;
                 chain.finish(continued);
-                return Ok(completed);
+                return Ok(slot.completed);
             }
         }
     }

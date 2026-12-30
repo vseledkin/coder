@@ -7,15 +7,18 @@ mod terminal;
 mod acp;
 mod agent;
 mod anthropic;
+mod antigravity;
 mod auth;
 mod catalog;
 mod chat;
+mod coderscope;
 mod compaction;
 mod config;
 mod console;
 mod control;
 mod conversion;
 mod git;
+mod goal;
 mod hints;
 mod history;
 mod hooks;
@@ -25,6 +28,7 @@ mod invocation;
 mod maintenance;
 mod mcp;
 mod oauth;
+mod program;
 mod progress;
 mod project;
 mod reasoning;
@@ -74,6 +78,23 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
     subcommand_negates_reqs = true
 )]
 struct Cli {
+    #[command(flatten)]
+    offline: program::Offline,
+    /// Use the reviewed Sigil Full graph with ordinary Responses sessions (no tools, at most 65536 turns)
+    #[arg(long, group="scope_source", value_name="FILE", value_parser=program::session_file(), conflicts_with_all=["program","allow_bash"])]
+    session_program: Option<program::SessionProgram>,
+    /// Watch a reviewed Sigil chat or terminal agent in the shared read-only Scope window
+    #[arg(long,value_enum,requires="scope_source",conflicts_with_all=["plain","prompt"])]
+    scope: Option<coderscope::Mode>,
+    /// Run reviewed Sigil Full on a new print task with unsandboxed Bash as you
+    #[arg(long, value_name="FILE", value_parser=program::session_file(),
+        requires_all=["allow_bash", "prompt"],
+        conflicts_with_all=["session_program", "program", "cont", "resume", "fork", "worktree", "switch_provider", "no_bash"])]
+    agent_program: Option<program::SessionProgram>,
+    /// Start a fresh full-screen Sigil chat with temporary unsandboxed Bash
+    #[arg(long, group="scope_source", value_name="FILE", value_parser=program::session_file(), requires="allow_bash",
+        conflicts_with_all=["agent_program", "session_program", "program", "cont", "resume", "fork", "worktree", "switch_provider", "no_bash", "plain", "prompt"])]
+    terminal_program: Option<program::SessionProgram>,
     #[command(subcommand)]
     command: Option<Action>,
     /// First message in an interactive conversation
@@ -114,12 +135,15 @@ struct Cli {
     /// Model name (OpenAI default gpt-6.3-astra)
     #[arg(long)]
     model: Option<String>,
-    /// Reasoning effort (default high)
-    #[arg(long, value_parser=["none","low","medium","high","xhigh","max"])]
+    /// Reasoning effort for this model (default high; see /model-info)
+    #[arg(long)]
     effort: Option<String>,
     /// Maximum model turns per task (default 1000 for -p, unlimited interactively)
     #[arg(long)]
     max_turns: Option<NonZeroU32>,
+    /// Experimental history projection (default: full)
+    #[arg(long, global = true, value_enum)]
+    context_policy: Option<agent::context::Policy>,
     /// Allow unsandboxed Bash as you; remembered for this interactive terminal chat
     #[arg(long)]
     allow_bash: bool,
@@ -138,7 +162,7 @@ struct Cli {
 
 #[derive(Args, Default)]
 struct Login {
-    /// chatgpt, codex, openai, anthropic, copilot, or a service preset
+    /// chatgpt, codex, openai, anthropic, copilot, antigravity, or a service preset
     #[arg(default_value = "chatgpt")]
     service: String,
     #[arg(long)]
@@ -166,6 +190,13 @@ struct Login {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Open the installed Coder Scope session browser, or focus it if open
+    Coderscope,
+    /// Check or export a Sigil graph offline
+    #[command(subcommand)]
+    Program(program::Inspect),
+    /// Replay numeric work plans from stdin offline; never dispatch workers
+    PlanWork,
     /// Run or resume a trusted container task directory in place
     RunSession {
         /// Directory containing config.json, prompt.md and task.md
@@ -173,6 +204,12 @@ enum Action {
         /// Submit a new turn in this directory instead of continuing the saved task
         #[arg(long, allow_hyphen_values = true)]
         message: Option<String>,
+        /// Use the reviewed Sigil Full graph for this task (no tools, at most 65536 turns)
+        #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
+        program: Option<program::SessionProgram>,
+        /// Require this direct task protocol instead of Responses; does not change routing
+        #[arg(long, value_enum, requires = "program")]
+        program_provider: Option<program::TaskProvider>,
         /// Allow the task to run unsandboxed Bash commands in its configured workdir
         #[arg(long)]
         allow_bash: bool,
@@ -182,6 +219,15 @@ enum Action {
     },
     /// Serve the Agent Client Protocol over standard input and output
     Acp {
+        /// Use the reviewed Sigil Full graph for Responses chats (no tools, at most 65536 turns)
+        #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
+        program: Option<program::SessionProgram>,
+        /// Use the reviewed Sigil Full graph with unsandboxed editor Bash
+        #[arg(long, value_name="FILE", value_parser=program::session_file(), requires="allow_bash", conflicts_with="program")]
+        agent_program: Option<program::SessionProgram>,
+        /// Also accept editor-supplied MCP servers for this Sigil agent connection
+        #[arg(long, requires_all=["agent_program", "allow_bash"])]
+        allow_editor_mcp: bool,
         /// Enable unsandboxed shell commands for this editor connection
         #[arg(long)]
         allow_bash: bool,
@@ -207,6 +253,8 @@ enum Action {
     },
     /// Inspect the recorded model calls of a session
     Trace(trace::Options),
+    /// Show the last completed host-projected request’s content-free projection report
+    Memory(agent::context::core::Options),
     /// Check local configuration and tools offline
     Doctor,
     /// Clean old trash, outputs, orphan traces and stale snapshots
@@ -284,15 +332,17 @@ fn json_argument_failure() -> bool {
     let Ok(args) = Cli::command().ignore_errors(true).try_get_matches() else {
         return false;
     };
+    // A partial parse can stop before clap installs flag defaults.
+    let has_json = |m: &clap::ArgMatches| m.get_one::<bool>("json").copied().unwrap_or(false);
     if let Some(task) = args.subcommand_matches("run-session") {
-        return args.get_flag("json") || task.get_flag("json");
+        return has_json(&args) || has_json(task);
     }
     if args.subcommand_name().is_some() {
-        return args.get_flag("json") && args.contains_id("prompt");
+        return has_json(&args) && args.contains_id("prompt");
     }
     // An invalid value may precede either task flag. Inspect only options
     // before the literal separator, never the contents of a value.
-    let mut json = args.get_flag("json");
+    let mut json = has_json(&args);
     let mut print = args.contains_id("prompt");
     for arg in env::args_os().skip(1).take_while(|s| s != "--") {
         let Some(flag) = arg.to_str() else { continue };
@@ -354,6 +404,121 @@ fn main() -> Result<ExitCode> {
 }
 
 fn dispatch(mut cli: Cli) -> Result<ExitCode> {
+    if let Some(program) = cli.terminal_program.take() {
+        ensure!(
+            cli.command.is_none() && cli.allow_bash && control::full_screen(&cli),
+            "Use --terminal-program only with --allow-bash and a fresh full-screen terminal"
+        );
+        cli.session_program = Some(program.for_terminal()?);
+    }
+    if let Some(program) = cli.agent_program.take() {
+        ensure!(
+            cli.command.is_none()
+                && cli.session_program.is_none()
+                && cli.offline.program.is_none()
+                && cli.prompt.is_some()
+                && cli.allow_bash
+                && !cli.no_bash
+                && !cli.cont
+                && cli.resume.is_none()
+                && !cli.fork
+                && cli.worktree.is_none()
+                && !cli.switch_provider,
+            "Use --agent-program only with --allow-bash and a fresh print task"
+        );
+        cli.session_program = Some(program.for_workspace()?);
+    }
+    ensure!(
+        cli.session_program.is_none() || cli.command.is_none(),
+        "Use --session-program only for console or print mode"
+    );
+    if let Some(Action::RunSession {
+        program,
+        program_provider,
+        allow_bash,
+        ..
+    }) = &mut cli.command
+    {
+        cli.allow_bash |= *allow_bash;
+        cli.session_program = program.take().map(|task| task.for_task(*program_provider));
+    }
+    if let Some(Action::Acp {
+        program,
+        agent_program,
+        allow_editor_mcp,
+        allow_bash,
+        ..
+    }) = &mut cli.command
+    {
+        if let Some(agent) = agent_program.take() {
+            ensure!(
+                *allow_bash && !cli.no_bash && program.is_none(),
+                "Sigil editor agents require acp --allow-bash"
+            );
+            cli.allow_bash = true;
+            cli.session_program = Some(agent.for_editor(*allow_editor_mcp)?);
+        } else {
+            ensure!(
+                !*allow_editor_mcp,
+                "Editor MCP opt-in requires acp --agent-program"
+            );
+            cli.session_program = program.take();
+        }
+    }
+    if let Some(program) = &cli.session_program {
+        ensure!(
+            cli.allow_bash == program.workspace_enabled(),
+            "Sigil shell grant mismatch"
+        );
+        ensure!(
+            cli.max_turns
+                .is_none_or(|n| n.get() <= sigil_runtime::text::MAX_TURNS),
+            "Sigil sessions allow at most {} turns",
+            sigil_runtime::text::MAX_TURNS
+        );
+        ensure!(
+            cli.context_policy
+                .is_none_or(|p| p == agent::context::Policy::Full),
+            "Sigil sessions require Full"
+        );
+    }
+    if cli.offline.program.is_some() {
+        ensure!(
+            cli.command.is_none(),
+            "Use --program separately from subcommands"
+        );
+        return program::dispatch(&cli, None);
+    }
+    if let Some(Action::Program(inspect)) = &cli.command {
+        return program::dispatch(&cli, Some(inspect));
+    }
+    if let Some(Action::Login(args)) = &cli.command
+        && args.service == "antigravity"
+    {
+        ensure!(
+            args.key_env.is_none()
+                && !args.default
+                && !args.no_browser
+                && !args.new_account
+                && args.project.is_none()
+                && args.deployment.is_none()
+                && args.region.is_none()
+                && args.resource.is_none()
+                && !args.allow_plaintext
+                && args.port == 1455,
+            "Use coder login antigravity without provider options. Google manages this sign-in."
+        );
+        antigravity::login(&Store::new()?)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(cli.command, Some(Action::Coderscope)) {
+        coderscope::open(None)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(cli.command, Some(Action::PlanWork)) {
+        agent::planner::run()?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let store = Store::new()?;
     let client = Client::builder()
         .user_agent(concat!("coder/", env!("CARGO_PKG_VERSION")))
@@ -364,11 +529,10 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     if let Some(Action::RunSession {
         directory,
         message,
-        allow_bash,
         json,
+        ..
     }) = &cli.command
     {
-        cli.allow_bash |= *allow_bash;
         cli.json |= *json;
         return session::task::run(&cli, &store, &oauth, directory, message.as_deref());
     }
@@ -391,8 +555,19 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         }
     };
     match cli.command.take() {
-        Some(Action::RunSession { .. } | Action::Logout { .. }) => unreachable!("handled above"),
+        Some(
+            Action::Program(_)
+            | Action::Coderscope
+            | Action::PlanWork
+            | Action::RunSession { .. }
+            | Action::Logout { .. },
+        ) => {
+            unreachable!("handled above")
+        }
         Some(Action::Acp {
+            program: _,
+            agent_program: _,
+            allow_editor_mcp: _,
             allow_bash,
             model,
             provider,
@@ -411,6 +586,7 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         Some(Action::Sessions(args)) => history::command(&store, args)?,
         Some(Action::Stats { days, by_model }) => stats::report(&store, days, by_model)?,
         Some(Action::Trace(args)) => trace::show(&store, args)?,
+        Some(Action::Memory(args)) => agent::context::core::show(&store, args)?,
         Some(Action::Doctor) => maintenance::doctor(&store, &settings, &cli)?,
         Some(Action::Gc { days, dry_run }) => maintenance::gc(&store, days, dry_run)?,
         Some(Action::Check(args)) => maintenance::check(cli, &store, &settings, &oauth, args)?,
@@ -564,6 +740,9 @@ fn logout(store: &Store, api: &oauth::OpenAi, service: &str, key_env: Option<&st
         } else {
             ui_println!("No {name} key is saved.");
         }
+    } else if service == "antigravity" {
+        antigravity::unlink(store)?;
+        ui_println!("Antigravity removed from Coder. Google sign-in remains with agy.");
     } else if service == "codex" {
         auth::codex::unlink(store)?;
     } else if service == "codex-local" {
@@ -636,6 +815,9 @@ fn credentials(store: &Store, settings: &Value, route: &config::Route) -> Result
             marker(route.mode != "codex" && transport::uses_plan(store, route))
         ));
     }
+    if antigravity::linked(store) {
+        found.push(antigravity::LABEL.into());
+    }
     if data.codex_link().is_some() {
         found.push(format!("ChatGPT (codex){}", marker(route.mode == "codex")));
     }
@@ -689,6 +871,10 @@ fn status(store: &Store, settings: &Value) -> Result<bool> {
         ui_println!("Not signed in with ChatGPT (coder login).");
     }
     found |= auth::codex::status(store, &data);
+    if antigravity::linked(store) {
+        found = true;
+        ui_println!("Google Antigravity linked · agy verifies access on selection in /model");
+    }
     let sources = key_sources(&data, settings, None);
     let keys = !sources.is_empty();
     for (name, source) in sources {

@@ -1,13 +1,14 @@
+import Coder.System.Levels
 /- Same-protocol resumes with valid options. Both settings are opaque IDs.
    A model that requires fitting a different effort is handled by Effort. -/
 namespace Coder.Preferences
 
-structure Settings where
+@[coder_level 0] structure Settings where
   model : Nat
   effort : Nat
   deriving DecidableEq
 
-structure Flags where
+@[coder_level 0] structure Flags where
   model : Option Nat := none
   effort : Option Nat := none
 
@@ -41,7 +42,7 @@ def persist (d : Settings) : Event → Settings
   | .chooseModel m => {d with model := m}
   | .chooseEffort e => {d with effort := e}
 
-theorem projection (s : State) (events : List Event) :
+@[coder_level 2] theorem projection (s : State) (events : List Event) :
     (events.foldl step s).saved = events.foldl persist s.saved := by
   induction events generalizing s with
   | nil => rfl
@@ -49,7 +50,7 @@ theorem projection (s : State) (events : List Event) :
     simp only [List.foldl_cons, ih]
     cases event <;> rfl
 
-theorem reopen (s : State) (events : List Event) :
+@[coder_level 2] theorem reopen (s : State) (events : List Event) :
     active (step (events.foldl step s) (.resume {})) =
       events.foldl persist s.saved := by
   rw [← projection]

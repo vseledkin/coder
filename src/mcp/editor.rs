@@ -3,7 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 mod binding;
-pub(crate) use binding::{UNREADABLE, bind, reserve};
+pub(crate) use binding::{Binding, UNREADABLE, bind, reserve};
 
 use super::{Rpc, TIMEOUT};
 use crate::{auth::field, session::Session};
@@ -119,17 +119,17 @@ impl Broker {
         session: &Session,
         servers: &Value,
         cfg: &mut Value,
-    ) -> Result<Option<Self>> {
+    ) -> Result<(Option<Self>, Binding)> {
         let names = servers.as_object().context("Invalid servers")?;
         if names.is_empty() || !session.record.agent {
-            binding::publish(
+            let marker = binding::publish(
                 &session.dir,
                 &session.record.info,
                 cfg,
                 Default::default(),
                 String::new(),
             )?;
-            return Ok(None);
+            return Ok((None, marker));
         }
         let temp = tempfile::Builder::new()
             .prefix("coder-acp-")
@@ -167,14 +167,14 @@ impl Broker {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
-        binding::publish(
+        let marker = binding::publish(
             &session.dir,
             &session.record.info,
             cfg,
             names.keys().cloned().collect(),
             socket.to_string_lossy().into_owned(),
         )?;
-        Ok(Some(broker))
+        Ok((Some(broker), marker))
     }
 }
 // One initialized worker per editor-supplied name. Never queue an operation

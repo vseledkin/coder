@@ -1,0 +1,32 @@
+[package]
+name = "coder-voice"
+version = "0.1.3"
+edition = "2024"
+description = "Local speech-to-text helper for Coder's /voice dictation (Whisper via whisper-rs)"
+license = "MIT"
+repository = "https://github.com/vseledkin/coder"
+publish = false
+
+[dependencies]
+icu_properties.workspace = true
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+unicode-segmentation = "1"
+anyhow = "1"
+nix = { version = "0.31", features = ["fs", "socket", "user"] }
+getrandom = "0.4"
+cpal = "0.18"
+earshot = "2"
+hound = "3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.11"
+whisper-rs = { version = "0.16", features = ["raw-api"] }
+rustfft = "6.4"
+sha2.workspace = true
+
+[features]
+default = []
+metal = ["whisper-rs/metal"]
+cuda = ["whisper-rs/cuda"]
+vulkan = ["whisper-rs/vulkan"]

@@ -23,11 +23,13 @@ jobs:
         shell: bash
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev cmake libclang-dev
           bash scripts/linux-license-tools.sh
       - name: Check the source package and all release targets
         run: |
           cargo package --locked --list > "$RUNNER_TEMP/source-files"
-          for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md licenses/objc2-MIT.txt; do
+          for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md licenses/objc2-MIT.txt licenses/dasp_sample-MIT.txt licenses/earshot-MIT.txt licenses/whisper-rs-Unlicense.txt; do
             grep -Fx "$file" "$RUNNER_TEMP/source-files"
           done
           make licenses
@@ -38,7 +40,9 @@ jobs:
           sha256sum --check ./*.tar.gz.sha256
           tar -xzf ./*.tar.gz
           cd coder-*/
-          ./coder --version
+          version=$(python3 -c 'import tomllib,os; print(tomllib.load(open(os.environ["GITHUB_WORKSPACE"]+"/Cargo.toml","rb"))["package"]["version"])')
+          test "$(./coder --version)" = "coder $version"
+          test "$(./coder-voice --version)" = "coder-voice $version"
           for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md; do
             cmp "$file" "$GITHUB_WORKSPACE/$file"
           done

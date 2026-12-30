@@ -1,3 +1,4 @@
+core acp::acp_priority acpPriority
 core acp::cancelled_stream_survives_reload_and_export_once
 core acp::copilot_keeps_its_worker_between_editor_prompts_and_releases_it_on_disconnect
 core acp::editor_binding_rejects_redirected_or_blocking_files_before_dispatch
@@ -18,11 +19,25 @@ core acp::enabling_bash_on_load_supplies_project_context_exactly_once
 core acp::failed_binding_load_releases_the_editor_lease_without_changing_history
 core acp::google_credentials_are_reused_within_an_acp_session_and_isolated_between_sessions
 core acp::unsupported_editor_content_and_missing_keys_never_enter_history
+core agent::loopback::progress_clock sigilClock
+core agent::loopback::foreground::foreground_delivery foregroundDelivery
+core agent::loopback::foreground::foreground_admission foregroundAdmission
+core agent::loopback::foreground::foreground_decision foregroundDecision
+core agent::loopback::foreground::foreground_fuel foregroundFuel
+core agent::loopback::foreground::foreground_last_slot foregroundLastSlot
+core agent::loopback::foreground::foreground_producer foregroundProducer
+core agent::loopback::foreground::foreground_veto foregroundVeto
+core agent::loopback::foreground::foreground_paid foregroundPaid
+core agent::loopback::foreground::foreground_evidence foregroundEvidence
 core agent::conformance::chat_effort_and_replay_follow_the_service_and_tagged_model
+core agent::conformance::chat_reselects_key_but_keeps_stream_options_omitted
 reference agent::conformance::reference_parity_offline_model_catalog
 reference agent::conformance::reference_parity_pricing_and_rounding
 reference agent::conformance::reference_parity_provider_replies
 reference agent::conformance::reference_parity_provider_requests
+core agent::context_bench::marked_replay markedProjection
+core agent::context::core::tests::native_results coreEdges
+core agent::context::core::cache::tests::prices cacheChoices
 core anthropic::tests::edited_tool_images_are_repaired_without_changing_arguments_or_history
 core anthropic::tests::repairs_edited_blocks_joins_tool_results_and_preserves_the_original
 core anthropic::tests::respects_existing_cache_breakpoints_and_skips_final_and_thinking_blocks
@@ -36,6 +51,7 @@ core catalog::bypassing_a_gateway_detaches_its_account_and_model_options
 core catalog::catalog_aliases_cannot_reprice_an_exact_model
 core catalog::catalog_sync_diagnostics_omit_private_urls
 core catalog::changing_endpoint_detaches_model_tier_effort_and_alias
+core catalog::discovered_efforts_reach_the_picker_and_the_request effortPicker
 core catalog::discovery_keeps_the_rotated_login_after_a_slow_refresh
 core catalog::discovery_rejects_hidden_rows_and_keeps_untrusted_names_on_one_line
 core catalog::gateway_without_a_model_uses_the_coder_default_before_selecting_the_protocol
@@ -47,6 +63,7 @@ core catalog::repeated_discovery_rows_refresh_only_the_fields_they_supply
 core catalog::resuming_without_an_alias_cannot_acquire_a_new_account
 core catalog::sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities catalogRates
 core catalog::tests::effort_selection_matrix effort
+core catalog::tests::effort_sources_keep_the_connection_and_model_boundary effortSources
 core catalog::tests::provider_rank_and_tier_fallback_respect_scope_and_age
 core catalog::tests::reviewed_catalog_drives_sessions_and_compaction resolvedCatalog
 core catalog::trust::tests::trust_matrix sourceTrust
@@ -57,6 +74,17 @@ core chat::tests::mistral_pairs_colliding_ids_and_inserts_the_required_assistant
 core chat::tests::reasoning_replay_and_output_caps_follow_the_model_and_explicit_settings
 core chat_gateway_names_its_key_and_gets_a_tool_result_in_chat_format
 core coder_home_precedence_and_legacy_credentials
+core coderscope::terminal::tests::late_attach_recovers_the_open_stack_after_relay_exit scopeLate
+core coderscope::terminal::tests::observed_grants scopeGrant
+core coderscope::terminal::link::tests::reconnect_cut scopeRevoke
+core coderscope::terminal::tests::scope_read_only scopeReadOnly
+core coderscope::tests::window_focus windowFocus
+core coderscope::terminal::tests::paired_turns_preserve_requests_and_usage
+core coderscope::terminal::tests::stalled_or_foreign_observers_lose_the_stream
+core coderscope::live_opt_in_refuses_unsafe_terminals_before_launch
+core coderscope::opens_sessions_locally_from_console_and_subcommand
+core coderscope::explains_sessions_only_after_hello_and_during_a_reply scopeGuidance
+core coderscope::tests::discovery_rejects_workspace_redirects_and_writable_installations
 core codex::codex_lifecycle_keeps_external_and_native_credentials_intact codexLifecycle
 core codex::codex_refuses_external_routes_and_changed_workspaces
 core codex::file_login_uses_coders_own_prompt_tools_and_model
@@ -73,6 +101,7 @@ core compaction::oversized_history_uses_bounded_summary_requests
 core compaction::resolved_window_bounds_summary_and_zero_output_limit_is_unset
 core compaction::usage_checkpoint_survives_key_reordering_but_not_content_or_model_changes
 core concurrent_expired_sessions_rotate_only_once
+core conversion::continuity::tests::a_summary_and_tool_history_must_survive_switching_and_returning historyGuard
 core conversion::tests::image_detail_and_missing_image_notes_survive_chat_conversion
 core conversion::tests::nested_tool_media_follows_the_result_and_preserves_next_user_offset
 core conversion::tests::parallel_calls_and_inline_images_survive_all_six_directions conversionPairs
@@ -86,14 +115,20 @@ core copilot::streams_reasoning_and_reuses_the_adapter_through_tools_and_cutoffs
 core copilot::timeout_interrupts_a_blocked_transcript_write_and_reaps_the_worker
 core copilot::unsuccessful_login_keeps_credentials_and_reports_only_safe_device_errors
 core copilot_requires_consent_before_starting_an_adapter_and_only_caches_metadata
+core delivery::interpreter_delivery_window deliveryWindow
 core design::agent_histories agent
 core design::receipt_owner_and_single_write_are_enforced
 core docs::guides_are_linked_and_configuration_examples_parse
 core editable_context_preserves_the_tool_result_and_accounts_for_both_astra_price_tiers
+core gateway::chat_finish_evidence_survives_junk_but_yields_to_the_trailer
 core gateway::default_home_is_shared_with_child_commands_even_if_freehand_exists
 core gateway::diagnostic_uses_service_detail_without_credentials_or_control_bytes
 core gateway::discovery_hides_untrusted_service_errors_and_keeps_manual_selection
 core gateway::explicit_retry_after_has_no_artificial_two_minute_cutoff
+core gateway::failed_model_listing_does_not_post_usage
+core gateway::ordinary_failed_reply_bills_only_usage_evidence
+core gateway::plan_limit_at_body_bound_does_not_require_the_final_chunk
+core gateway::reported_usage_prevents_validation_replay
 core gateway::gateway_switches_preserve_calls_images_and_positions_across_resume
 core gateway::headless_startup_errors_always_emit_a_result
 core gateway::invalid_image_data_is_terminal_when_there_are_no_images_to_remove
@@ -107,9 +142,11 @@ core gateway::preferences_follow_the_active_profile_and_guard_against_stale_sess
 core gateway::quota_is_terminal_but_a_temporary_rate_limit_retries
 core gateway::reply_error_envelopes_preserve_terminal_codes_and_wait_advice replyFaults
 core gateway::request_batches_and_stream_retries_share_the_wait_limit retryLayers
+core gateway::responses_select_one_report_before_transport_or_semantic_failure
 core gateway::resumed_retry_defaults_ignore_new_home_preferences
 core gateway::retries_keep_only_the_successful_reasoning_summary_in_replay
 core gateway::retries_obey_http_dates_and_ignore_heartbeat_only_streams heartbeatRecovery
+core gateway::retry_identity retryIdentity
 core gateway::statistics_compare_local_tools_without_double_counting
 core gateway::steering_connects_through_a_proxy_without_forwarding_proxy_credentials
 core gateway::websocket_exhaustion_starts_a_fresh_http_retry_budget
@@ -125,6 +162,25 @@ core git_parity::worktree_branch_limit_counts_characters
 core git_parity::worktree_operations_refuse_redirected_paths_before_writing
 core git_parity::worktree_removal_preserves_saved_conversations
 core git_parity::worktree_removal_preserves_the_project_of_a_nested_checkout
+core goal::continuation_and_limits_use_the_real_session_ledger goalRuns
+core goal::goal_continuation_cannot_reset_session_spending goalSpending
+core goal::goal_quote_boundary goalQuoteBoundary
+core goal::goal_cache_evidence goalCacheEvidence
+core goal::goal_resume_model goalResumeModel
+core goal::goal_resume_summary_parts goalResumeParts
+core goal::workspace_goal_rechecks_permissions_and_stops_after_completion goalWorkspace
+core goal::ordered_goal_batch goalBatch
+core goal::pause_edit_restart_resume_and_clear_are_local goalControls
+core goal::system_goal_history systemGoalHistory
+core goal::system_goal_turns systemTurns
+core goal::pending_goal_input goalPending
+core goal::lease_handoff leaseHandoff
+core goal::lock_identity lockIdentity
+core goal::fork_custody forkCustody
+core goal::refresh_identity refreshIdentity
+core goal::sigil_goal_cannot_acquire_shell_authority sigilGoalDenied
+core goal::default_goal_runs_continue_past_64_steps
+core goal::tool_permissions_and_blocked_audit_restart_on_resume
 core history::an_idle_process_never_sends_a_draft_to_a_changed_connection
 core history::empty_sessions_do_not_displace_conversations_and_untitled_rows_can_resume
 core history::explicit_session_ids_require_one_matching_directory sessionSelection
@@ -167,6 +223,9 @@ core images::tests::png_offers_select_wayland_or_fall_back_to_x11
 core images::tests::wsl_preserves_drive_and_unc_spelling_and_checks_converter_output
 core incomplete_stream_and_disabled_shell_never_execute_commands
 core invalid_key_entries_do_not_disable_valid_credentials
+core inventory::qualified::footprint::separates_deferred_calls_from_nested_items
+core inventory::qualified::lexical_identity_and_drift
+core inventory::system_functions
 core invocation::json_task_errors_are_consistent_before_dispatch
 core invocation::mixed_launch_modes_never_apply_a_subcommand launchConflicts
 core invocation::subcommand_words_used_as_prompt_and_model_stay_literal
@@ -241,6 +300,7 @@ core progress::default_headless_and_old_sessions_keep_the_original_prompt
 core progress::invalid_progress_flag_fails_before_sending_a_prompt
 core progress::invisible_final_replies_retry_without_losing_formatted_answers
 core progress::only_visible_assistant_updates_reset_silent_tool_reminders progressNotes
+core progress::repair_pick repairPick
 core progress::six_silent_tools_produce_one_note_without_an_extra_call_on_each_api
 core progress::terminal_stays_open_after_three_invisible_first_replies
 core progress::tests::long_tools_count_but_only_after_a_silent_response timedNotes
@@ -326,16 +386,21 @@ core setup::azure_relogin_updates_only_the_requested_deployment
 core setup::cancel_masked_key_then_sign_in_and_remove_only_the_selected_key
 core setup::check_reuses_only_the_selected_azure_resource_and_provider
 core setup::custom_commands_display_their_description_and_use_the_same_file_on_submit
+core setup::dialog_account dialogAccount
 core setup::discovery_keeps_rotated_credentials_but_stops_on_plan_scope_loss
 core setup::first_direct_key_replaces_an_uncredentialed_regional_endpoint
 core setup::first_run_respects_folder_choice_and_uses_azure_deployment_immediately
 core setup::folder_decisions_repair_malformed_settings_and_preserve_other_roots folderTrust
 core setup::issuer_change_requires_a_fresh_registration_even_before_expiry
+core setup::late_login lateLogin
 core setup::login_moves_live_history_only_after_confirmation terminalSwitch
 core setup::logout_stops_pending_server_retries_for_a_saved_key
 core setup::lost_credentials_keep_a_draft_and_never_submit_it_after_sign_in
 core setup::malformed_trust_is_asked_again_and_refusal_is_remembered
 core setup::misspelled_model_requires_confirmation_and_cancel_preserves_the_default
+core setup::models::tests::saved_keys_without_profiles_keep_distinct_billing_and_skip_ambiguous_hosts
+core setup::model_picker_keeps_highlight_and_draft_when_other_connections_finish
+core setup::model_picker_switches_duplicate_ids_only_with_fresh_consent modelSwitch
 core setup::model_picker_only_shows_live_connection_results
 core setup::model_picker_uses_the_saved_list_only_for_the_matching_connection
 core setup::new_session_uses_the_new_default_and_keeps_existing_sessions_pinned
@@ -344,6 +409,8 @@ core setup::regional_inputs_are_validated_before_secret_storage
 core setup::regional_presets_send_the_selected_model_and_service_key
 core setup::regional_templates_must_be_resolved_before_discovery
 core setup::interrupted_switch_selects_history_for_committed_route
+core setup::committed_switch_refuses_conflicting_transcript_before_resume_or_fork
+core setup::reported_401_is_settled_before_chatgpt_refresh
 core setup::switched_prices_apply_only_to_future_charges switchPrices
 core setup::resume_switch_checks_destination_and_resolves_each_request providerSwitch
 core setup::sign_in_does_not_reuse_plan_scope_from_an_older_grant
@@ -448,6 +515,20 @@ core terminal::terminal_output_rejects_control_sequences_from_replies_and_tools
 core terminal::terminal_uses_stdout_geometry_after_resize ptyGeometry
 core terminal::termination_restores_the_terminal_before_exit
 core terminal::picker::tests::model_picker_discards_results_from_previous_connections_and_logins pickerScope
+core terminal::tests::goal::goal_stays_above_the_input_at_every_width goalRule
+core terminal::tests::goal::goal_stop_before_busy
+core terminal::tests::goal::goal_stop_while_busy
+core terminal::tests::goal::idle_goal_commands_are_direct_drafts
+core terminal::tests::goal::active_goal_preserves_ordinary_drafts
+core terminal::tests::goal::goal_stop_closed_window
+core terminal::tests::goal::goal_stop_targets_the_painted_run
+core terminal::tests::goal::goal_stop_ignores_offscreen_retargeting
+core terminal::tests::goal::goal_edit_uses_only_a_displayed_badge
+core terminal::tests::goal::completed_goal_survives_unchanged_inherited_settings
+core goal::tests::busy_stop_targets_one_parked_run
+core goal::tests::busy_stop_rejects_same_text_and_new_run
+core terminal::tests::guides::documented_commands
+core terminal::tests::guides::documentation_controls documentationChecks
 core terminal::tests::activity_keeps_the_timer_and_streamed_count_on_narrow_screens
 core terminal::tests::activity_stays_steady_between_clock_ticks
 core terminal::tests::attachments::a_switched_session_releases_images_pastes_and_history_recovery
@@ -519,6 +600,7 @@ core terminal::tests::vim_operators_do_not_split_adjacent_pastes_and_named_regis
 core terminal::tests::vim_text_objects_and_character_search_keep_whole_units
 core terminal::tests::vim_word_motion_keeps_combining_marks_with_their_base_and_handles_fast_escape
 core terminal::tests::vim_yank_delete_and_change_apply_to_logical_lines
+core terminal::tests::voice_status_precedes_bash_and_tracks_the_session voiceStatus
 core terminal::tests::welcome_and_shortcuts_fit_each_terminal_width
 core terminal::tests::word_shortcuts_respect_graphemes_folded_pastes_and_undo
 core terminal::tests::wrapping::cjk_wrap_preserves_punctuation_copy_text_and_styled_words
@@ -562,6 +644,7 @@ core terminal::opt_in_tui_metrics_count_actual_frames_without_printing_content
 core terminal::tools_changes_bash_for_the_selected_chat toolsMenu
 core terminal::tools_does_not_grant_from_text_or_failed_storage toolsRepair
 core terminal::bash_grants_follow_the_selected_terminal_session_only bashGrants
+core terminal::revocation_changes_next_open_not_other_live_chat peerGrant
 core terminal::bash_grants_never_follow_a_changed_folder_or_connection
 core terminal::bash_grants_restore_manual_shell_and_switch_with_the_picker
 core terminal::tests::context_edits_keep_the_command_gutter_and_copy_only_the_notice contextGutter
@@ -571,10 +654,186 @@ core terminal::compaction_cost_and_cache_ratio_survive_exit_before_the_next_step
 core usage::economics::tests::summary_evidence_recovery_and_route_changes economicRecovery
 core usage::economics::tests::legacy_ledger_keeps_cache_and_charges_only legacyLedger
 core usage::economics::tests::unpublished_cache_rates_leave_cost_unknown
+core compaction::summary_attempt_identity summaryAttempts
+core compaction::summary_goal_recovery summaryGoalRecovery
 core compaction::interrupted_summary_reconciles_submission_and_journal_once summaryRecovery
 core pairs::pending_usage_keeps_its_original_model_and_rates
+core session::billing::blocked_intent_cannot_be_revived_by_a_later_save sigilIntent
+core session::billing::turn_commit_does_not_publish_a_result sigilPublication
+core session::publication::interrupted_before_result sigilPublishCut
 core session::billing::changed_transcript_without_rollback_preserves_expenses
 core compaction::unresolved_summary_stops_automatic_replay_across_overflow_and_restart summaryReplay
 core compaction::summary_admission_preserves_usage_and_blocks_ambiguous_retries summaryAdmission
 core stats_parity::recovered_receipts_keep_original_day_and_count_once_across_forks forkBilling
 core session::billing::pending_recovery_replays_only_unfinished_work pendingBilling
+core context_policy::policies_survive_resume policyReplay
+core context_policy::hybrid_recall_and_cli_override
+core context_policy::hybrid_recall_overflow_declines_without_buying_a_summary hybridOverflow
+core context_policy::oversized_pending_hybrid_recall_stops_before_post
+core context_policy::preserve_tool_pairs_and_reject_untrusted_markers
+core context_policy::edited_history_invalidates_saved_projection
+core context_policy::core_replays_file_evidence coreReplay
+core context_policy::core_protects_warm_prefix cacheWire
+core usage::checkpoint_tests::downside_is_paired_before_averaging riskReplay
+core usage::checkpoint_tests::default_write_rates writeDefaults
+core usage::checkpoint_tests::tier_crossing tierCrossing
+core context_policy::checkpoint_policies_on_wire nativePolicies
+core context_policy::adaptive_resume_recall_and_frozen_reference
+core context_policy::adaptive_penalty_can_veto_a_positive_mean
+core context_policy::adaptive_stops_when_pinned_input_cannot_fit
+core sigil::session_admission sigilAdmission
+core sigil::print_turns sigilPrint
+core sigil::unsolicited_tool_never_runs
+core sigil_terminal::interrupt_and_resume sigilTerminal
+core acp::sigil_session_isolation sigilAcp
+core terminal::sigil_suppresses_but_does_not_revoke_shell_consent sigilGrants
+core sigil_spending::retry_and_resume sigilSpending
+core sigil_spending::blocked_followup_returns_to_composer sigilDeferred
+core sigil_history::repair_across_restart sigilHistory
+core sigil_provider::responses sigilProvider
+core agent::tool_cut::goal::goal_recovery goalRecovery
+core agent::tool_cut::goal::goal_handoff goalHandoff
+core agent::tool_cut::goal::restart_isolation restartIsolation
+core agent::tool_cut::goal::pending_image pendingImage
+core agent::tool_cut::goal::pending_fork pendingFork
+core agent::tool_cut::goal::fork_ordinal forkOrdinal
+core agent::tool_cut::goal::dirty::dirty_refresh dirtyRefresh
+core agent::tool_cut::goal::checkpoint::checkpoint_refresh checkpointRefresh
+core agent::tool_cut::goal::missing::missing_transcript missingTranscript
+core agent::tool_cut::returned::console_returned consoleReturned
+core agent::tool_cut::retarget::delayed_goal delayedGoal
+core agent::tool_cut::retarget::successive_stops successiveStops
+core terminal::prebusy::direct_stop_vetoes_continuation_before_busy prebusyGoal
+core session::returned::tests::reload_published_prefix
+core session::returned::tests::settings_before_reservation
+core session::returned::tests::refuse_changed_evidence
+core session::returned::tests::partial_account_requires_fresh_owner
+core session::returned::tests::direct_checkpoint_failure
+core session::returned::task_checkpoint::task_before_raw_install
+core session::returned::task_checkpoint::task_conflicting_transcript
+core session::returned::task_checkpoint::pending_edit_survives_debit_cut
+core session::returned::task_checkpoint::task_after_raw_install
+core agent::tool_cut::goal::save_return saveReturn
+core agent::tool_cut::interrupted_tool sigilToolCut
+core sigil_manual::explicit_retry sigilManualSession
+core sigil_authority::deny_tools_across_hosts sigilAuthority
+core agent::tool_cut::tool_free_handoff sigilHandoff
+core sigil_guard::agent_admission sigilAgentAdmission
+core sigil_guard::moved_workspace sigilMoved
+core agent::tool_cut::workspace_interruptions sigilAgentCut
+core sigil_workspace::workspace_turns sigilWorkspace
+core sigil_guard::cancel_batch sigilAgentCancel
+core sigil_guard::clipped_output sigilAgentClip
+core sigil_guard::duplicate_batch sigilAgentDuplicate
+core sigil_editor::isolated_tools sigilEditor
+core sigil_mcp::binding sigilEditorMcp
+core sigil_editor_guard::selection sigilEditorSelection
+core sigil_editor_guard::reopen sigilEditorReopen
+core sigil_editor_guard::changed_identity sigilEditorChanged
+core sigil_editor_guard::hook_denial sigilEditorHook
+core sigil_mcp::after_cancel sigilEditorReset
+core sigil_mcp::renewal_spending editorRenewal
+core sigil_tty::transitions sigilTty
+core sigil_tty::origin_boundary ttyOrigin
+core sigil_tty_cancel::interrupt sigilTtyCancel
+core sigil_tty_guard::admission sigilTtyAdmission
+core sigil_tty_guard::switch sigilTtySwitch
+core sigil_tty_guard::moved sigilTtyMoved
+core sigil_tty_guard::goal_park ttyPark
+core sigil_tty_guard::goal_refusal ttyRefusal
+core sigil_tty_guard::goal_prefix ttyPrefix
+core sigil_tty_guard::launch_window ttyLaunch
+core sigil_tty_guard::compact sigilTtyCompact
+core sigil_spending::task_retry_and_resume sigilTaskSpending
+core sigil_task::lifecycle sigilTask
+core sigil_task_lease::busy sigilTaskLease
+core sigil_task_guard::selection sigilTaskAdmission
+core sigil_task_guard::stops sigilTaskStops
+core sigil_task_guard::protocol sigilProtocol
+core steering::paid_superseded_steers_require_explicit_resubmission
+core steering::disconnect_with_outstanding_steer socketHeld
+core steering::stale_failure_after_idless_creation_cannot_charge_the_predecessor_twice
+core steering::stale_output_item_after_two_paid_responses_aborts_without_publication
+core steering::paid_predecessor_does_not_hide_an_unpriced_continuation_refusal
+core steering::late_usage_requires_matching_identity_and_content
+core steering::sigil_budget sigilSteerBudget
+core compaction::sigil_summaries sigilWireSummaries
+core sigil_wire::histories sigilWire
+core sigil_tty_cancel::capped sigilTtyCap
+core sigil_wire::streams sigilWireStreams
+core terminal::voice::tests::cancel_keeps_keyboard_and_paste_edits_only
+core terminal::voice::tests::command_config_is_seeded_only_on_creation voiceBindings
+core terminal::voice::tests::double_space_records_and_second_double_space_sends
+core terminal::voice::tests::downloader_exit_does_not_stop_the_new_recognizer
+core terminal::voice::tests::editing_shortcuts_and_prompt_do_not_send_live_text
+core terminal::voice::tests::escape_cancels_and_keeps_the_draft
+core terminal::voice::tests::final_after_cancel_is_ignored
+core terminal::voice::tests::helper_events_parse
+core terminal::voice::tests::insert_only_mode_keeps_text_in_the_draft
+core terminal::voice::tests::levels_map_to_bars
+core terminal::voice::tests::live_edits_survive_revisions_and_finish voiceEdits
+core terminal::voice::tests::local_frontend_and_unprompted_start voiceFrontend
+core terminal::voice::tests::model_path_defaults_to_coder_home
+core terminal::voice::tests::mute_suspends_both_triggers_without_restarting_the_helper voiceMute
+core terminal::voice::tests::recording_footer_shows_meter_and_partial_text
+core terminal::voice::tests::repair_requires_a_managed_checksum_failure_and_consent voiceRepair
+core terminal::voice::tests::settings_defaults_and_overrides
+core terminal::voice::tests::setup_clicks_follow_the_visible_buttons_after_resize
+core terminal::voice::tests::setup_displays_measured_download_progress voiceProgress
+core terminal::voice::tests::pending_double_space_does_not_cross_cancel_paste_or_draft_change
+core terminal::voice::tests::space_gestures_preserve_edits_and_cancel_racing_finals
+core terminal::voice::tests::triple_space_toggles_mute_without_capture_or_submission voiceSpaces
+core terminal::voice::tests::gesture_spaces_never_enter_the_draft_history voiceSpaceDraft
+core terminal::voice::tests::space_gestures_do_not_lock_a_live_word
+core terminal::voice::tests::slow_spaces_type_normally
+core terminal::voice::tests::spoken_cancel_keeps_manual_edits_and_ignores_late_finals
+core terminal::voice::tests::spoken_edits_and_shutdown_are_local voiceCommands
+core terminal::voice::tests::spoken_off_persists_without_sending_or_queueing
+core terminal::voice::tests::spoken_rewind_preserves_corrections_and_new_words
+core terminal::voice::tests::spoken_submit_respects_live_edits_and_cancel
+core terminal::voice::tests::spoken_submit_sends_only_the_prefix_once voiceSubmit
+core terminal::voice::tests::voice_cursor_blinks_without_editing_the_draft voiceCursor
+core terminal::voice::tests::voice_cursor_wraps_as_one_unit_and_restores_editing
+core terminal::voice::tests::voice_off_stays_local_even_with_a_stray_space voiceOff
+core terminal::voice::tests::voice_option_hint_is_dim_and_display_only voiceOptions
+core terminal::voice::tests::local_controls_keep_live_text_and_reject_late_submission voiceControls
+core antigravity::shared_model_routes_by_login_and_preserves_parked_history agentPicker
+core antigravity::permission_receipt permissionReceipt
+core antigravity::permission_phase permissionPhase
+core antigravity::handoff_cut handoffCut
+core antigravity::return_cut returnCut
+core antigravity::busy_pick busyPick
+core antigravity::failed_google_login_does_not_publish_credentials_or_models
+core antigravity::agent_only_rechecks_consent_and_never_falls_back_after_failure
+core goal::goal_lifecycle goalLifecycle
+core goal::idle_edit_requires_visible_completion_before_paid_restart idleGoalEdit
+core goal::plain_idle_edit_requires_review_after_peer_completion
+core goal::goal_blocker goalBlocker
+core goal::goal_confirmation goalConfirmation
+core goal::goal_window_unknown goalWindowUnknown
+core goal::goal_summary_active goalSummaryActive
+core goal::manual_goal::manual_summary_respects_saved_goal_ownership manualOwnership
+core goal::goal_summary_mixed goalSummaryMixed
+core goal::goal_summary_interrupted goalSummaryInterrupted
+core goal::goal_forced_context goalForcedContext
+core agent::tool_cut::goal::mixed::mixed_recovery mixedRecovery
+core agent::tool_cut::goal::mixed::mixed_restart mixedRestart
+core delivery::full_activation_limit fullActivationLimit
+core delivery::delivery_failure_sites deliveryFailureSites
+core pairs::pending_billing_basis pendingBillingBasis
+core design::recorder_fidelity recorderFidelity
+core snapshots::snapshot_rewind_joint snapshotRewindJoint
+core goal::stale_goal_session staleGoalSession
+core goal::writer_dispatch writerDispatch
+core goal::writer_pair writerPair
+core goal::writer_retry writerRetry
+core goal::foreground_screen foregroundScreen
+core goal::goal_request_retry goalRequestRetry
+core goal::goal_retry_screen goalRetryScreen
+core goal::goal_retry_usage goalRetryUsage
+core control::channel_sample channelSample
+core goal::foreground_input foregroundInput
+core terminal::voice::shared_tests::worker
+core terminal::voice::shared_tests::shared_handoff voiceShared
+core terminal::voice::shared_tests::stale_event_and_loading_cancel
+core terminal::voice::shared_tests::busy_survives_immediate_peer_exit

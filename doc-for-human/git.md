@@ -6,6 +6,9 @@ Use `/diff` before undoing edits. To isolate a task on a new branch, start it in
 
 ## Create and list worktrees
 
+In chat, use `/git` to inspect the repository, `/git diff --staged` to
+check the index, or `/worktree` to list linked checkouts. In a shell:
+
 ```sh
 coder git status
 coder git diff --staged
@@ -64,6 +67,8 @@ edits made after the agent finished. `/diff all` starts at the earliest
 remaining checkpoint. Add a file or folder to either command, such as
 `/diff all src`. The summary counts every matching file and the first
 400 lines of changes appear below it.
+
+![Reviewing changed files in the terminal before choosing what to undo](screenshots/changes.png)
 
 ## Undo edits safely
 

@@ -1,34 +1,35 @@
+import Coder.System.Levels
 /- Project keys are canonical paths supplied by the caller. A missing or
    non-string value gives no decision. An explicit refusal is remembered. -/
 namespace Coder.Trust
 
-abbrev Table := String → Option String
+@[coder_level 0] abbrev Table := String → Option String
 
-def encode (allow : Bool) : String := if allow then "trusted" else "untrusted"
+@[coder_level 0] def encode (allow : Bool) : String := if allow then "trusted" else "untrusted"
 
-def decode (s : Option String) : Option Bool :=
+@[coder_level 0] def decode (s : Option String) : Option Bool :=
   if s == some (encode true) then some true
   else if s == some (encode false) then some false else none
 
-def record (t : Table) (key : String) (allow : Bool) : Table :=
+@[coder_level 0] def record (t : Table) (key : String) (allow : Bool) : Table :=
   fun k => if k = key then some (encode allow) else t k
 
 def visible (t : Table) (key : String) := decode (t key) == some true
 
-theorem explicit_only (s : Option String) :
+@[coder_level 0] theorem explicit_only (s : Option String) :
     decode s = some true ↔ s = some "trusted" := by
   unfold decode
   split <;> simp_all [encode]
 
-theorem unknown (s : Option String)
+@[coder_level 0] theorem unknown (s : Option String)
     (yes : s ≠ some "trusted") (no : s ≠ some "untrusted") :
     decode s = none := by simp [decode, encode, yes, no]
 
-theorem remembered (t : Table) (k : String) (b : Bool) :
+@[coder_level 0] theorem remembered (t : Table) (k : String) (b : Bool) :
     decode (record t k b k) = some b := by
   cases b <;> simp [record, decode, encode]
 
-theorem preserve_other (t : Table) (k other : String) (b : Bool) (h : other ≠ k) :
+@[coder_level 0] theorem preserve_other (t : Table) (k other : String) (b : Bool) (h : other ≠ k) :
     record t k b other = t other := by simp [record, h]
 
 theorem unaffected (t : Table) (k : String) (xs : List (String × Bool))
@@ -54,7 +55,7 @@ def runs : List (List Nat) :=
        (visible updated other).toNat]
 
 -- Emit the same exact labels for the read and write paths.
-def source : String := r#"//! Keep unknown folder decisions separate from an explicit refusal.
+@[coder_level 0] def source : String := r#"//! Keep unknown folder decisions separate from an explicit refusal.
 
 // Rust guideline compliant 2026-08-12
 

@@ -5,7 +5,19 @@
 mod admission;
 #[cfg(test)]
 mod conformance;
+pub(crate) mod context;
+#[cfg(test)]
+#[path = "../benchmarks/context_bench.rs"]
+mod context_bench;
+pub(crate) mod loopback;
 mod options;
+pub(crate) mod planner;
+#[cfg(test)]
+pub(crate) mod tool_cut;
+#[cfg(test)]
+pub(crate) use loopback::foreground::submitted;
+#[cfg(test)]
+use loopback::foreground::{Point as TracePoint, mark as trace_mark};
 
 use crate::{
     auth::{Store, field},
@@ -246,6 +258,30 @@ impl ProviderReply {
     }
 }
 
+/// Consume before any fallible writes. No success decoder, tool reservation,
+/// repair, or deferred cleanup owns this same response.
+fn failed_request<T>(
+    s: &mut Session,
+    route: &Route,
+    control: &Control,
+    error: anyhow::Error,
+) -> Result<T> {
+    let report = error.downcast::<crate::transport::Reported>()?;
+    for usage in &report.reports {
+        s.account(route, usage, None)?;
+    }
+    s.save_meta("running")?;
+    control.check()?;
+    if report.plan_limit {
+        return Err(crate::transport::PlanLimit.into());
+    }
+    if let Some(refusal) = report.refusal {
+        // Restore the typed stop outside the decoder billing path.
+        return Err(refusal.into());
+    }
+    bail!("{report}")
+}
+
 fn request(
     http: &Transport,
     history: &[Value],
@@ -259,6 +295,10 @@ fn request(
         RESPONSES => {
             let plan = crate::transport::uses_plan(http.store, r);
             let body = responses_body(http, history, instructions, tools, plan);
+            #[cfg(test)]
+            if let Some(data) = tool_cut::returned::reply(http, &body) {
+                return Ok(ProviderReply::Responses(data));
+            }
             let header = http.cache_key.then(|| http.session_id.to_string());
             http.request("/responses", Some(&body), header.as_deref())
                 .map(ProviderReply::Responses)
@@ -628,7 +668,12 @@ fn decode_anthropic(mut result: Value) -> Result<Turn> {
 
 pub fn check_cost(session: &Session, control: &Control) -> Result<()> {
     use admission::Decision;
-    match admission::decide(control.cost_limit, session.meter.limit_cost()) {
+    let cap = control.cost_limit;
+    let spent = session.meter.limit_cost();
+    let decision = admission::decide(cap, spent);
+    #[cfg(test)]
+    loopback::foreground::cost(session, control, cap, spent, &decision);
+    match decision {
         Decision::Allow => Ok(()),
         Decision::Unknown => bail!("Cannot enforce a cost limit without pricing and usage"),
         Decision::Reached(cap) => Err(Limit::Cost(cap).into()),
@@ -667,39 +712,75 @@ pub(crate) fn preview(
     Ok(result.text)
 }
 
-pub fn summary(
-    http: &mut Transport<'_>,
-    session: &mut Session,
-    input: &[Value],
-    system: &str,
-    cap: u64,
-    prompt_hash: &str,
-) -> Result<String> {
-    let id = session.submit_summary(prompt_hash)?;
-    use crate::transport::Submission;
-    http.submission.replace(Submission::Unsent);
-    http.summary_cap = Some(cap);
-    let result = request(http, input, system, &[], &session.record.cwd, &[]);
-    http.summary_cap = None;
-    session.meter.observe(http.timing.take());
-    let reply = match result {
-        Ok(reply) => reply,
-        Err(error) => {
-            match http.submission.take() {
-                Submission::Unsent | Submission::Rejected => session.reject_summary()?,
-                Submission::Uncertain => session.uncertain_summary(id)?,
-                Submission::Reported(usage) => session.account(http.route, &usage, Some(id))?,
+/// The durable intent precedes transport. Settlement consumes this attempt
+/// exactly once, including when the transport returned a billable error.
+pub(crate) struct SummaryAttempt {
+    id: crate::usage::SummaryId,
+    result: Result<ProviderReply>,
+    submission: crate::transport::Submission,
+}
+
+pub(crate) struct SummaryReply(ProviderReply);
+
+impl SummaryAttempt {
+    pub(crate) fn send(
+        http: &mut Transport<'_>,
+        session: &mut Session,
+        input: &[Value],
+        system: &str,
+        cap: u64,
+        prompt_hash: &str,
+    ) -> Result<Self> {
+        let id = session.submit_summary(prompt_hash)?;
+        http.submission
+            .replace(crate::transport::Submission::Unsent);
+        http.summary_cap = Some(cap);
+        let result = request(http, input, system, &[], &session.record.cwd, &[]);
+        http.summary_cap = None;
+        session.meter.observe(http.timing.take());
+        Ok(Self {
+            id,
+            result,
+            submission: http.submission.take(),
+        })
+    }
+
+    pub(crate) fn sent(&self) -> bool {
+        self.result.is_ok() || !matches!(self.submission, crate::transport::Submission::Unsent)
+    }
+
+    pub(crate) fn reported(&self) -> bool {
+        self.result.is_ok() || matches!(self.submission, crate::transport::Submission::Reported(_))
+    }
+
+    pub(crate) fn settle(self, session: &mut Session, route: &Route) -> Result<SummaryReply> {
+        use crate::transport::Submission;
+        match self.result {
+            Ok(reply) => {
+                session.account(route, reply.usage(), Some(self.id))?;
+                Ok(SummaryReply(reply))
             }
-            return Err(error);
+            Err(error) => {
+                match self.submission {
+                    Submission::Unsent | Submission::Rejected => session.reject_summary()?,
+                    Submission::Uncertain => session.uncertain_summary(self.id)?,
+                    Submission::Reported(usage) => session.account(route, &usage, Some(self.id))?,
+                }
+                Err(error)
+            }
         }
-    };
-    session.account(http.route, reply.usage(), Some(id))?;
-    let turn = reply.decode(input, &mut Vec::new())?;
-    ensure!(
-        turn.cutoff.is_none() && turn.calls.is_empty() && progress::visible(&turn.text),
-        "Invalid summary response"
-    );
-    Ok(turn.text.trim().to_string())
+    }
+}
+
+impl SummaryReply {
+    pub(crate) fn decode(self, input: &[Value]) -> Result<String> {
+        let turn = self.0.decode(input, &mut Vec::new())?;
+        ensure!(
+            turn.cutoff.is_none() && turn.calls.is_empty() && progress::visible(&turn.text),
+            "Invalid summary response"
+        );
+        Ok(turn.text.trim().to_string())
+    }
 }
 
 // Remove provider-specific reasoning before saving a pending tool call,
@@ -756,6 +837,80 @@ fn deliver_queue(
     Ok(sent)
 }
 
+#[cfg(test)]
+pub(crate) fn prebusy_continue(
+    session: &mut Session,
+    route: &Route,
+    control: &Control,
+) -> Result<bool> {
+    continue_goal(session, route, control)
+}
+
+// Both interpreters call this only after finalizing the previous view and
+// checking their remaining turn allowance. Never consume a queued prompt.
+fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Result<bool> {
+    #[cfg(test)]
+    trace_mark(session, TracePoint::Consider, 0);
+    #[cfg(test)]
+    let _decision = loopback::foreground::watch(control);
+    let waiting = control.goal_waiting();
+    let active = !waiting && session.goal.as_ref().is_some_and(crate::goal::Goal::active);
+    #[cfg(test)]
+    control.observe_goal(|p| {
+        assert_eq!(p.queue.unwrap()[4], 1 + u64::from(waiting));
+        assert_eq!(p.check, 0);
+        p.active = (!waiting).then_some(active);
+    });
+    if !active {
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Declined, 0);
+        return Ok(false);
+    }
+    // Sample this allocation before checking generic cancellation. A busy
+    // stop must still report Interrupted; an earlier stop can only veto
+    // the next reminder because begin() reset the generic flag.
+    let permitted = session
+        .goal
+        .as_ref()
+        .is_some_and(crate::goal::Goal::can_continue);
+    control.check()?;
+    if !permitted {
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Declined, 0);
+        return Ok(false);
+    }
+    check_cost(session, control)?;
+    let note = session
+        .goal
+        .as_mut()
+        .context("Missing active goal")?
+        .continuation();
+    let saved = session.reminder(route, &note, json!({"type":"goal_continuation"}));
+    #[cfg(test)]
+    control.observe_goal(|p| {
+        assert!(matches!(p.price, Some((1, _, _))));
+        p.saved = Some(saved.is_ok());
+    });
+    saved?;
+    #[cfg(test)]
+    trace_mark(session, TracePoint::Saved, 0);
+    Ok(true)
+}
+
+fn prepare_context(session: &mut Session, policy: context::Policy) {
+    context::start_task(session, policy);
+    if !policy.host()
+        && let Some(meta) = session.extra.as_object_mut()
+    {
+        meta.remove("core_anchor");
+    }
+    if !policy.notes()
+        && let Some(meta) = session.extra.as_object_mut()
+    {
+        meta.remove("context_memory");
+    }
+}
+
 pub fn run(
     store: &Store,
     settings: &Value,
@@ -768,12 +923,27 @@ pub fn run(
     ensure!(!route.model.is_empty(), "Set --model");
     let mut http = Transport::new(store, route, oauth, Some(control))?;
     http.configure_session(session)?;
-    http.configure_steering(&session.record.config["mid_turn_steering"]);
-    let tools = if session.record.agent {
+    let policy = control.context_policy;
+    prepare_context(session, policy);
+    let projected = policy != context::Policy::Full;
+    let pursuing = session.goal.as_ref().is_some_and(crate::goal::Goal::active);
+    // Goal charges must settle before admitting the next provider request.
+    if !projected && !pursuing {
+        http.configure_steering(&session.record.config["mid_turn_steering"]);
+    } else {
+        // Queued prompts must enter the journal before their projection is built.
+        http.configure_steering(&Value::Bool(false));
+    }
+    let mut recall = false;
+    let mut recalled = false;
+    let mut tools = if session.record.agent {
         vec![shell::spec()]
     } else {
         vec![]
     };
+    if pursuing {
+        tools.extend(crate::goal::tools());
+    }
     let mut seen = HashSet::new();
     let mut empty = 0;
     let mut compacted = false;
@@ -781,6 +951,8 @@ pub fn run(
         .then(|| Reminder::new(Instant::now()));
     for step in 0..limit {
         control.check()?;
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Begin, u64::from(step) + 1);
         session.prepare_edit(route, "before the call")?;
         check_cost(session, control)?;
         if step > 0
@@ -789,9 +961,13 @@ pub fn run(
         {
             *reminder = Reminder::new(Instant::now());
         }
-        if !compacted {
+        let pinned = policy.pinned(recall);
+        if !compacted && !pinned {
             crate::compaction::compact(&mut http, session, control, &tools, None)?;
             check_cost(session, control)?;
+        }
+        if pursuing && !session.goal.as_ref().is_some_and(crate::goal::Goal::active) {
+            return Ok(String::new());
         }
         if let Some(count) = progress.as_mut().and_then(|p| p.due(Instant::now())) {
             session.progress_reminder(route, count)?;
@@ -799,29 +975,69 @@ pub fn run(
         control.summaries.borrow_mut().clear();
         // A prior edit may also have been rejected or compacted since the last call.
         crate::terminal::status(session, route, store);
-        let mut baseline = crate::compaction::checkpoint(session, route, &tools);
-        session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
-        let send = |s: &Session| {
-            request(
-                &http,
-                &s.items,
-                &s.instructions,
-                &tools,
-                &s.record.cwd,
-                &s.anthropic_ends,
-            )
+        let checkpoint = |s: &Session| {
+            if projected {
+                Value::Null
+            } else {
+                crate::compaction::checkpoint(s, route, &tools)
+            }
         };
-        let result = match send(session) {
+        let mut baseline = checkpoint(session);
+        session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
+        let prepare = |s: &Session| projected.then(|| context::View::new(s, route, policy, recall));
+        let mut view = prepare(session);
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Prepared, u64::from(view.is_some()));
+        let send = |s: &Session, view: Option<&context::View>| {
+            let (items, instructions, ends) = match view {
+                Some(v) => (&v.items, &v.instructions, &[][..]),
+                None => (&s.items, &s.instructions, s.anthropic_ends.as_slice()),
+            };
+            // Never silently replace pinned evidence with a generated summary.
+            if pinned
+                && let Some(limit) = crate::compaction::Policy::checked_projection_limit(s, route)?
+                && !view.context("Missing pinned view")?.fits(&tools, limit)
+            {
+                if recall {
+                    return Err(anyhow::Error::new(Overflow).context(format!(
+                        "Recall exceeds the configured input limit of {limit} tokens."
+                    )));
+                }
+                return Err(anyhow::Error::new(Overflow)
+                    .context("No safe projection fits the configured input limit"));
+            }
+            #[cfg(test)]
+            trace_mark(s, TracePoint::Send, u64::from(view.is_some()));
+            #[cfg(test)]
+            loopback::foreground::before_request(s, &http, items, instructions, &tools);
+            #[cfg(test)]
+            if let Some(data) = tool_cut::retarget::answer(&http, items, &tools) {
+                return Ok(ProviderReply::Responses(data));
+            }
+            request(&http, items, instructions, &tools, &s.record.cwd, ends).map_err(|e| {
+                if recall && e.is::<Overflow>() && !e.is::<crate::transport::Reported>() {
+                    e.context("The provider rejected the recalled history for exceeding its context limit")
+                } else {
+                    e
+                }
+            })
+        };
+        let result = match send(session, view.as_ref()) {
             Err(e)
                 if e.is::<crate::transport::InvalidReasoning>()
                     && session.discard_rejected_reasoning(&route.provider)? =>
             {
                 control.discard_stream();
-                baseline = crate::compaction::checkpoint(session, route, &tools);
-                send(session)
+                baseline = checkpoint(session);
+                view = prepare(session);
+                send(session, view.as_ref())
             }
             result => result,
         };
+        #[cfg(test)]
+        if result.is_ok() {
+            trace_mark(session, TracePoint::Received, 0);
+        }
         for (mut first, messages) in http.continued.take() {
             if session.record.config["keep_reasoning_items"] == false {
                 omit_reasoning(&mut first.items, &route.provider);
@@ -878,6 +1094,9 @@ pub fn run(
             session.finish_turn(route, vec![], &refusal.0, false)?;
         }
         let mut turn = match result {
+            Err(e) if e.is::<crate::transport::Reported>() => {
+                return failed_request(session, route, control, e);
+            }
             Err(e) if e.is::<crate::transport::InvalidImage>() => {
                 let status = crate::transport::failure_status(&e).unwrap_or(200);
                 // A newly inserted image may be the only bad part. Prefer the
@@ -900,6 +1119,9 @@ pub fn run(
             }
             Err(e) if e.is::<Overflow>() => {
                 control.discard_stream();
+                if pinned {
+                    return Err(e);
+                }
                 if compacted
                     || !crate::compaction::compact(
                         &mut http,
@@ -921,8 +1143,30 @@ pub fn run(
             omit_reasoning(&mut turn.items, &route.provider);
         }
         session.record_summaries(control)?;
-        baseline["tokens"] = json!(crate::usage::context_input(&turn.usage));
+        if !projected {
+            baseline["tokens"] = json!(crate::usage::context_input(&turn.usage));
+        }
+        // Provider usage on the projection is not an estimate of the full journal.
         session.extra["compaction_usage"] = baseline;
+        recall = false;
+        let completed = turn.cutoff.is_none() && !turn.calls.iter().any(|c| c.incomplete);
+        if completed
+            && turn.calls.is_empty()
+            && !recalled
+            && view.as_ref().is_some_and(|v| v.recall(&turn.text))
+        {
+            session.log(json!({"type":"context_recall"}))?;
+            session.finish_turn(route, turn.items, &turn.usage, false)?;
+            control.reset_stream();
+            recalled = true;
+            recall = true;
+            continue;
+        }
+        let note = view
+            .as_ref()
+            .filter(|_| completed)
+            .and_then(|v| v.extract(&mut turn.text));
+
         let visible = progress::visible(&turn.text);
         if visible {
             session.log(json!({"type":"assistant","text":turn.text}))?;
@@ -946,11 +1190,34 @@ pub fn run(
             reminder.observe(visible, Instant::now());
         }
         if !turn.calls.is_empty() {
-            execute(session, route, control, &mut turn)?;
+            let batch = reserve(session, route, &mut turn)?;
+            perform(batch, session, route, control, &mut turn, shell::call)?;
         }
         turn.record_cutoff(route)?;
+        let end = session.items.len() + if done { turn.items.len() } else { 0 };
         session.finish_turn(route, turn.items, &turn.usage, done)?;
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Settled, if done { 1 } else { 2 });
+        #[cfg(test)]
+        tool_cut::retarget::settled(control);
+        if let Some(v) = view
+            && completed
+        {
+            v.finish(session, end, note, done, &turn.usage)?;
+        }
         control.check()?;
+        #[cfg(test)]
+        trace_mark(session, TracePoint::Checked, u64::from(projected));
+        if pursuing {
+            if !session.goal.as_ref().is_some_and(crate::goal::Goal::active)
+                || (done && (step + 1 == limit || !continue_goal(session, route, control)?))
+            {
+                #[cfg(test)]
+                trace_mark(session, TracePoint::NativeStop, 0);
+                return Ok(turn.text);
+            }
+            continue;
+        }
         // The full-screen editor starts one new turn for everything still
         // waiting after a final answer. Tools and cutoffs stay in this run.
         if done
@@ -964,7 +1231,10 @@ pub fn run(
     Err(Limit::Turns(limit).into())
 }
 
-fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut Turn) -> Result<()> {
+/// First output slot in the durable pending tail. Consume once on dispatch.
+struct Reservation(usize);
+
+fn reserve(session: &mut Session, route: &Route, turn: &mut Turn) -> Result<Reservation> {
     let start = turn.items.len();
     let missing =
         "[harness] Interrupted before a result was recorded. Check side effects before retrying.";
@@ -982,12 +1252,33 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
     }
     session.pending(&turn.items, &turn.usage)?;
     session.checkpoints.wait();
+    #[cfg(test)]
+    tool_cut::boundary(tool_cut::Reserved);
+    Ok(Reservation(start))
+}
+
+fn perform(
+    Reservation(start): Reservation,
+    session: &mut Session,
+    route: &Route,
+    control: &Control,
+    turn: &mut Turn,
+    dispatch: impl Fn(
+        &str,
+        &str,
+        Option<&std::path::Path>,
+        &Control,
+        Option<&std::path::Path>,
+    ) -> shell::Outcome,
+) -> Result<()> {
     for (i, c) in turn.calls.iter().enumerate() {
         if control.check().is_err() {
             break;
         }
         let args: Value = serde_json::from_str(&c.args).unwrap_or_default();
         session.log(json!({"type":"tool_start","name":c.name,"call_id":c.id,"args":args}))?;
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Started);
         if let Some(s) = &control.acp {
             s.start(&c.name, &args);
         }
@@ -1002,9 +1293,24 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
             shell::Outcome::skipped(
                 "The response was cut off before this call was complete. It was not run.".into(),
             )
+        } else if let Some(goal) = session.goal.as_mut().filter(|goal| goal.active())
+            && matches!(c.name.as_str(), "get_goal" | "update_goal")
+        {
+            let response = goal
+                .tool(&c.name, &args, &turn.usage)
+                .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string());
+            shell::Outcome::skipped(response)
+        } else if session
+            .goal
+            .as_ref()
+            .is_some_and(|goal| goal.active() && goal.stopping(&turn.usage))
+        {
+            shell::Outcome::skipped("Goal ended. Nothing was run.".into())
         } else {
-            shell::call(&c.name, &c.args, session.path(), control, Some(&log))
+            dispatch(&c.name, &c.args, session.path(), control, Some(&log))
         };
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Returned);
         let code = outcome.exit_code;
         let output = outcome.text;
         session.extra["tool_calls"] =
@@ -1035,11 +1341,15 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
         };
         *slot = json!(output);
         session.pending(&turn.items, &turn.usage)?;
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Recorded);
         session.log(
             json!({"type":"tool_end","tool":c.name,"name":c.name,"call_id":c.id,"result":output,
             "exit_code":code,"duration_s":outcome.duration.as_secs_f64(),"killed":outcome.killed,
             "chars":outcome.chars,"output":code.map(|_|log)}),
         )?;
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Ended);
     }
     Ok(())
 }

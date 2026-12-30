@@ -1,0 +1,37 @@
+# Coder 0.1.2 offline Rust replay, not live model inference.
+# bytes = serialized requests; ~ = estimated tokens; median_ns = local replay time.
+# Run 1: cargo test --locked --release --bin coder agent::context_bench::marked_replay -- --exact --nocapture
+duplicates Full bytes=6146 input~968 output~125 total~1093
+duplicates Marked bytes=5479 input~850 output~161 total~1011
+duplicates median_ns full=11150 marked=10595
+words Full bytes=6381 input~1006 output~137 total~1143
+words Marked bytes=5628 input~876 output~176 total~1052
+words median_ns full=11441 marked=10820
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 141 filtered out; finished in 0.09s
+# Run 2
+duplicates median_ns full=11222 marked=10672
+words median_ns full=11360 marked=10722
+# Run 3
+duplicates median_ns full=11125 marked=10597
+words median_ns full=11406 marked=10760
+# Run 4
+duplicates median_ns full=11172 marked=10670
+words median_ns full=11506 marked=10916
+# Run 5
+duplicates median_ns full=11172 marked=10660
+words median_ns full=13450 marked=12310
+# Run 6
+duplicates median_ns full=13070 marked=12441
+words median_ns full=13360 marked=12575
+# Run 7
+duplicates median_ns full=11272 marked=10812
+words median_ns full=11533 marked=10845
+# Run 8
+duplicates median_ns full=11325 marked=12235
+words median_ns full=13466 marked=12722
+# Run 9
+duplicates median_ns full=11218 marked=10641
+words median_ns full=13391 marked=12675
+# Run 10
+duplicates median_ns full=11191 marked=10700
+words median_ns full=12091 marked=11285

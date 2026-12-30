@@ -19,6 +19,8 @@ mod output;
 mod paste;
 mod paste_labels;
 mod picker;
+#[cfg(test)]
+mod prebusy;
 mod ruler;
 mod selection;
 #[cfg(test)]
@@ -27,6 +29,7 @@ mod theme;
 mod transcript;
 mod vi;
 mod view;
+mod voice;
 mod vt;
 
 use crate::{config::Route, session::Session};
@@ -67,10 +70,11 @@ macro_rules! ui_eprint {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($(
 
 #[derive(Default)]
 struct Status {
+    antigravity: Option<String>,
     shell_dir: Option<std::path::PathBuf>,
     live: Option<Box<crate::console::Live>>,
     image_limit: Option<u64>,
-    efforts: Option<Vec<&'static str>>,
+    efforts: crate::catalog::effort::Options,
     source: Option<Box<picker::Source>>,
     model: String,
     provider: String,
@@ -82,6 +86,7 @@ struct Status {
     ratio: Option<String>,
 }
 enum Update {
+    Scope(Option<crate::coderscope::terminal::Request>),
     ManualSettings(Option<crate::control::Manual>),
     ModelNames(mpsc::Sender<Option<Vec<String>>>),
     Dialog(dialog::Dialog),
@@ -135,6 +140,9 @@ fn send(update: Update) {
             let _ = tx.send(update);
         }
     });
+}
+pub(crate) fn scope(request: Option<crate::coderscope::terminal::Request>) {
+    send(Update::Scope(request));
 }
 pub fn enabled() -> bool {
     UPDATES.with_borrow(Option::is_some)
@@ -198,6 +206,17 @@ pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
         } else {
             &args
         };
+        // Direct descriptor writes bypass libtest's per-test capture and can
+        // split a concurrent test's result line. CLI subprocesses still use
+        // the real descriptors and exercise the production error handling.
+        if cfg!(test) {
+            if err {
+                eprint!("{output}{tail}");
+            } else {
+                print!("{output}{tail}");
+            }
+            return;
+        }
         // A terminal can disappear between a cancellation check and a
         // final status message. Reporting it must not panic during cleanup.
         if err {
@@ -396,6 +415,30 @@ pub(crate) fn context_edit(session: &Session, event: &serde_json::Value) {
         ui_eprintln!("{note}");
     }
 }
+pub(crate) fn antigravity_status(s: &Session, r: &Route, store: &crate::auth::Store, model: &str) {
+    // The underlying route stays available to the normal picker, never to
+    // the agent. Do not show its cost, context meter or Bash grant here.
+    send(Update::Status(Status {
+        antigravity: Some(model.to_owned()),
+        model: clean(&format!("{model} · Antigravity")),
+        source: Some(Box::new(picker::Source::new(
+            store,
+            r,
+            &s.record.config["connection_id"],
+        ))),
+        ..Status::default()
+    }));
+}
+
+pub(crate) fn agent_session() {
+    send(Update::Session(
+        "antigravity".into(),
+        vec![],
+        vec![],
+        Default::default(),
+    ));
+}
+
 pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
     if !enabled() {
         return;
@@ -415,10 +458,11 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
     let auth = crate::transport::credential_label(store, r);
     let prefix = if s.meter.plan_pricing() { "≈" } else { "" };
     send(Update::Status(Status {
+        antigravity: None,
         shell_dir: s.path().map(std::path::Path::to_owned),
         live: Some(Box::new(crate::console::Live::new(s))),
         image_limit: Some(crate::images::limit(&s.record.config)),
-        efforts: Some(crate::catalog::efforts(store, r)),
+        efforts: crate::catalog::effort::options(store, r),
         source: Some(Box::new(picker::Source::new(
             store,
             r,
@@ -533,6 +577,8 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
 pub(crate) enum Origin {
     #[default]
     Draft,
+    /// Driver only. Never restore as an unbound command or forward as a prompt.
+    GoalStop(crate::goal::StopRequest),
     /// A submitted full-screen follow-up, already checked for attachments.
     Queued,
     Shell,
@@ -547,7 +593,11 @@ pub(crate) enum Origin {
 #[derive(Default, Clone)]
 pub(crate) struct Input {
     pub text: String,
+    pub model_choice: Option<crate::setup::models::Choice>,
     pub origin: Origin,
+    // A direct composer draft carries the completion badge at Enter, not
+    // the status obtained by reloading the session after taking the lock.
+    pub goal_complete: Option<crate::goal::Completion>,
     /// A resolved message bypasses local commands, including on a later turn.
     /// Keep the original draft for withdrawal and recovery.
     pub expanded: Option<String>,
@@ -727,6 +777,7 @@ impl Drop for Restore {
 }
 #[derive(Default)]
 struct Screen {
+    scope: Option<crate::coderscope::terminal::Request>,
     exit_signal: Arc<AtomicUsize>,
     shell: Option<crate::control::Manual>,
     foreground: Option<manual::Job>,
@@ -769,6 +820,9 @@ struct Screen {
     moving: bool,
     vi: vi::Vi,
     status: Status,
+    composer_visible: bool,
+    painted_run: Option<crate::goal::Run>,
+    painted_complete: Option<crate::goal::Completion>,
     theme: Theme,
     busy: Option<Instant>,
     activity: Activity,
@@ -777,6 +831,7 @@ struct Screen {
     labels: paste_labels::Labels,
     files_loaded: Option<Instant>,
     models: picker::Models,
+    model_menu: picker::Menu,
     expanded: bool,
     match_at: usize,
     help: bool,
@@ -800,6 +855,7 @@ struct Screen {
     compacting: bool,
     edit: Option<(Instant, f64, f64)>,
     height: usize,
+    voice: voice::Voice,
 }
 
 fn terminal_controls() -> &'static regex::Regex {
@@ -836,12 +892,15 @@ impl Screen {
         // output locally so that it cannot mix with a running tool's stdout.
         let (tx, rx) = mpsc::channel();
         let prior = UPDATES.replace(Some(tx));
-        let result = summary.run(
-            &crate::auth::Store(source.home.clone()),
-            &source.route,
-            command,
-            args,
-        );
+        let store = crate::auth::Store(source.home.clone());
+        let result = if command == "/coderscope"
+            && matches!(args, "" | "live")
+            && let Some(request) = &self.scope
+        {
+            request.open(&store)
+        } else {
+            summary.run(&store, &source.route, command, args)
+        };
         UPDATES.replace(prior);
         for update in rx.try_iter() {
             if let Update::Output(text, dim) = update {
@@ -1067,7 +1126,11 @@ impl Screen {
                 self.index = None;
                 self.edit = None;
             }
-            Update::Status(s) => self.status = s,
+            Update::Status(s) => {
+                self.status = s;
+                self.voice_restore();
+            }
+            Update::Scope(request) => self.scope = request,
             Update::Picker(entries) => {
                 self.session_picker = entries;
                 self.refresh_sessions();
@@ -1197,6 +1260,7 @@ impl Screen {
             if !self.apply_updates(&rx, &tx, &mut dirty) {
                 return Ok(());
             }
+            dirty |= self.poll_voice(&tx, &cancel);
             if self.waiting_for_question
                 || (self.dialog.is_none()
                     && self.status.model.is_empty()
@@ -1255,7 +1319,12 @@ impl Screen {
                 self.edit = None;
                 dirty = true;
             }
+            dirty |= self.model_menu.poll();
             if self.models.poll(self.status.source.as_deref()) {
+                if let Some(source) = self.status.source.as_deref() {
+                    let store = crate::auth::Store(source.home.clone());
+                    self.status.efforts = crate::catalog::effort::options(&store, &source.route);
+                }
                 if let Some(error) = self.models.error.take()
                     && self.input.starts_with("/model")
                 {
@@ -1348,9 +1417,12 @@ impl Screen {
                 }
                 continue;
             }
+            if self.voice_setup_event(&event, size) {
+                continue;
+            }
             match event {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
-                    if self.capture_drop(k, first_in_batch) {
+                    if self.voice_key(k) || self.capture_drop(k, first_in_batch) {
                         continue;
                     }
                     if !self.key(k, &tx, &cancel) {
@@ -1390,7 +1462,7 @@ impl Screen {
                             self.select_word = false;
                             // Recompute the copied text without briefly displaying
                             // a highlight that the next frame would remove.
-                            self.render(&mut term.get_frame(), Instant::now());
+                            self.layout_frame(&mut term.get_frame(), Instant::now(), false);
                             term.current_buffer_mut().reset();
                         }
                         if let Some(url) = self.release_link((m.row, m.column))

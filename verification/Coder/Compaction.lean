@@ -1,30 +1,31 @@
+import Coder.System.Levels
 import Coder.Spending
 
 namespace Coder.Compaction
 
 -- A price ceiling is present only for a higher input rate inside the
 -- active window, when the user has not opted out of early compaction.
-def priceLimit (window reserve : Nat) (green explicitLimit : Option Nat) : Nat :=
+@[coder_level 0] def priceLimit (window reserve : Nat) (green explicitLimit : Option Nat) : Nat :=
   let hard := max 1 (window - reserve)
   match explicitLimit with
   | some n => min hard n
   | none => min hard (max 1 (green.getD window - reserve))
 
-theorem before_surcharge (window reserve green : Nat) (h : reserve < green) :
+@[coder_level 0] theorem before_surcharge (window reserve green : Nat) (h : reserve < green) :
     priceLimit window reserve (some green) none + reserve ≤ green := by
   simp [priceLimit] <;> omega
 
-theorem explicit_priority (window reserve green n : Nat) :
+@[coder_level 0] theorem explicit_priority (window reserve green n : Nat) :
     priceLimit window reserve (some green) (some n) = min (max 1 (window - reserve)) n := rfl
 
 -- The settings have passed the JSON type checks. An absent threshold
 -- enables the model's lower price ceiling, unless the user opted out.
-structure Budget where
+@[coder_level 0] structure Budget where
   limit : Nat
   reserve : Nat
   keep : Nat
 
-def resolve (window green : Nat) (threshold reserve keep : Option Nat) : Option Budget :=
+@[coder_level 1] def resolve (window green : Nat) (threshold reserve keep : Option Nat) : Option Budget :=
   let ceiling := if threshold.isSome then window else min window green
   let headroom := reserve.getD (min 16384 (ceiling / 4))
   let limit := min (ceiling - headroom) (threshold.getD ceiling)
@@ -33,40 +34,40 @@ def resolve (window green : Nat) (threshold reserve keep : Option Nat) : Option 
     some ⟨limit, headroom, recent⟩
   else none
 
-theorem feasible_budget (window green : Nat) (t r k : Option Nat) (b : Budget)
+@[coder_level 1] theorem feasible_budget (window green : Nat) (t r k : Option Nat) (b : Budget)
     (h : resolve window green t r k = some b) :
     b.keep < b.limit ∧ b.limit + b.reserve ≤ window ∧
     (t = none → b.limit + b.reserve ≤ green) := by
   cases t <;> simp [resolve] at h <;> rw [← h.2] <;> simp <;> omega
 
-theorem default_fits (window green : Nat) (hw : 0 < window) (hs : window < 2^53)
+@[coder_level 1] theorem default_fits (window green : Nat) (hw : 0 < window) (hs : window < 2^53)
     (hg : 0 < green) : (resolve window green none none none).isSome := by
   simp [resolve, hw, hs] <;> omega
 
 -- Overrides cannot replace the chosen conversation or grant a tool.
-def reserved := ["model", "messages", "tools", "tool_choice", "functions", "function_call"]
-def summaryOnly := ["parallel_tool_calls", "input", "system", "instructions", "max_tokens",
+@[coder_level 0] def reserved := ["model", "messages", "tools", "tool_choice", "functions", "function_call"]
+@[coder_level 0] def summaryOnly := ["parallel_tool_calls", "input", "system", "instructions", "max_tokens",
   "max_completion_tokens", "max_output_tokens", "response_format", "text"]
 
-def allowed (key : String) (summary : Bool) : Bool :=
+@[coder_level 1] def allowed (key : String) (summary : Bool) : Bool :=
   !reserved.contains key && (!summary || !summaryOnly.contains key)
 
-theorem protected_fields (key : String) (summary : Bool) (h : key ∈ reserved) :
+@[coder_level 1] theorem protected_fields (key : String) (summary : Bool) (h : key ∈ reserved) :
     allowed key summary = false := by simp [allowed, h]
 
-theorem tools_fixed (summary : Bool) :
+@[coder_level 1] theorem tools_fixed (summary : Bool) :
     allowed "tools" summary = false ∧ allowed "tool_choice" summary = false ∧
     allowed "functions" summary = false ∧ allowed "function_call" summary = false := by
   cases summary <;> decide
 
-theorem summary_fields (key : String) :
+@[coder_level 1] theorem summary_fields (key : String) :
     allowed key true = true ↔ key ∉ reserved ∧ key ∉ summaryOnly := by simp [allowed]
 
-def rustList (name : String) (keys : List String) :=
+@[coder_level 0] def rustList (name : String) (keys : List String) :=
   "const " ++ name ++ ": &[&str] = &[\n" ++
   String.join (keys.map fun k => "    \"" ++ k ++ "\",\n") ++ "];\n"
 
-def source :=
+@[coder_level 0] def source :=
   "//! Chat request overrides checked against Coder.Compaction in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++
   rustList "RESERVED" reserved ++ rustList "SUMMARY" summaryOnly ++
@@ -74,21 +75,21 @@ def source :=
   "    !RESERVED.contains(&key) && (!summary || !SUMMARY.contains(&key))\n}\n"
 
 -- Amounts use a common unit. The subtotal survives a missing quote.
-structure Meter where
+@[coder_level 1] structure Meter where
   calls : Nat
   turns : Nat
   context : Option Nat
   subtotal : Nat := 0
   known : Bool := true
 
-def Meter.spent (m : Meter) : Option Nat := if m.known then some m.subtotal else none
+@[coder_level 0] def Meter.spent (m : Meter) : Option Nat := if m.known then some m.subtotal else none
 
 -- A main call advances the turn even if its input measurement is unavailable.
-inductive Purpose
+@[coder_level 0] inductive Purpose
   | summary
   | main (input : Option Nat)
 
-def account (m : Meter) (cost : Option Nat) (purpose : Purpose) : Meter :=
+@[coder_level 1] def account (m : Meter) (cost : Option Nat) (purpose : Purpose) : Meter :=
   let billed := { m with
     calls := m.calls + 1
     subtotal := m.subtotal + cost.getD 0
@@ -97,23 +98,23 @@ def account (m : Meter) (cost : Option Nat) (purpose : Purpose) : Meter :=
   | .summary => billed
   | .main input => {billed with turns := m.turns + 1, context := input}
 
-theorem main_turn (m : Meter) (cost input : Option Nat) :
+@[coder_level 1] theorem main_turn (m : Meter) (cost input : Option Nat) :
     let next := account m cost (.main input)
     next.calls = m.calls + 1 ∧ next.turns = m.turns + 1 ∧ next.context = input := by
   simp [account]
 
-theorem accumulation (m : Meter) (cost : Option Nat) (ctx : Purpose) :
+@[coder_level 1] theorem accumulation (m : Meter) (cost : Option Nat) (ctx : Purpose) :
     (account m cost ctx).spent = (m.spent.bind fun n => cost.map (n + ·)) := by
   cases ctx <;> cases h : m.known <;> cases cost <;> simp [account, Meter.spent, h]
 
-structure Batch where
+@[coder_level 1] structure Batch where
   meter : Meter
   attempts : Nat := 0
   usable : Bool := true
 
 -- A rejected submission carries no charge. After admission, losing the
 -- response leaves an unknown charge and must block another capped call.
-inductive Part
+@[coder_level 1] inductive Part
   | failed
   | interrupted
   | reply (cost : Option Nat) (usable : Bool) (retries : Nat := 0)
@@ -133,7 +134,7 @@ theorem interrupted_blocks (b : Batch) (cap : Nat) (ready : b.usable = true)
   simp [account, Meter.spent]
   rfl
 
-theorem counts (cap : Option Nat) (b : Batch) (p : Part) :
+@[coder_level 1] theorem counts (cap : Option Nat) (b : Batch) (p : Part) :
     let next := step cap b p
     next.meter.turns = b.meter.turns ∧ next.meter.context = b.meter.context ∧
     next.meter.calls + b.attempts ≤ b.meter.calls + next.attempts := by
@@ -151,7 +152,7 @@ theorem batch_counts (cap : Option Nat) (b : Batch) (ps : List Part) :
     have ⟨ht', hc', ha'⟩ := ih (step cap b p)
     exact ⟨ht'.trans ht, hc'.trans hc, by omega⟩
 
-theorem failed_stable (cap : Option Nat) (b : Batch) (ps : List Part) (h : b.usable = false) :
+@[coder_level 1] theorem failed_stable (cap : Option Nat) (b : Batch) (ps : List Part) (h : b.usable = false) :
     ps.foldl (step cap) b = b := by
   induction ps with
   | nil => rfl
@@ -166,10 +167,10 @@ theorem blocked_tail (cap : Option Nat) (b : Batch) (p : Part) (ps : List Part)
   have stop : step cap b p = {b with usable := false} := by simp [step, h]
   rw [stop, failed_stable _ _ _ rfl]
 
-def replace (b : Batch) (unchanged smaller : Bool) (old new : List Nat) : List Nat :=
+@[coder_level 1] def replace (b : Batch) (unchanged smaller : Bool) (old new : List Nat) : List Nat :=
   if b.usable && unchanged && smaller then new else old
 
-theorem preserve (b : Batch) (unchanged smaller : Bool) (old new : List Nat)
+@[coder_level 1] theorem preserve (b : Batch) (unchanged smaller : Bool) (old new : List Nat)
     (h : b.usable = false ∨ unchanged = false ∨ smaller = false) :
     replace b unchanged smaller old new = old := by
   rcases h with h | h | h <;> simp [replace, h]

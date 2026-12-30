@@ -34,17 +34,22 @@ $CODER_HOME/sessions/<id>/
 
 ## Resume across clients
 
-Rust and Python share the session layout, transcript hashes, lock and
-journal. Earlier UUID-based Rust sessions are migrated when resumed.
-Rust uses a temporary checkpoint during atomic file replacement and
-keeps pending tool results until the batch is saved. After a hard crash
-during Bash, reopen in Rust first to recover that batch. Coder checkpoints
-a batch of tool calls before execution and after each result. After a crash,
-resume keeps completed results and their tool and Bash counts. Older pending
-files lack these counts, so recovery retains the last committed totals.
-Coder marks uncertain calls interrupted, including an error flag in
-Anthropic Messages. Check their effects before retrying. Killing the CLI abruptly can leave a
-child process running. `log/journal.jsonl` records the sequence of events.
+Coder and Freehand can share saved sessions. If Coder crashes during a Bash
+command, reopen the session in Coder first. It recovers completed results and
+marks uncertain calls as interrupted. A child process may still be running.
+Check what changed before retrying, and inspect `log/journal.jsonl` to see
+the order of events.
+
+If Coder reports that it cannot verify the transcript after an interrupted
+save, stop editing and back up the whole session directory. A saved answer
+or provider switch may still need to finish. Restore the exact original
+`transcript.json` from before your edit, then reopen the session before
+reapplying the edit. Even valid JSON can conflict. Do not delete files in
+`.state/` or substitute the last-good copy: it may lack the latest answer.
+
+If only a new chat question was being saved, Coder can keep a valid edit
+when it verifies that the complete earlier conversation is still backed up.
+This exception does not apply to answers, pending tools or provider switches.
 
 ## Recover unmatched tool calls
 

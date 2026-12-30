@@ -1,0 +1,33 @@
+{
+  "schema": "build-reuse-v1",
+  "tools": {
+    "cargo": "1.100.1",
+    "rustc": "1.100.1",
+    "mbx": "2.5.1",
+    "os": "macos",
+    "arch": "aarch64"
+  },
+  "build": [
+    "build",
+    "--frozen",
+    "--bin",
+    "coder",
+    "--example",
+    "trajectory"
+  ],
+  "complete": false,
+  "phases": [
+    {
+      "phase": "cargo",
+      "wall_ms": 2029,
+      "workers": [
+        {
+          "succeeded": false,
+          "elapsed_ms": 2029,
+          "cache": null
+        }
+      ],
+      "valid": false
+    }
+  ]
+}

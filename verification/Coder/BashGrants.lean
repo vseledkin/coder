@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Journal
 import Coder.Manual
 
@@ -6,30 +7,30 @@ import Coder.Manual
    Missing grants and mismatching identities cannot authorize an implicit open. -/
 namespace Coder.BashGrants
 
-abbrev Grants := Nat → Option Nat
-inductive Choice | inheritGrant | allow | revoke
+@[coder_level 0] abbrev Grants := Nat → Option Nat
+@[coder_level 0] inductive Choice | inheritGrant | allow | revoke
   deriving DecidableEq
 
-structure Selection where
+@[coder_level 1] structure Selection where
   key : Nat
   identity : Nat
   eligible : Bool := true
   choice : Choice := .inheritGrant
 
-def write (g : Grants) (s : Selection) : Grants := fun k =>
+@[coder_level 1] def write (g : Grants) (s : Selection) : Grants := fun k =>
   if s.eligible && k == s.key then match s.choice with
     | .allow => some s.identity
     | .revoke => none
     | .inheritGrant => g k
   else g k
 
-def enabled (g : Grants) (s : Selection) : Bool :=
+@[coder_level 1] def enabled (g : Grants) (s : Selection) : Bool :=
   match s.choice with
   | .allow => true
   | .revoke => false
   | .inheritGrant => s.eligible && g s.key == some s.identity
 
-theorem restore_iff (g : Grants) (k id : Nat) (eligible : Bool) :
+@[coder_level 1] theorem restore_iff (g : Grants) (k id : Nat) (eligible : Bool) :
     enabled g ⟨k,id,eligible,.inheritGrant⟩ = true ↔ eligible = true ∧ g k = some id := by
   simp [enabled]
 
@@ -42,7 +43,7 @@ theorem revoked (g : Grants) (k oldId id : Nat) :
     enabled (write g ⟨k,oldId,true,.revoke⟩) ⟨k,id,true,.inheritGrant⟩ = false := by
   simp [enabled, write]
 
-theorem headless (g : Grants) (k id : Nat) (c : Choice) :
+@[coder_level 1] theorem headless (g : Grants) (k id : Nat) (c : Choice) :
     enabled g ⟨k,id,false,c⟩ = decide (c = .allow) ∧ write g ⟨k,id,false,c⟩ = g := by
   constructor
   · cases c <;> rfl
@@ -60,7 +61,7 @@ theorem isolation (g : Grants) (k : Nat) (events : List Selection)
 
 -- The journal and manual shell receive the same effective permission, not
 -- historical agent flags. Recovering a pending tool never executes it.
-theorem shell_agrees (g : Grants) (s : Selection) (j : Journal.State) :
+@[coder_level 3] theorem shell_agrees (g : Grants) (s : Selection) (j : Journal.State) :
     let grant := enabled g s
     let env : Manual.Field → Bool := fun f => match f with
       | .granted => grant
@@ -90,11 +91,11 @@ def runs := trace (fun _ => none) [
 
 -- The live permission is separate from the durable grant. A dialog is only
 -- reachable in an idle full-screen terminal without the --no-bash lock.
-structure Chat where
+@[coder_level 1] structure Chat where
   grants : Grants
   active : Bool
 
-def menu (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Option Bool) : Chat :=
+@[coder_level 1] def menu (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Option Bool) : Chat :=
   match pick with
   | none => c
   | some on =>
@@ -102,7 +103,7 @@ def menu (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Optio
     else if eligible && !stored then ⟨c.grants, false⟩
     else ⟨write c.grants ⟨k,id,eligible,if on then .allow else .revoke⟩, on⟩
 
-theorem no_consent (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Option Bool)
+@[coder_level 1] theorem no_consent (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Option Bool)
     (blocked : unlocked = false ∨ pick = none ∨ (pick = some true ∧ c.active = true)) :
     menu c k id eligible unlocked stored pick = c := by
   rcases blocked with h|h|h
@@ -122,7 +123,7 @@ theorem repair (c : Chat) (k id nextId : Nat) :
   funext other
   by_cases h : other = k <;> simp [write,h]
 
-theorem failed_change (c : Chat) (k id : Nat) (on : Bool) (changed : on ≠ c.active) :
+@[coder_level 1] theorem failed_change (c : Chat) (k id : Nat) (on : Bool) (changed : on ≠ c.active) :
     menu c k id true true false (some on) = ⟨c.grants,false⟩ := by
   cases on <;> simp [menu, Ne.symm changed]
 
@@ -131,7 +132,7 @@ theorem change_persists (c : Chat) (k id : Nat) (on : Bool) (changed : on ≠ c.
     next.active = on ∧ enabled next.grants ⟨k,id,true,.inheritGrant⟩ = on := by
   cases on <;> simp [menu, Ne.symm changed, enabled, write]
 
-theorem other_chats (c : Chat) (k id other : Nat) (eligible unlocked stored : Bool)
+@[coder_level 1] theorem other_chats (c : Chat) (k id other : Nat) (eligible unlocked stored : Bool)
     (pick : Option Bool) (different : other ≠ k) :
     (menu c k id eligible unlocked stored pick).grants other = c.grants other := by
   cases pick with
@@ -142,7 +143,7 @@ theorem other_chats (c : Chat) (k id other : Nat) (eligible unlocked stored : Bo
     · rfl
     · split <;> simp [write, different]
 
-private def observeMenu (c : Chat) :=
+@[coder_level 3] private def observeMenu (c : Chat) :=
   let env : Manual.Field → Bool := fun f => match f with
     | .granted => c.active
     | .available => true
@@ -150,7 +151,7 @@ private def observeMenu (c : Chat) :=
   [c.active.toNat, c.active.toNat, (Manual.allows env Manual.runGuard).toNat,
     (c.grants 0).isSome.toNat]
 
-def menuRuns :=
+@[coder_level 3] def menuRuns :=
   let resume (c : Chat) : Chat := ⟨c.grants,enabled c.grants ⟨0,0,true,.inheritGrant⟩⟩
   let start := menu ⟨fun _ => none,false⟩ 0 0 true true true none
   let granted := menu start 0 0 true true true (some true)

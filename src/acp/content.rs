@@ -127,7 +127,7 @@ fn tool_output(output: &str, clipped: bool) -> std::borrow::Cow<'_, str> {
 
 pub(crate) struct Sink {
     pub(super) wire: Wire,
-    pub(super) sid: String,
+    pub(crate) sid: String,
     pub cwd: PathBuf,
     pub(super) current: RefCell<Option<(String, String)>>,
 }

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "declarative",
+  "license": "MIT",
+  "id": "coder.sigil",
+  "name": "Sigil",
+  "version": "0.1.0",
+  "winc": ">=0.3.1030",
+  "description": "Highlighting, snippets and offline checks for Sigil agent graphs (.sgl).",
+  "platforms": ["macos", "linux"],
+  "permissions": [{ "kind": "process", "command": "${plugin:dir}/scripts/check.sh" }],
+  "problemPatterns": {
+    "sigil": {
+      "regexp": "^(.+):(\\d+):(\\d+)-(\\d+): (error): (.*) \\[(SG\\d+)\\]$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "endColumn": 4,
+      "severity": 5,
+      "message": 6,
+      "code": 7
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "sigil",
+        "grammar": "languages/sigil.syntax",
+        "extensions": ["sgl"],
+        "editor": { "tabWidth": 4, "insertSpaces": true }
+      }
+    ],
+    "snippets": [{ "language": "sigil", "path": "snippets/sigil.json" }],
+    "settings": [
+      {
+        "key": "coder",
+        "title": "Coder program",
+        "description": "A coder build that has the program command. Leave empty to use coder from PATH.",
+        "type": "file",
+        "default": ""
+      },
+      {
+        "key": "checkOnSave",
+        "title": "Check on save",
+        "description": "Check a Sigil file each time it is saved and mark the first error in the editor.",
+        "type": "boolean",
+        "default": true
+      }
+    ],
+    "commands": [
+      {
+        "id": "check",
+        "title": "Sigil: Check File",
+        "shell": false,
+        "command": "${plugin:dir}/scripts/check.sh",
+        "args": ["${file:path}", "${setting:coder}"],
+        "cwd": "${file:dir}",
+        "in": "background",
+        "save": "file",
+        "runOnSave": { "settings": { "checkOnSave": true } },
+        "when": { "languages": ["sigil"] },
+        "problemPattern": "sigil"
+      }
+    ],
+    "keybindings": [{ "key": "ctrl+alt+n", "command": "coder.sigil.check", "language": "sigil" }],
+    "buttons": [
+      {
+        "command": "coder.sigil.check",
+        "where": "toolbar",
+        "title": "Check",
+        "icon": "winc:check",
+        "when": { "languages": ["sigil"] }
+      }
+    ],
+    "menus": [
+      {
+        "command": "coder.sigil.check",
+        "where": ["editor", "tab"],
+        "title": "Check Sigil File",
+        "when": { "languages": ["sigil"] }
+      }
+    ]
+  }
+}

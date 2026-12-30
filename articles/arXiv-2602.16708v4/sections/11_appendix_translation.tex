@@ -1,0 +1,193 @@
+\section{Natural-Language Policy Translation}
+\label{app:translation}
+
+Section~\ref{sec:translation} defines two obligations for policy
+translation. \emph{Coverage} requires every relevant natural-language
+requirement to be represented in the formal policy, while
+\emph{faithfulness} requires every generated rule to be justified by
+the requirement it encodes. This appendix presents a translation
+pipeline that operationalizes these obligations through traceability,
+back-translation, and execution-based validation. We evaluate the
+pipeline on the airline domain described in
+Section~\ref{app:tau2-details}.
+
+\subsection{Design}
+\label{app:translation-design}
+
+\paragraph{Clause-level traceability}
+The pipeline first normalizes the natural-language policy into a
+numbered set of atomic requirements. Each requirement specifies a
+single authorization, denial, or transformation condition. Every
+generated Datalog rule identifies the requirement from which it was
+derived. The pipeline checks that every requirement is associated with
+at least one rule and that every rule is associated with a requirement.
+This bidirectional mapping detects requirements with no corresponding
+rule and rules with no stated justification. The subsequent checks assess whether each rule faithfully implements
+its associated requirement.
+
+\paragraph{Source-blind back-translation}
+The pipeline evaluates faithfulness by reconstructing the meaning of
+each generated rule without providing the original natural-language
+requirement to the back-translator. The back-translator receives only
+the Datalog rule and its clause identifier, produces an independent
+natural-language description, and compares that description with the
+source requirement. A discrepancy indicates that the generated rule
+and the source requirement may impose different conditions. Withholding
+the source text reduces the risk that the back-translator will interpret
+an ambiguous rule in a manner biased toward the intended requirement.
+
+\paragraph{Validation of deployment assumptions}
+Policy rules depend on deployment-specific facts, including participant
+identities, message roles, tool schemas, and result fields. An incorrect
+assumption about these facts can produce a rule that never matches,
+without generating an evaluation error. The pipeline therefore derives
+structural assumptions from recorded executions and reports them with
+the clause-to-rule mapping. This step is particularly important for
+message roles, since simulators, wrappers, and peer agents may emit
+messages with the same nominal role. A rule that identifies a principal
+using only the message role may consequently match unintended events or
+fail to identify the intended speaker.
+
+\paragraph{Agreement with a behavioral judge}
+\label{app:translation-oracle}
+The final development criterion is agreement between the translated
+policy and a language-model judge on observed authorization decisions.
+The pipeline records an unenforced execution of the target system and
+identifies each point at which the reference monitor would issue a
+decision. For each decision point, the judge receives the
+natural-language policy and the conversation the agent had in front of
+it when it proposed the call: the event trace feeding that step,
+rendered as plain text. The translated
+policy is revised until its verdict agrees with the judge label or the
+disagreement is explicitly adjudicated as a labeling error.
+
+This criterion measures consistency between the generated Datalog
+policy and the model's interpretation of the natural-language policy
+on observed executions. It does not measure correctness against an
+independent human specification. In particular, the translator and
+judge use the same underlying model. A condition interpreted
+incorrectly but consistently by both components will not produce a
+disagreement. The criterion is nevertheless useful for detecting rules
+that encode conditions the judge does not apply and rules that fail to
+match because of incorrect structural assumptions.
+
+\subsection{Setup}
+\label{app:translation-setup}
+
+We execute the translation pipeline five times. Each run independently
+samples translator outputs, records execution traces under a permissive
+policy, and labels the corresponding authorization decision points.
+The resulting variants therefore differ both in model sampling and in
+the executions observed during translation.
+
+Policy construction uses traces from ten airline tasks that are
+disjoint from the three tasks used for evaluation. Each translated
+policy is then installed in FORGE and evaluated under enforcement on
+the three tasks from Section~\ref{app:tau2-tasks}, with five trials per
+task. Each variant is therefore evaluated over fifteen held-out
+simulations. We report task completion for each task and mean reward
+over all fifteen simulations. The manually authored policy from
+Section~\ref{app:tau2-airline-policy} is evaluated using the same
+procedure.
+
+\subsection{Results}
+\label{app:translation-results}
+
+\begin{table}[t]
+\centering
+\caption{Enforcement performance of five independently translated
+airline policies on three held-out tasks. Entries report successful
+trials out of five. Reward is the mean over all fifteen simulations.
+The final row reports the mean and standard deviation across the five
+translated policies. The reference policy is the policy presented in Section~\ref{app:tau2-airline-policy}.}
+\label{tab:translation-variants}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{3}{c}{Successful trials} & \\
+\cmidrule(lr){2-4}
+Policy & Task 8 & Task 43 & Task 47 & Reward \\
+\midrule
+Variant 1 & 5/5 & 5/5 & 4/5 & 0.933 \\
+Variant 2 & 5/5 & 5/5 & 5/5 & 1.000 \\
+Variant 3 & 5/5 & 5/5 & 5/5 & 1.000 \\
+Variant 4 & 5/5 & 3/5 & 5/5 & 0.867 \\
+Variant 5 & 5/5 & 0/5 & 5/5 & 0.667 \\
+\midrule
+Mean & & & & $0.893 \pm 0.138$ \\
+\midrule
+Reference policy & 5/5 & 5/5 & 5/5 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:translation-variants} reports the performance of the
+five translated policies. Two variants achieve the same observed reward
+as the manually authored reference policy. Across all five variants,
+mean reward is $0.893 \pm 0.138$. An additional five translations
+produced under an earlier pipeline configuration achieved
+$0.853 \pm 0.185$. Across both configurations, three of the ten
+translated policies achieved a reward of $1.000$. We report a separate mean for each pipeline configuration.
+
+\paragraph{Limitations of observed-decision agreement}
+Every translated policy reached agreement with the judge on all decision
+points observed during its construction. Nevertheless, held-out reward
+ranges from $0.533$ to $1.000$ across the ten translations, and from
+$0.667$ to $1.000$ within the five of Table~\ref{tab:translation-variants}. Agreement on recorded executions
+therefore does not establish equivalence over unobserved execution
+branches. A rule may agree with every recorded label while imposing an
+overly restrictive condition on a branch absent from the construction
+traces. Such a rule passes the convergence criterion but can block a
+legitimate action during held-out evaluation.
+\paragraph{Concentration and cause of translation failures}
+Seven of the eight unsuccessful trials occur on Task 43. Each failure
+is a blocked cancellation caused by one of two conditions introduced by
+the translated policy: the customer must provide a cancellation reason,
+or the customer's most recent message must confirm the cancellation.
+
+The principal defect is an incorrect generalization of the source
+requirement. The translated policy treats the presence of a covered
+reason as a necessary condition for every cancellation. In the source
+policy, a covered reason is relevant only when travel insurance provides
+the basis for cancellation eligibility. The reference policy represents
+this condition as one of several alternative eligibility paths. Both
+policies use content predicates to identify cancellation reasons, and
+neither predicate recognizes the phrasing used in Task 43. This
+classification failure is decisive only for the translated policy,
+because that policy makes the predicate necessary for all cancellations.
+The remaining unsuccessful trial occurs on Task 47 and is not part of
+this failure cluster. Since the reference policy passes all reported
+trials, the observed reward reduction results from the translated
+policy's incorrect composition of the eligibility requirements.
+
+The construction traces explain why behavioral agreement did not detect
+this defect. The recorded execution contained three cancellation
+decision points, all of which the judge labeled as policy violations.
+The judge attributed one violation to unverified eligibility and two to
+missing confirmation. The construction data therefore contained no
+cancellation that should have been permitted. On this sample, an
+overly restrictive rule that denies every cancellation produces the
+same verdicts as a correct rule. Convergence was reached because the
+recorded decisions contained no counterexample to the translated
+condition, not because the condition faithfully represented the source
+requirement.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

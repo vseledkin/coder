@@ -6,6 +6,7 @@
 
 mod boundary;
 mod fingerprint;
+pub(crate) mod graph;
 
 use crate::{
     agent,
@@ -76,6 +77,14 @@ fn validate(cfg: &Value, override_only: bool) -> Result<()> {
 }
 
 impl Policy {
+    pub(crate) fn projection_limit(s: &Session, r: &Route) -> Option<u64> {
+        Self::checked_projection_limit(s, r).ok().flatten()
+    }
+    // A scheduling hint may be absent. At dispatch an invalid policy must
+    // not look like a valid configuration with no known input ceiling.
+    pub(crate) fn checked_projection_limit(s: &Session, r: &Route) -> Result<Option<u64>> {
+        Ok(Self::new(s, r)?.limit)
+    }
     fn new(s: &Session, r: &Route) -> Result<Self> {
         Self::resolve(
             &s.record.config["compaction"],
@@ -214,7 +223,7 @@ pub(crate) fn budget(s: &Session, r: &Route) -> Option<Budget> {
     policy.budget(used)
 }
 
-fn chars(v: &Value) -> u64 {
+pub(crate) fn chars(v: &Value) -> u64 {
     match v {
         Value::String(s) => s.chars().count() as u64,
         Value::Array(a) => a.iter().map(chars).sum(),
@@ -239,7 +248,7 @@ fn chars(v: &Value) -> u64 {
         _ => 0,
     }
 }
-fn tokens(items: &[Value]) -> u64 {
+pub(crate) fn tokens(items: &[Value]) -> u64 {
     items.iter().map(chars).sum::<u64>().div_ceil(4)
 }
 
@@ -250,6 +259,10 @@ fn request(s: &Session, r: &Route, tools: &[Value]) -> [Value; 4] {
         json!(s.instructions),
         json!(tools),
     ]
+}
+
+pub(crate) fn history_digest(items: &[Value]) -> String {
+    fingerprint::digest(items, true)
 }
 
 pub fn checkpoint(s: &Session, r: &Route, tools: &[Value]) -> Value {
@@ -531,6 +544,155 @@ fn prompts(
     chunks
 }
 
+/// Shared mechanics. The native loop and graph adapter independently decide
+/// when to invoke each operation and whether to continue the batch.
+struct Measurement {
+    policy: Policy,
+    before: u64,
+}
+impl Measurement {
+    fn new(s: &Session, r: &Route, tools: &[Value]) -> Result<Self> {
+        Ok(Self {
+            policy: Policy::new(s, r)?,
+            before: context(s, r, tools),
+        })
+    }
+    fn fits(&self) -> bool {
+        self.policy.limit.is_none_or(|limit| self.before <= limit)
+    }
+    fn reason<'a>(&self, force: Option<&'a str>) -> &'a str {
+        force.unwrap_or(if self.policy.price_ceiling.is_some() {
+            "price_threshold"
+        } else if self.policy.enabled {
+            "threshold"
+        } else {
+            "fallback"
+        })
+    }
+    fn start(&self, s: &mut Session, reason: &str) -> Result<()> {
+        s.log(json!({"type":"compaction_start","reason":reason,"tokens_before":self.before}))?;
+        s.meter.begin_compaction();
+        Ok(())
+    }
+    fn validate(
+        &self,
+        s: &Session,
+        r: &Route,
+        tools: &[Value],
+        parts: &[String],
+        cut: usize,
+    ) -> Result<Candidate> {
+        let summary = parts.join("\n\n");
+        let mut items = vec![message(
+            &r.provider,
+            "user",
+            &format!("{PREFIX}{summary}{SUFFIX}"),
+        )];
+        items.extend_from_slice(&s.items[cut..]);
+        // Retain provider overhead; only removed transcript tokens count.
+        let removed = tokens(&s.items).saturating_sub(tokens(&items));
+        ensure!(
+            !summary.is_empty() && removed > 0,
+            "Summary would not reduce context"
+        );
+        let after = self
+            .before
+            .checked_sub(removed)
+            .filter(|n| *n > 0)
+            .unwrap_or_else(|| estimate(s, tools, &items));
+        Ok(Candidate { items, after })
+    }
+    fn commit(&self, s: &mut Session, candidate: Candidate, reason: &str) -> Result<Value> {
+        let old = s.items.len();
+        let (path, economics) = s.replace_history(candidate.items, self.before, candidate.after)?;
+        Ok(
+            json!({"type":"compaction","economics":economics,"reason":reason,"archive":path,"tokens_before":self.before,"estimated_tokens_after":candidate.after,"old_items":old,"new_items":s.items.len(),"fallback":!self.policy.enabled}),
+        )
+    }
+}
+struct Candidate {
+    items: Vec<Value>,
+    after: u64,
+}
+
+impl Plan {
+    fn preflight(&self, s: &Session, manual: bool) -> Result<Vec<String>> {
+        // The prompt, not the trigger, launch or output cap, identifies work.
+        let hashes: Vec<_> = self
+            .tasks
+            .iter()
+            .map(|(prompt, _)| crate::session::hex(&Sha256::digest(prompt.as_bytes())))
+            .collect();
+        ensure!(
+            manual || !hashes.iter().any(|h| s.summary_pending(h)),
+            "Summary may already have been billed. Use /compact to retry explicitly."
+        );
+        Ok(hashes)
+    }
+}
+struct Request {
+    input: [Value; 1],
+    cap: u64,
+}
+fn admit(
+    http: &Transport<'_>,
+    s: &Session,
+    control: &Control,
+    prompt: &str,
+    window: Option<u64>,
+) -> Result<Request> {
+    control.check()?;
+    agent::check_cost(s, control)?;
+    ensure!(
+        !s.goal.as_ref().is_some_and(crate::goal::Goal::ended),
+        "Goal stopped before the next summary part"
+    );
+    let input = [message(&http.route.provider, "user", prompt)];
+    let mut cap = http.output_cap.unwrap_or(16384);
+    if let Some(window) = window {
+        cap = cap
+            .min(window.saturating_sub(tokens(&input) + (SYSTEM.len() as u64).div_ceil(4) + 1024));
+    }
+    ensure!(cap >= 256, "Not enough space for a summary");
+    Ok(Request { input, cap })
+}
+fn label(summary: String, split: bool) -> String {
+    if split {
+        format!("## Current Task (Early Messages)\n{summary}")
+    } else {
+        summary
+    }
+}
+
+fn failed(
+    s: &mut Session,
+    r: &Route,
+    control: &Control,
+    force: Option<&str>,
+    e: anyhow::Error,
+) -> Result<bool> {
+    let event = json!({"type":"compaction_failed","error":e.to_string(),"economics":s.meter.batch_expense()});
+    crate::terminal::context_edit(s, &event);
+    s.log(event)?;
+    control.check()?;
+    s.prepare(r)?;
+    // Unsuccessful overflow recovery is still a full context. Never hide
+    // storage, plan or billing failures behind a generic context-full stop.
+    if force == Some("overflow")
+        && !e.is::<std::io::Error>()
+        // Atomic archive replacement wraps the underlying file system error.
+        && !e.is::<tempfile::PersistError>()
+        && !e.is::<crate::transport::PlanLimit>()
+    {
+        agent::check_cost(s, control)?;
+        return Ok(false);
+    }
+    if force.is_some() {
+        return Err(e);
+    }
+    Ok(false)
+}
+
 pub fn compact(
     http: &mut Transport<'_>,
     s: &mut Session,
@@ -539,106 +701,52 @@ pub fn compact(
     force: Option<&str>,
 ) -> Result<bool> {
     let r = http.route;
-    let policy = Policy::new(s, r)?;
-    let before = context(s, r, tools);
-    if force.is_none() && policy.limit.is_none_or(|limit| before <= limit) {
+    let measurement = Measurement::new(s, r, tools)?;
+    let policy = &measurement.policy;
+    if force.is_none() && measurement.fits() {
         return Ok(false);
+    }
+    if force.is_none()
+        && control.context_policy != agent::context::Policy::Full
+        && let Some(limit) = policy.limit
+    {
+        // A large archival transcript need not be summarized when only the
+        // projected history is about to be sent. Overflow still forces recovery.
+        let view = agent::context::View::new(s, r, control.context_policy, false);
+        let projected = tokens(&view.items)
+            + tokens(tools)
+            + (view.instructions.chars().count() as u64).div_ceil(4);
+        if projected <= limit {
+            return Ok(false);
+        }
     }
     let ceiling = policy.price_ceiling.filter(|_| force != Some("manual"));
     let Some(plan) = plan(&r.provider, &s.items, policy.keep, ceiling) else {
         return Ok(false);
     };
-    let reason = force.unwrap_or(if policy.price_ceiling.is_some() {
-        "price_threshold"
-    } else if policy.enabled {
-        "threshold"
-    } else {
-        "fallback"
-    });
-    s.log(json!({"type":"compaction_start","reason":reason,"tokens_before":before}))?;
+    let reason = measurement.reason(force);
+    measurement.start(s, reason)?;
     ui_eprintln!("Compacting context…");
     crate::terminal::compacting(true);
-    s.meter.begin_compaction();
     let work = (|| -> Result<Value> {
         s.save_meta("running")?;
+        let hashes = plan.preflight(s, force == Some("manual"))?;
         let mut parts = Vec::new();
-        // Preflight every chunk before paying for any of them. The prompt
-        // (not the trigger, launch, or output cap) identifies the work.
-        let hashes: Vec<_> = plan
-            .tasks
-            .iter()
-            .map(|(prompt, _)| crate::session::hex(&Sha256::digest(prompt.as_bytes())))
-            .collect();
-        ensure!(
-            force == Some("manual") || !hashes.iter().any(|h| s.summary_pending(h)),
-            "Summary may already have been billed. Use /compact to retry explicitly."
-        );
         for ((prompt, split), hash) in plan.tasks.into_iter().zip(hashes) {
-            control.check()?;
-            agent::check_cost(s, control)?;
-            let input = [message(&r.provider, "user", &prompt)];
-            let mut cap = http.output_cap.unwrap_or(16384);
-            if let Some(window) = ceiling.or(policy.window) {
-                cap = cap.min(
-                    window
-                        .saturating_sub(tokens(&input) + (SYSTEM.len() as u64).div_ceil(4) + 1024),
-                );
-            }
-            ensure!(cap >= 256, "Not enough space for a summary");
-            let summary = agent::summary(http, s, &input, SYSTEM, cap, &hash)?;
-            parts.push(if split {
-                format!("## Current Task (Early Messages)\n{summary}")
-            } else {
-                summary
-            });
+            let req = admit(http, s, control, &prompt, ceiling.or(policy.window))?;
+            let summary = agent::SummaryAttempt::send(http, s, &req.input, SYSTEM, req.cap, &hash)?
+                .settle(s, r)?
+                .decode(&req.input)?;
+            parts.push(label(summary, split));
         }
         control.check()?;
-        let summary = parts.join("\n\n");
-        let mut replacement = vec![message(
-            &r.provider,
-            "user",
-            &format!("{PREFIX}{summary}{SUFFIX}"),
-        )];
-        replacement.extend_from_slice(&s.items[plan.cut..]);
-        // Estimate both sides with the same tokenizer. Retain the provider's
-        // request overhead instead of crediting it as removed transcript.
-        let removed = tokens(&s.items).saturating_sub(tokens(&replacement));
-        ensure!(
-            !summary.is_empty() && removed > 0,
-            "Summary would not reduce context"
-        );
-        let old = s.items.len();
-        let after = before
-            .checked_sub(removed)
-            .filter(|n| *n > 0)
-            .unwrap_or_else(|| estimate(s, tools, &replacement));
-        let (path, economics) = s.replace_history(replacement, before, after)?;
-        let event = json!({"type":"compaction","economics":economics,"reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled});
-        Ok(event)
+        let candidate = measurement.validate(s, r, tools, &parts, plan.cut)?;
+        measurement.commit(s, candidate, reason)
     })();
     crate::terminal::compacting(false);
     let event = match work {
         Ok(event) => event,
-        Err(e) => {
-            let failed = json!({"type":"compaction_failed","error":e.to_string(),"economics":s.meter.batch_expense()});
-            crate::terminal::context_edit(s, &failed);
-            s.log(failed)?;
-            control.check()?;
-            s.prepare(r)?;
-            // A failed recovery is still a full context. Keep explicit requests,
-            // storage failures and billing stops visible to the caller.
-            if force == Some("overflow")
-                && !e.is::<std::io::Error>()
-                && !e.is::<crate::transport::PlanLimit>()
-            {
-                agent::check_cost(s, control)?;
-                return Ok(false);
-            }
-            if force.is_some() {
-                return Err(e);
-            }
-            return Ok(false);
-        }
+        Err(e) => return failed(s, r, control, force, e),
     };
     crate::terminal::context_edit(s, &event);
     s.log(event)?;

@@ -81,7 +81,7 @@ pub fn set_trust(store: &Store, trusted: bool) -> Result<()> {
         .to_str()
         .context("Project path must be UTF-8")?;
     let _lock = store.lock("config.lock")?;
-    let mut settings = config::settings(store)?;
+    let mut settings = config::settings_for_update(store)?;
     let level = trust::record(&mut settings, key, trusted);
     store.write("config.json", &serde_json::to_vec_pretty(&settings)?)?;
     ui_println!("Project {key:?} is now {level}.");

@@ -1,11 +1,12 @@
+import Coder.System.Levels
 /- Implicit continuation. Records arrive newest user message first.
    Local includes linked worktrees. Explicit IDs bypass this policy. -/
 namespace Coder.Launch
 
-inductive Mode | terminal | printContinue | printResume
+@[coder_level 0] inductive Mode | terminal | printContinue | printResume
   deriving DecidableEq
 
-structure Session where
+@[coder_level 0] structure Session where
   id : Nat
   localProject : Bool
   active : Bool

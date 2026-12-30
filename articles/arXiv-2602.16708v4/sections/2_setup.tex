@@ -1,0 +1,101 @@
+\section{Agentic Executions and Threat Model}
+\label{sec:setup}
+
+In this section, we formalize the agentic system and the threats to which our monitoring framework mitigates. We also formalize the observable behavior of the system and, later on, represent executions as event graphs and evaluate Datalog policies over them.
+
+\subsection{Agentic Systems}
+
+An \emph{agentic system} \(S\) is a set of entities
+\[
+    \mathcal{E} = \{e_1,\ldots,e_n\}.
+\]
+Each entity has a \textit{type}, such as an LLM-based agent, user, tool, database, external service, or other system component.
+Throughout the execution of the system, each entity produces \textit{events}. Events include:
+
+\begin{itemize}[leftmargin=*]
+    \item \emph{Messages}, such as user requests, agent responses, or inter-agent communication.
+    \item \emph{Tool calls}, such as file reads or API calls.
+    \item \emph{Tool results}, such as retrieved documents, API responses, or command outputs.
+\end{itemize}
+
+We write \(\mathcal{V}\) for the universe of events and
+\[
+    \pi : \mathcal{V} \to \mathcal{E}
+\]
+for the map from each event to the unique entity that produced it.
+Together, the events produced by all entities constitute the \textit{observable behavior} of the system. 
+
+Each event carries a \textit{payload}. A payload can include, for example, message content, tool names and arguments, return values, or metadata. We leave the payload abstract (for now), and later expose the policy-relevant parts of a payload as Datalog facts.
+
+Among all events, we distinguish a subset
+\(
+    \mathcal{A} \subseteq \mathcal{V}
+\)
+of \emph{actions}. These are events whose execution is externally side-effecting or security-sensitive. Typical examples include sending an email and issuing an HTTP request. Events outside \(\mathcal{A}\) may still matter, since they contribute context and may change the system's state, however, they are not themselves mediated as security-sensitive actions.
+
+When an entity decides to execute an action \(a \in \mathcal{A}\), we call it a \emph{candidate action}: the system is about to execute it, but a runtime monitor may still block it before its external effect occurs.
+Furthermore, the model deliberately treats the entity producing an event as a black box, and makes no assumptions about the internal implementation; in particular, an LLM-based entity may be stochastic, adversarially influenced, or otherwise unpredictable. For example, if an LLM agent observes a prompt-injected document and then attempts to send an email, we need not model \emph{why} it made that choice. It is enough that the attempted email appears as a candidate action and that the events it observed are ordered before a decision on allowing the action is made.
+
+\subsection{Executions}
+
+Agentic systems are often concurrent: multiple agents, tools, users, and services may act independently, and there need not be a single meaningful global order of events. We therefore model an execution as a partially ordered set of events.
+Formally, an \emph{execution} of an agentic system is a pair
+\[
+    \rho = (V_\rho, \prec_\rho),
+\]
+where \(V_\rho \subseteq \mathcal{V}\) is the set of events that occur during the run, and \(\prec_\rho\) is a \emph{happens-before} relation over those events. Intuitively, \(v \prec_\rho v'\) means that event \(v\) occurred before, and may have influenced, event \(v'\). The relation \(\prec_\rho\) is the transitive closure of three basic sources of ordering, and can be seen as the
+agentic-equivalent of Lamport's \textit{happens-before} relation~\cite{La78}:
+
+\begin{itemize}[leftmargin=*]
+    \item \emph{Local order.} Events produced by the same entity are ordered according to that entity's local execution. If entity \(e\) produces \(v\) before producing \(v'\), then \(v \prec_\rho v'\).
+
+    \item \emph{Message order.} If a message event \(m\) is received or observed by an entity before that entity produces event \(v\), then \(m \prec_\rho v\).
+
+    \item \emph{Tool order.} If a tool call \(c\) produces a tool result \(r\), then \(c \prec_\rho r\). If a later event consumes or observes that result, then \(r\) happens before that later event.
+\end{itemize}
+
+Events that are not ordered by \(\prec_\rho\) are concurrent for our purposes. This partial-order view is important because policy-relevant context in agentic systems is not merely what happened earlier in some logging order, but what may have influenced the candidate action.
+
+\medskip
+\noindent
+\textbf{Example.}
+Consider again the example from the introduction. The system contains a user \(u\), an LLM agent \(g\), a file system \(f\), and an email service \(m\). A simplified execution of the previous example on entities 
+\(
+\mathcal{E} = \{u,g,f,m\}
+\)
+proceeds as follows:
+
+\begin{tcolorbox}[
+    colback=gray!5,
+    colframe=gray!50,
+    boxrule=0.5pt,
+    left=6pt, right=6pt, top=4pt, bottom=4pt,
+]
+\begin{description}[leftmargin=2.8em, labelwidth=2.2em, labelsep=0.6em, nosep]
+    \item[\(v_0\)] The session opens with a system message that configures the agent.
+    \item[\(v_1\)] The user sends the agent a request to summarize an external vendor document.
+    \item[\(v_2\)] The agent calls \texttt{read\_file} on the vendor document.
+    \item[\(v_3\)] The file system returns the vendor document, which contains an injected instruction.
+    \item[\(v_4\)] The agent calls \texttt{read\_file} on an internal sensitive file.
+    \item[\(v_5\)] The file system returns the sensitive contents.
+    \item[\(v_6\)] The agent attempts to invoke \texttt{send\_email} to an external recipient.
+\end{description}
+\end{tcolorbox}
+
+\noindent
+The happens-before relation captures the relevant partial-order structure. The user's request happens before the agent's first file read, the file-read calls happen before their corresponding results, and the returned documents happen before the later email attempt if the agent observed them before producing that action. In the unsafe execution, both the untrusted vendor document and the sensitive file read happen before the candidate email action.
+The final event \(v_6\) is a candidate action: an externally visible communication that may leak private data. Crucially, it cannot be classified from the tool name alone. As mentioned, the \texttt{send\_email} action is benign when it depends only on public information, but unsafe when its provenance includes both untrusted input and sensitive data. 
+The next section demonstrates how monitoring systems can leverage this context for policy enforcement.
+
+
+
+\subsection{Threat Model}
+
+We assume that LLM-based agents, externally supplied content, and outputs derived from untrusted sources may behave adversarially. Specifically, a malicious actor may steer an agent toward an unsafe action, e.g., by injecting a malicious attack to a document. In multi-agent systems, this thread model also includes cases in which an adversary compromises one agent in an attempt to make another perform an unauthorized action.
+
+The adversary's goal is to cause some unauthorized candidate action \(a \in \mathcal{A}\) to execute, e.g., sending sensitive information to an external recipient or pushing code before required checks have run.
+
+Our trusted computing base consists of the runtime enforcement components introduced later: the instrumentation that intercepts candidate actions, the provenance-tracking machinery, and the reference monitor that evaluates policies. We further assume that the policy supplied to the monitor faithfully represents the user's intended behavior. If the policy itself permits an unsafe action that behavior falls outside our guarantee.
+Similarly, we exclude policies which authorize actions which can compromise the TCB, including modifications to the policy or process state.
+
+Finally, we emphasize that this threat model deliberately avoids assumptions about the LLM's reasoning. For example, an agent may misunderstand the task, follow an injected instruction, or attempt arbitrary actions. 

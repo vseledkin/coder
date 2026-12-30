@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Decoder {
     text: String,
+    buffering_note: bool,
     reasoning: String,
     summary: String,
     summaries: Vec<String>,
@@ -42,6 +43,11 @@ fn append(v: &mut Value, s: &str) {
 }
 
 impl Decoder {
+    /// At message_stop, counters are final even if tool validation fails.
+    pub(crate) fn message_envelope(&self) -> &Value {
+        &self.message
+    }
+
     fn summary_delta(&mut self, control: Option<&Control>, delta: &str) {
         let Some(control) = control else { return };
         self.summary.push_str(delta);
@@ -323,8 +329,20 @@ impl Decoder {
             if !s.is_empty() {
                 self.end_summary();
             }
-            if let Some(c) = control {
-                c.delta(s);
+            if let Some(c) = control
+                && !self.buffering_note
+            {
+                // Withhold only a possible suffix. complete() flushes it on malformed input.
+                if c.context_policy.notes()
+                    && let Some((before, _)) = s.split_once("⏮")
+                {
+                    self.buffering_note = true;
+                    if !before.is_empty() {
+                        c.delta(before);
+                    }
+                } else {
+                    c.delta(s);
+                }
             }
             if p["choices"].is_array() {
                 self.text.push_str(s);

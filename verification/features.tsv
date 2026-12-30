@@ -1,0 +1,67 @@
+# commands (semicolon-separated)	human guide#section	rust owner	related theorem or gap	visual
+/goal	terminal#work-toward-a-goal	src/console/goal.rs	System.Stale.resume	image
+/coderscope;coder coderscope	coder-scope#open-sessions	src/coderscope.rs	ScopeAttach.sessions_only	image
+--scope	coder-scope#watch-a-terminal-chat	src/coderscope/terminal.rs	System.Observe.equivalent	image
+/diff	git#review-changes	src/snapshots/diff.rs	gap	image
+/undo	git#undo-edits-safely	src/snapshots/restore.rs	gap	variable
+/copy	shortcuts#commands-by-task	src/terminal/copy.rs	gap	variable
+/fork;/branch;--fork;--fork-session	sessions#fork-a-conversation	src/session.rs	Switch.fork_inherits	variable
+/new;/clear	sessions#fork-a-conversation	src/console.rs	Switch.clean_start	variable
+/context	context#edit-the-transcript	src/session/edits.rs	Pairs.matched	variable
+/thinking	terminal#show-or-hide-reasoning-summaries	src/reasoning.rs	gap	variable
+/export;coder sessions export	sessions#export-a-conversation	src/history.rs	Selection.override_extension	cli
+/compact	context#compact-older-messages	src/compaction.rs	System.ManualTrace.parked	variable
+/resume	sessions#choose-a-conversation	src/console.rs	Launch.picker_first	private
+/rename	terminal#control-automatic-titles-and-suggestions	src/history.rs	gap	private
+/status	pricing#read-session-totals	src/console.rs	gap	private
+/sessions	shortcuts#commands-by-task	src/history.rs	Selection.select_iff	private
+/rewind	sessions#rewind-a-turn	src/session/rewind.rs	gap	private
+/quit;/exit	terminal#interrupt-a-turn-or-exit	src/console.rs	gap	cli
+/git;coder git;coder git status;coder git diff;coder git commit;coder git push	git#create-and-list-worktrees	src/git.rs	gap	cli
+/worktree;coder worktree;coder worktree list;coder worktree add;coder worktree merge;coder worktree remove;--worktree;--base	git#create-and-list-worktrees	src/git.rs	Worktree.protects	cli
+/model	models#which-models-appear-in-the-picker	src/console.rs	System.PickReclaim.parked	image
+/model-info	models#inspect-the-current-model	src/catalog.rs	Catalog.fresh_iff	variable
+/effort;--model;--effort	models#set-the-model-and-effort	src/catalog/effort.rs	Preferences.choices_independent	variable
+/usage	context#read-the-context-ruler	src/usage.rs	Accounting.complete_iff	image
+/provider	terminal#choose-a-connection	src/setup.rs	Connection.requires_consent	private
+/login;/logout	terminal#choose-a-connection	src/setup.rs	Login.Codex.unlink_all	private
+/tools	sessions#remember-or-revoke-bash-access	src/shell.rs	BashGrants.change_persists	variable
+/mcp	terminal#choose-a-connection	src/mcp.rs	Framing.assemble	private
+/skills;coder skills	skills-mcp#discover-personal-and-project-skills	src/skills.rs	gap	variable
+/voice	voice#turn-voice-mode-on	src/terminal/voice.rs	SharedVoice.singleton	variable
+/theme;/mouse	terminal#change-display-and-input-settings	src/terminal/input.rs	gap	variable
+/vim	shortcuts#use-vim-motions	src/terminal/vi.rs	Vim.product_bound	variable
+/help	shortcuts#keyboard-shortcuts-and-slash-commands	src/terminal.rs	gap	cli
+/init;/review	shortcuts#commands-by-task	src/skills.rs	gap	variable
+coder program;coder program check	sigil#choose-a-workflow	src/program.rs	Sigil.deterministic	cli
+coder program graph;--program;--entry;--input;--script	sigil#inspect-or-replay-a-graph-offline	src/program.rs	Sigil.route_iff	cli
+coder plan-work	sigil#inspect-or-replay-a-graph-offline	src/agent/planner.rs	WorkPlanner.optimal	cli
+--loopback-compact;--loopback-task;--loopback-tools;--loopback-steering;--loopback-port;--loopback-policy;--loopback-turns	sigil#test-a-local-provider	src/program.rs	SigilLoopback.admit	cli
+--agent-program	sigil#workspace-print-tasks	src/program.rs	SigilWorkspaceGuard.denied	cli
+--session-program	sigil#persistent-sessions	src/program.rs	SigilSession.restricted	cli
+--terminal-program	sigil#terminal-agents	src/program.rs	SigilTerminalGuard.explicit	cli
+coder run-session	task-directories#run-a-standalone-task-directory	src/session/task.rs	SigilStandaloneGuard.no_dispatch	cli
+coder acp	acp#configure-the-editor	src/acp.rs	SigilEditorGuard.consent	cli
+coder sessions;coder sessions list;coder sessions rename;coder sessions rm	scripting#run-a-task-or-manage-saved-conversations	src/history.rs	Selection.remove_iff	cli
+coder stats	pricing#compare-activity-across-clients	src/stats.rs	Imports.conserved	cli
+coder trace	diagnostics#choose-a-diagnostic-command	src/trace.rs	TraceDelta.exact_replay	private
+coder memory	context#try-core-on-your-own-task	src/agent/context/core.rs	CoreContext.evidence	cli
+coder doctor;coder update	diagnostics#choose-a-diagnostic-command	src/maintenance.rs	gap	cli
+coder gc	diagnostics#choose-a-diagnostic-command	src/maintenance/retention.rs	Retention.preview	cli
+coder check	diagnostics#choose-a-diagnostic-command	src/maintenance.rs	gap	cli
+coder mcp;coder mcp list;coder mcp add;coder mcp remove;coder mcp tools;coder mcp call	skills-mcp#register-and-call-a-server	src/mcp.rs	Framing.invalid_reply	cli
+coder trust;coder untrust	agents#grant-project-access	src/project/trust.rs	Trust.remembered	cli
+coder login;coder status;coder logout	authentication#choose-a-sign-in-method	src/auth.rs	Login.requires_nonce	private
+coder models	models#check-provider-compatibility	src/catalog/discovery.rs	Discovery.offered_by_active_login	cli
+--version	getting-started#install-with-homebrew	src/main.rs	gap	cli
+coder help;--help	getting-started#look-up-a-command	src/main.rs	gap	cli
+--plain	terminal#read-the-screen	src/terminal.rs	gap	cli
+--print;--prompt;--json;--continue;--resume	scripting#run-a-task-or-manage-saved-conversations	src/main.rs	Invocation.session_conflict	cli
+--switch-provider	sessions#switch-providers-without-starting-over	src/conversion.rs	Connection.no_grant_transfer	cli
+--max-cost-usd	pricing#enforce-spending-limits	src/agent.rs	Spending.safe_history	cli
+--timeout-s	scripting#set-a-deadline	src/control.rs	gap	cli
+--max-turns	scripting#limit-turns-and-spending	src/agent.rs	Product.bounded	cli
+--context-policy	context#choose-a-context-policy	src/agent/context.rs	System.RecallWindow.pending_pin	cli
+--allow-bash	sessions#remember-or-revoke-bash-access	src/shell.rs	BashGrants.remember	cli
+--no-bash	sessions#remember-or-revoke-bash-access	src/shell.rs	BashGrants.revoked	cli
+--provider;--api-base;--api-key-env;--auth	authentication#choose-which-credential-to-send	src/config.rs	Connection.current_key	private

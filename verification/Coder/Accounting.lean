@@ -1,8 +1,11 @@
+import Coder.System.Levels
+import Coder.ProviderCache
+
 /- Prices are nonnegative integer nanodollars. A provider can report cost
    separately from token counts. Missing data leaves a useful subtotal. -/
 namespace Coder.Accounting
 
-structure Call where
+@[coder_level 0] structure Call where
   input : Nat := 0
   cached : Nat := 0
   output : Nat := 0
@@ -20,7 +23,7 @@ structure Ledger where
   complete : Bool := true
   priced : Bool := true
 
-def rounded (n : Nat) :=
+@[coder_level 0] def rounded (n : Nat) :=
   let whole := n / 1000
   let part := n % 1000
   if part > 500 ∨ (part = 500 ∧ whole % 2 = 1) then (whole + 1) * 1000
@@ -55,10 +58,10 @@ theorem priced_iff (s : Ledger) (calls : List Call) :
   | nil => simp
   | cons c cs ih => simp [ih, record, and_assoc]
 
-def publish (known : Bool) (subtotal : Nat) : Option Nat :=
+@[coder_level 0] def publish (known : Bool) (subtotal : Nat) : Option Nat :=
   if known then some subtotal else none
 
-theorem unknown_persists (s : Ledger) (calls : List Call) (h : s.priced = false) :
+@[coder_level 2] theorem unknown_persists (s : Ledger) (calls : List Call) (h : s.priced = false) :
     let final := calls.foldl record s
     publish final.priced final.cost = none := by
   have missing : (calls.foldl record s).priced ≠ true := by
@@ -67,7 +70,7 @@ theorem unknown_persists (s : Ledger) (calls : List Call) (h : s.priced = false)
     simp [h] at prior
   simp [publish, missing]
 
-theorem zero_visible (known : Bool) :
+@[coder_level 0] theorem zero_visible (known : Bool) :
     publish known 0 = some 0 ↔ known = true := by cases known <;> decide
 
 -- An unknown cost does not hide known tokens, and a missing token count
@@ -86,17 +89,17 @@ theorem unpriced_counts (s : Ledger) (c : Call) (prior : s.complete = true)
     publish after.complete after.input = some (s.input + c.input) := by
   simp [publish, record, prior, counts, missing]
 
-def row (s : Ledger) :=
+@[coder_level 0] def row (s : Ledger) :=
   [s.calls, s.input, s.cached, s.output, s.cost, s.extra, s.complete.toNat, s.priced.toNat]
 
-def encode (value : Option Nat) := (value.map Nat.succ).getD 0
+@[coder_level 0] def encode (value : Option Nat) := (value.map Nat.succ).getD 0
 
-theorem encoding_exact (a b : Option Nat) : encode a = encode b ↔ a = b := by
+@[coder_level 0] theorem encoding_exact (a b : Option Nat) : encode a = encode b ↔ a = b := by
   cases a <;> cases b <;> simp [encode]
 
 -- After the fixture's first tool result, either a cap prevents a
 -- follow-up or a second response completes the task.
-inductive Stop | done | turns | cost deriving DecidableEq
+@[coder_level 0] inductive Stop | done | turns | cost deriving DecidableEq
 
 def afterTool (s : Ledger) (turns cost : Option Nat) : Stop :=
   if cost.any (fun cap => !s.priced || decide (cap ≤ s.cost + s.extra)) then .cost
@@ -111,17 +114,23 @@ theorem turn_stop (s : Ledger) (cap : Nat) (limit : cap ≤ s.calls) :
     afterTool s (some cap) none = .turns := by
   simp [afterTool, limit]
 
-def harborRow (s : Ledger) (i : Nat) (stop : Stop) :=
+@[coder_level 0] def harborRow (s : Ledger) (i : Nat) (stop : Stop) :=
   let micros := s.cost / 1000
   [i, stop.ctorIdx, s.calls, s.input, s.cached, s.output, micros, s.complete.toNat, s.priced.toNat] ++
     [s.input, s.cached, s.output].map (fun n => encode (publish s.complete n)) ++
     [encode (publish s.priced micros)]
 
-def pricedCall (input cached output : Nat) : Call :=
-  {input, cached, output, counted := true,
-   charge := some ((input - cached) * 10000 + cached * 1000 + output * 50000)}
+-- Supplied rates here are nanodollars/token, not Pricing.call's microdollars.
+@[coder_level 1] def metered (q : ProviderCache.Request) : Call :=
+  let counts : Pricing.Counts := ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩
+  let counted := (Pricing.split counts).isSome
+  {input := q.input, cached := if counted then counts.cached else 0, output := q.output,
+    counted, charge := ProviderCache.meter q}
 
-def trials : List (List Nat) :=
+def pricedCall (input cached output : Nat) : Call :=
+  metered ⟨input,some cached,0,0,output,[10000,1000,10000,10000,50000]⟩
+
+@[coder_level 2] def trials : List (List Nat) :=
   let full := pricedCall 100 10 20
   let zero := pricedCall 0 0 0
   let quoted : Call := {charge := some 5000000, quote := 5000000}
@@ -137,13 +146,13 @@ def trials : List (List Nat) :=
 
 -- Each field is absent, valid, or present but rejected. For a flag,
 -- only literal true is valid. A missing flag supports older sessions.
-inductive Field | counted | input | output | known | cost | extra
+@[coder_level 0] inductive Field | counted | input | output | known | cost | extra
   deriving DecidableEq
 
-def tokenFields : List Field := [.counted, .input, .output]
-def priceFields : List Field := [.known, .cost, .extra]
+@[coder_level 0] def tokenFields : List Field := [.counted, .input, .output]
+@[coder_level 0] def priceFields : List Field := [.known, .cost, .extra]
 
-abbrev Evidence := Field → Option Bool
+@[coder_level 0] abbrev Evidence := Field → Option Bool
 
 def optional : Field → Bool
   | .input | .output | .cost => false
@@ -176,7 +185,7 @@ theorem required_field (fs : List Field) (m : Evidence) (f : Field)
   have := (confirmed_iff fs m false).mp ok f mem
   simp [absent, required] at this
 
-def saved (s : Ledger) : Evidence
+@[coder_level 0] def saved (s : Ledger) : Evidence
   | .counted => some s.complete
   | .known => some s.priced
   | _ => some true
@@ -186,14 +195,14 @@ theorem roundtrip (s : Ledger) (empty : Bool) :
     confirmed priceFields (saved s) empty = s.priced := by
   simp [confirmed, saved, tokenFields, priceFields]
 
-theorem history_counts (s : Ledger) (calls : List Call) :
+@[coder_level 2] theorem history_counts (s : Ledger) (calls : List Call) :
     let final := calls.foldl record s
     confirmed tokenFields (saved final) (final.calls == 0) = true ↔
       s.complete = true ∧ ∀ c ∈ calls, c.counted = true := by
   dsimp only
   rw [(roundtrip _ _).1, complete_iff]
 
-theorem history_price (s : Ledger) (calls : List Call) :
+@[coder_level 2] theorem history_price (s : Ledger) (calls : List Call) :
     let final := calls.foldl record s
     confirmed priceFields (saved final) (final.calls == 0) = true ↔
       s.priced = true ∧ ∀ c ∈ calls, c.charge.isSome = true := by
@@ -201,7 +210,7 @@ theorem history_price (s : Ledger) (calls : List Call) :
   rw [(roundtrip _ _).2, priced_iff]
 
 -- The same field lists and absence defaults determine the Rust predicates.
-def Field.key : Field → String
+@[coder_level 0] def Field.key : Field → String
   | .counted => "usage_complete"
   | .input => "input_tokens"
   | .output => "output_tokens"
@@ -209,21 +218,21 @@ def Field.key : Field → String
   | .cost => "cost_usd"
   | .extra => "cost_limit_extra_usd"
 
-def Field.test : Field → String
+@[coder_level 0] def Field.test : Field → String
   | .counted | .known => "|v| v == true"
   | .input | .output => "Value::is_u64"
   | .cost | .extra => "|v| amount(v).is_some()"
 
-def Field.rust (f : Field) : String :=
+@[coder_level 0] def Field.rust (f : Field) : String :=
   let sep := if f = .extra then "\n            ." else "."
   let check := if optional f then "is_none_or(" else "map_or(empty, "
   "meta" ++ sep ++ "get(\"" ++ f.key ++ "\")" ++ sep ++ check ++ f.test ++ ")"
 
-def render (name : String) (fields : List Field) :=
+@[coder_level 0] def render (name : String) (fields : List Field) :=
   "pub(crate) fn " ++ name ++ "(meta: &Value, empty: bool) -> bool {\n    " ++
   String.intercalate "\n        && " (fields.map Field.rust) ++ "\n}\n"
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "//! Saved usage policy checked against Coder.Accounting in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\nuse serde_json::Value;\n\n" ++
   "pub(crate) fn amount(value: &Value) -> Option<f64> {\n" ++
@@ -235,11 +244,49 @@ def views (m : Evidence) : List Nat :=
   (List.replicate 6 [(confirmed tokenFields m false).toNat,
     (confirmed priceFields m false).toNat]).flatten
 
-def legacy : Evidence
+@[coder_level 0] def legacy : Evidence
   | .counted | .known | .extra => none
   | _ => some true
 
-def reject (f : Field) (m : Evidence) : Evidence :=
+@[coder_level 0] def reject (f : Field) (m : Evidence) : Evidence :=
   fun k => if k = f then some false else m k
 
+-- A bad partition cannot contribute phantom reads, whereas a missing
+-- tariff does not erase valid measured usage. Neither supplies a charge.
+@[coder_level 2] theorem invalid_meter (s : Ledger) (q : ProviderCache.Request)
+    (bad : ¬ Pricing.Valid ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩) :
+    let t := record s (metered q)
+    t.input = s.input + q.input ∧ t.output = s.output + q.output ∧ t.cached = s.cached ∧
+    t.complete = false ∧ t.priced = false ∧ t.cost = s.cost := by
+  simp [metered,record,ProviderCache.meter,ProviderCache.quote,Pricing.bad_counts _ _ _ bad,
+    Pricing.invalid _ bad]
+
+@[coder_level 2] theorem impossible_hit (s : Ledger) (n h out : Nat) (bad : n < h) :
+    let t := record s (pricedCall n h out)
+    t.input = s.input + n ∧ t.output = s.output + out ∧ t.cached = s.cached ∧
+    t.complete = false ∧ t.priced = false ∧ t.cost = s.cost := by
+  exact invalid_meter s ⟨n,some h,0,0,out,[10000,1000,10000,10000,50000]⟩
+    (by simp [Pricing.Valid, Nat.not_le.mpr bad])
+
+@[coder_level 2] theorem missing_rates (s : Ledger) (q : ProviderCache.Request)
+    (valid : Pricing.Valid ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩) (absent : q.rates = []) :
+    let t := record s (metered q)
+    t.cached = s.cached + q.reads.getD 0 ∧ t.complete = s.complete ∧
+    t.priced = false ∧ t.cost = s.cost := by
+  simp [metered,record,ProviderCache.meter,ProviderCache.quote,Pricing.estimate,
+    Pricing.valid_split _ valid,absent,guard]
+  rfl
+
+@[coder_level 2] theorem split_control (s : Ledger) :
+    let bad := metered ⟨513,some 384,25,26,2,[20,2,24,40,60]⟩
+    let unknown := metered ⟨513,some 384,25,5,2,[]⟩
+    (record s bad).cached = s.cached ∧ (record s unknown).cached = s.cached + 384 ∧
+    bad.counted = false ∧ unknown.counted = true ∧ bad.charge = none ∧ unknown.charge = none := by
+  exact ⟨Nat.add_zero _,rfl,rfl,rfl,rfl,rfl⟩
+
+@[coder_level 2] theorem rounded_unmeasured :
+    let sample : ProviderCache.Request := ⟨3,none,0,0,0,[100,10,125,250,500]⟩
+    let next := record {} (metered sample)
+    ProviderCache.charge sample = none ∧ (metered sample).charge = some 300 ∧
+    next.cost = 0 ∧ next.extra = 300 ∧ next.priced = true := by decide
 end Coder.Accounting

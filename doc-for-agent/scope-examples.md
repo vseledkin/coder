@@ -1,0 +1,131 @@
+# Coder Scope development examples
+
+[Agent guides](README.md) · [Viewer controls](../doc-for-human/coder-scope.md) · [Verification](../verification/README.md#scope-replay)
+
+## Run the offline viewer
+
+For **developer examples only**, run from a source checkout:
+
+```sh
+make scope
+```
+
+This builds and launches a separate `scope_examples` window using native
+eframe/egui and OpenGL. It does not run Coder or execute a graph. The
+examples are compiled in. No provider, login, session files, authorization,
+socket, browser or Lean installation is needed at runtime. Cargo may need to
+fetch build dependencies. `make build` still builds only the CLI.
+
+## Watch the interpreter
+
+```sh
+make scope-live
+```
+
+This **developer example** pairs the read-only viewer with two local Rust
+interpreter threads. It does not attach to your CLI, start a provider, use a
+session, accept a program from the workspace or run Bash. The reviewed
+[coder.sgl](../benchmarks/sigil/coder.sgl) is compiled in and checked against
+the approved SHA-256. The control flow is real; the
+[host replies and delays](../crates/coder-scope/examples/scope_live.rs) are
+scripted. The interpreter is a development dependency, not part of the
+standalone viewer. No discovery or external observation endpoint is opened.
+
+![Native Scope showing Coder.auto calling CompactContext.measure and continuing to Coder.recheck](../benchmarks/figures/scope-live.png)
+
+1. Switch between **Run 1** and **Run 2**. Both run whether or not their tab
+   is visible. **Program** shows the checked definition. **Activity** draws a
+   distinct node for each actual visit on a single pannable canvas. Follow the
+   arrows: rows alternate direction. The mint path shows control flow; amber
+   leads to a running visit and red to a failure. A return is not verification.
+2. Watch `Coder.auto` (#7) call `CompactContext.measure` (#8) on a separate
+   branch marked **call**. The next step in the caller is `Coder.recheck`
+   (#9), so the control arrow starts at #7, not #8. Each turn repeats the
+   probe. **Home** frames the retained graph.
+   Click a card to locate its definition, a numbered **Retained visits** link
+   to find an earlier visit, or the latest status in the toolbar to focus both.
+3. Run 1 returns an answer on send two (38 visits, 76 notifications). Run 2
+   fails at the second `Coder.ask` (31 visits, 62 notifications). **Feed
+   closed** means only that observation stopped. Cost, reads, writes and token
+   usage are unknown, not zero. No provider bill or saved session exists.
+4. To see recovery, restart the example and **Pause view** on Run 2 before
+   sequence 14. Leave it paused through the second send, then resume. Its
+   48-event ring can no longer supply that prefix. **History incomplete**
+   remains visible after the fresh snapshot; a finished run may have no
+   remaining active cards. Run 1 retains 128 events. Closing the window
+   drops the receivers; the harness still waits for both hosts to finish.
+
+The producer consumes a bounded local queue independently of display pause.
+It receives only the approved phase, numeric site and visit aliases, lane 0
+and a local caller alias (zero at the root). The queue can hold both notifications for all 256 possible visits
+and one end marker. An unknown site, prohibited phase or full queue disables
+the writer, not the graph. The viewer processes at most 128 updates per poll,
+checks complete v1 frames, and retains at most 256 cards without moving the
+definition graph. It checks control links against declared routes in the same
+frame and child calls against the composite's declared start site. A gap
+clears the links. The caller alias is local to this example and is **not**
+a v1 wire field. No private session data,
+control messages or credentials cross the channel. This same-process example
+is not a security boundary for untrusted workers.
+
+See [observation checks](../verification/README.md#scope-publication-and-dispatch)
+and [measurement limits](../benchmarks/sigil/README.md#scope-pressure).
+
+## Explore a definition
+
+In `make scope`, choose **coder.sgl**. Program shows the [reviewed graph](../benchmarks/sigil/coder.sgl)
+from the same validated `sigil_lang::Program` as `coder program graph`. The
+Activity area explicitly says there is no replay. It shows the selected
+site's operation, source line and links to neighbors, not execution results.
+Click **Find next** with `CompactContext`, then double-click the composite
+card or use **Open CompactContext** to see the summary subgraph. Select
+**Coder** in the agent menu to return. **Fold exits** hides exit cards;
+**Bindings** adds typed producer-to-consumer connections. The input types
+come from the validator, including resolved polymorphic identities. Neither
+option changes the layout. Select **bounded-loop.sgl** for a small self-loop,
+a half-open guard range and its `otherwise` alternative.
+
+## Replay the Brief illustration
+
+**Brief is synthetic.** In `make scope`, the viewer illustrates the successful control path
+of [brief.sgl](../benchmarks/sigil/brief.sgl) and its analyst template.
+Teams schemas are not executable in Sigil 0; the actual checker returns
+`SG302`. These visits are neither a real session nor evidence of parallel
+agent execution. The revision identifies the fixture bytes, not an approval.
+
+1. Select **Brief / pass**, then **Replay**. Drag the slider to pause and
+   inspect a time. The coordinator and both analysts use distinct lanes.
+   Each column represents a start group, not a fixed number of milliseconds.
+2. At **400 ms** click **Spawn Analyst**. Both visits light up. Click a
+   visit to find its definition. Use the **Replay visits** links in the Inspector to
+   compare the two instances, elapsed time, predecessors and reported usage.
+   Hover over the abbreviated revision for the full SHA-256.
+3. At **1,300 ms** visit 3 has returned; visit 2 is still running. At
+   **2,100 ms** both have returned. The join starts at **2,200 ms** with
+   parents `[2, 3]` in input order, not completion order `[3, 2]`.
+4. At **3,600 ms** the writer has returned. That is **not verified**. At
+   **4,200 ms** validation passes. Switch to **Brief / fail** at that cursor:
+   only the validation outcome changes. The panes, selection and graph
+   positions stay put. This is the failure comparison for [review C2](../benchmarks/figures/sigil-scope.svg).
+5. **Brief / interrupted** illustrates a separate denial at 800 ms, a retry
+   at 1,000 ms, a sibling waiting at 1,300 ms and cancellation at 1,800 ms.
+   The retry is not a successful dependency. No join or validation follows.
+
+[Navigation and expanded view](../doc-for-human/coder-scope.md#navigate-the-graphs) work during replay.
+
+The two synthetic analyst receipts each report 40 input tokens **including**
+eight cache reads, two output tokens and unknown cost. Unreported metrics
+are unknown, not zero. The viewer does not estimate a price or infer savings.
+It never displays a final receipt before that visit ends.
+
+## Limits
+
+The empty `.scope-window` file holds an OS lock; a timestamp change requests
+refresh, not access to a session. It carries no data or authority. The lock
+is released automatically on exit. Without an accessible home, graph-only
+browsing still works.
+
+Saved sessions are listed independently from synthetic replays and checked definitions.
+`make scope-live` observes only the two bundled fixtures. The separate
+[terminal observer](../doc-for-human/coder-scope.md#watch-a-terminal-chat) is opt-in. Neither provides
+file import, editing, minimap, persistent history or execution controls.

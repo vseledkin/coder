@@ -4,6 +4,7 @@
 
 mod capabilities;
 mod discovery;
+pub(crate) mod effort;
 pub(crate) mod metadata;
 #[cfg(test)]
 mod tests;
@@ -19,9 +20,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use reqwest::{Url, blocking::Client};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, io::Read, sync::LazyLock, time::Duration};
+use std::{collections::BTreeSet, io::Read, time::Duration};
 
-const LEVELS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+use effort::LEVELS;
+pub(crate) use effort::{effort_label, efforts, fit};
 const SERVICES: &[(&str, &str)] = &[
     ("api.openai.com", "openai"),
     ("chatgpt.com", "openai"),
@@ -42,79 +44,6 @@ const SERVICES: &[(&str, &str)] = &[
 pub(crate) fn service_host(url: &Url) -> Option<&str> {
     let host = url.host_str()?;
     Some(host.strip_suffix('.').unwrap_or(host))
-}
-
-pub(crate) fn efforts(store: &Store, route: &Route) -> Vec<&'static str> {
-    static BUNDLED: LazyLock<Value> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("efforts.json")).expect("valid bundled efforts")
-    });
-    let cache = store.read("models.json", Value::Null).unwrap_or_default();
-    if let Some(levels) =
-        metadata::observed(store, route, &cache)["supported_reasoning_levels"].as_array()
-    {
-        let supported: Vec<_> = LEVELS
-            .into_iter()
-            .filter(|l| levels.iter().any(|v| v == *l))
-            .collect();
-        if !supported.is_empty() {
-            return supported;
-        }
-    }
-    let url = Url::parse(&route.base).ok();
-    let host = url.as_ref().and_then(service_host).unwrap_or_default();
-    let plain = route.model.split('@').next().unwrap_or_default();
-    let bare = plain.rsplit('/').next().unwrap_or_default();
-    for table in [&cache["efforts"], &*BUNDLED] {
-        for service in SERVICES
-            .iter()
-            .filter_map(|(suffix, name)| {
-                (host == *suffix || host.ends_with(&format!(".{suffix}"))).then_some(*name)
-            })
-            .chain([host])
-        {
-            for model in [
-                route.model.as_str(),
-                plain,
-                bare,
-                &format!("{plain}@default"),
-            ] {
-                if let Some(s) = table[service][model].as_str()
-                    && s.split_whitespace().all(|m| LEVELS.contains(&m))
-                {
-                    return LEVELS
-                        .into_iter()
-                        .filter(|l| s.split_whitespace().any(|v| v == *l))
-                        .collect();
-                }
-            }
-        }
-    }
-    LEVELS[1..].to_vec()
-}
-
-pub(crate) fn effort_label<'a>(level: &'a str, offered: &[&str]) -> &'a str {
-    match level {
-        "none" => "off",
-        "high" if offered == ["none", "high"] => "on",
-        _ => level,
-    }
-}
-
-pub(crate) fn fit(store: &Store, route: &mut Route) {
-    let options = efforts(store, route);
-    if options.contains(&route.effort.as_str()) {
-        return;
-    }
-    let rank = |v: &str| LEVELS.iter().position(|s| *s == v).unwrap_or(3);
-    if let Some(level) = options.into_iter().min_by_key(|v| {
-        (
-            *v == "none",
-            rank(v).abs_diff(rank(&route.effort)),
-            std::cmp::Reverse(rank(v)),
-        )
-    }) {
-        route.effort = level.into();
-    }
 }
 
 fn levels(options: &Value) -> Option<String> {

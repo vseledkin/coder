@@ -14,7 +14,7 @@ brew install vseledkin/coder/coder-agent
 coder --version
 ```
 
-The macOS binary is signed and notarized for Apple Silicon. Linux ARM64
+The macOS release targets Apple Silicon. Linux ARM64
 and x86-64 require glibc 2.39 or newer (for example, Ubuntu 24.04).
 
 Review the formula before accepting a Homebrew trust prompt. Use the full
@@ -24,16 +24,33 @@ whether an older installation takes precedence on `PATH`.
 
 To upgrade, run `brew update` and `brew upgrade vseledkin/coder/coder-agent`.
 
+The 0.1.2 formula installs only the CLI. [Version 0.1.3](releases/0.1.3.md)
+adds [local dictation](voice.md). Check that `coder --version` and
+`coder-voice --version` both show 0.1.3. Restart your terminals and run
+`/voice` to approve model downloads. The experimental [Coder Scope viewer](coder-scope.md)
+is available only from source, outside Homebrew and the 0.1.3 archives.
+
 ## Install from a checkout
 
-Use a recent stable Rust toolchain with Cargo and a native linker on macOS
-or Linux. Run the following command from the repository root:
+Use Rust 1.100.1 with Cargo, a native linker, Make and CMake 3.19 or newer
+on macOS or Linux. Linux also needs pkg-config and ALSA development headers
+(`libasound2-dev` on Debian or `alsa-lib-devel` on Fedora). Run this
+from the repository root:
 
 ```sh
 make install
 ```
 
-Cargo installs the release build at `~/.cargo/bin/coder` by default.
+Cargo installs `coder`, `coder-voice` and `coder-scope` in `~/.cargo/bin/` by default.
+If Homebrew also provides `coder`, run `~/.cargo/bin/coder` to use this build.
+Use `make install-voice` for just the [voice helper](voice.md) or
+`make install-scope` for just the [desktop viewer](coder-scope.md).
+
+## Look up a command
+
+`coder --version` shows which build is running. Use `coder --help` to see
+commands and options, or `coder help sessions` to look up one command.
+Neither starts a conversation. In chat, type `/help` instead.
 
 ## First launch
 
@@ -53,45 +70,6 @@ Run `coder status` to inspect credential sources without sending a request.
 Use `coder -p "Say hello"` for a short live test. The request counts toward
 your provider usage. If the command is missing, check that your Homebrew
 bin directory or `~/.cargo/bin` is on `PATH`.
-
-## Use a key or ChatGPT from the repository
-
-To use an OpenAI API key from the command line, run these commands from the repository root.
-When `make login-openai` asks for the key, paste it and press Enter.
-The terminal hides the input.
-
-```sh
-make login-openai
-make status
-make run-openai PROMPT="Hello"
-```
-
-For ChatGPT sign-in, use `make login`. Run `make hello` to send a short
-prompt with the default credentials, or `make run PROMPT="Your question"`
-to supply your own. Run `make help` for all targets.
-
-## Run a development build
-
-You can also use Cargo directly.
-
-```sh
-cargo build --locked
-./target/debug/coder login
-./target/debug/coder status
-./target/debug/coder -p "Explain Rust ownership in one paragraph."
-```
-
-## Common Make targets
-
-```sh
-make chat                      # direct questions
-make chat-agent                # enable unsandboxed Bash
-make sessions                  # list conversations in this directory
-make continue                  # latest local conversation, tools off
-make continue-agent            # latest local conversation with Bash
-make resume ID=20261213-104215-abc  # substitute a unique prefix from make sessions
-make stats                     # usage across sessions for the last seven days
-```
 
 ---
 

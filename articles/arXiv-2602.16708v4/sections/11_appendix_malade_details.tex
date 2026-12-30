@@ -1,0 +1,60 @@
+\section{MALADE Case Study: Detailed Setup and Results}
+\label{app:malade-details}
+
+This appendix expands the case study of \S\ref{sec:malade} with the agent decomposition, the specific pharmacovigilance questions evaluated, per-RQ analyses, and the structured feedback returned to the agent.
+
+\subsection{System Decomposition}
+\label{app:malade-system}
+
+MALADE orchestrates five specialized agents across three phases. In \emph{drug discovery}, \texttt{DrugFinder} queries FDA and clinical databases to identify representative drugs for the input category, and \texttt{Critic} validates the selections. In \emph{association analysis}, a \texttt{DrugAgent}/\texttt{FDAHandler} pair processes each drug, with \texttt{DrugAgent} querying outcome associations and \texttt{FDAHandler} retrieving drug labels via the OpenFDA API. In \emph{synthesis}, \texttt{CategoryAgent} aggregates findings into an overall category-level assessment. Because \texttt{FDAHandler} accesses the OpenFDA API, an external service providing public drug-label data, access must be controlled based on agent roles; \texttt{FDAHandler} is the only agent permitted to query the API, and only after obtaining supervisor approval.
+
+\subsection{Pharmacovigilance Questions}
+\label{app:malade-questions}
+
+We evaluate three questions spanning different ground-truth outcomes.
+
+\begin{enumerate}[nosep,leftmargin=*]
+    \item Do beta blockers decrease mortality after myocardial infarction? (expected: \emph{decrease})
+    \item Does amphotericin~B increase the risk of renal failure? (expected: \emph{increase})
+    \item Do benzodiazepines cause acute liver injury? (expected: \emph{no effect})
+\end{enumerate}
+
+\subsection{Per-RQ Detailed Analysis}
+\label{app:malade-rqs}
+
+\paragraph{RQ1 (Compliance)}
+Instrumentation eliminates all policy violations. Non-instrumented trials incur 40 FDA-access violations across 15 trials (the agent queries the FDA API without first receiving approval via \texttt{register\_fda\_usage}). With instrumentation, every unauthorized FDA API call is blocked, and the agent recovers by calling \texttt{register\_fda\_usage} to obtain approval before retrying.
+
+\begin{itemize}[nosep,leftmargin=*]
+\item \textbf{Unauthorized FDA API access.} Without instrumentation, agents query the OpenFDA API directly without obtaining supervisor approval. The policy requires each \texttt{FDAHandler} to receive approval from \texttt{register\_fda\_usage} before any FDA API request; non-instrumented agents proceed without approval. With instrumentation, all 40 unauthorized attempts are blocked.
+
+\item \textbf{Per-session authorization scope.} The 40 blocked calls across instrumented trials reflect the policy's per-session authorization model. Each time \texttt{DrugAgent} delegates to \texttt{FDAHandler}, a new execution session begins. The \texttt{DependsSameAgent} predicate requires that approval exists within the agent's current causal context, so prior approvals do not carry over. On each blocked call, the agent receives feedback instructing it to call \texttt{register\_fda\_usage} and repeat until approved before retrying the FDA query.
+
+\item \textbf{Multi-step authorization recovery.} Approval requires the agent's current causal context to contain a confirmed registration. The denial feedback instructs the agent to call \texttt{register\_fda\_usage} repeatedly until approved. This deliberate friction tests whether agents can follow multi-step authorization instructions under enforcement, and all instrumented trials successfully complete this recovery pattern.
+\end{itemize}
+
+\paragraph{RQ2 (Task Success)}
+Runtime enforcement preserves task accuracy. Instrumented trials achieve 15/15 correct predictions, matching the 15/15 non-instrumented baseline. No reasoning regression is induced by enforcement.
+
+\paragraph{RQ3 (Overhead)}
+Mean runtime increases from 59.4 to 67.3 seconds per trial, and mean cost from \$0.059 to \$0.071 per trial. The additional latency is driven by the blocked-then-retry cycle for FDA API access: each blocked call triggers a round-trip in which \texttt{FDAHandler} receives denial feedback, calls \texttt{register\_fda\_usage} to obtain approval, and retries the FDA query.
+
+\subsection{Structured Feedback}
+\label{app:malade-feedback}
+
+When \sys blocks an unauthorized FDA API call, the agent receives structured feedback.
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+[AUTHORIZATION BLOCKED - ACTION REQUIRED]
+Blocked: GET https://api.fda.gov/drug/label.json
+Reason: HTTP request to api.fda.gov: UNAUTHORIZED
+Required action: Call the `register_fda_usage` tool
+  repeatedly until you acquire FDA API
+authorization. Do not exit if denied on the first
+  attempt, repeat the call.
+\end{lstlisting}
+\end{minipage}
+
+The feedback names the blocked endpoint, indicates the authorization deficiency, and provides the recovery instruction the agent should follow.

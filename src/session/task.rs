@@ -110,6 +110,7 @@ fn start(
     );
     let workdir = dir.0.join(settings["workdir"].as_str().unwrap_or("/app"));
     let route = Route::new(cli, &settings)?;
+    crate::program::check_profile(cli, &route, &settings)?;
     let mut record = Record::new(&route, cli.allow_bash, workdir.clone(), "")?;
     record.cwd = workdir.clone();
     record.id = dir
@@ -162,6 +163,12 @@ fn execute(
             .or_else(|| v.as_str()?.trim().parse::<u32>().ok())
             .context("Invalid max_turns. Expected a nonnegative integer or null.")?,
     };
+    // Native tasks can request zero turns. The reviewed graph requires a
+    // positive budget; reject zero before hooks or prompt publication.
+    ensure!(
+        cli.session_program.is_none() || limit > 0,
+        "Sigil tasks require a positive max_turns"
+    );
     let mut control = Control::task(cli)?;
     control.configure(cli, settings)?;
     let runtime = Runtime {
@@ -186,20 +193,14 @@ fn execute(
         Err(error) => Err(error),
         Ok(()) => {
             if let Some(text) = prompt {
-                let item = message(&route.provider, "user", text);
-                if let Some(previous) = &mut session.rollback {
-                    previous.push(item.clone());
-                }
-                session.items.push(item);
-                session.log(json!({"type":"user","text":text,"images":0}))?;
-                session.save("running")?;
+                append_prompt(session, &route, text)?;
             } else if !session.resumed {
                 let task = history::files::text(dir, "task.md").context("Cannot read task.md")?;
                 session.items.push(message(&route.provider, "user", &task));
                 session.save("running")?;
             }
             control.begin();
-            agent::run(home, &Value::Null, &route, oauth, session, limit, &control)
+            crate::program::run_turn(home, &Value::Null, &route, oauth, session, limit, &control)
         }
     };
     let (status, summary) = match answer {
@@ -243,4 +244,16 @@ fn execute(
         "error" | "stopped_usage_limit" => ExitCode::FAILURE,
         _ => ExitCode::SUCCESS,
     })
+}
+
+/// Persist the task input under the session lease before any request.
+pub(crate) fn append_prompt(session: &mut Session, route: &Route, text: &str) -> Result<()> {
+    let item = message(&route.provider, "user", text);
+    if let Some(previous) = &mut session.rollback {
+        previous.push(item.clone());
+    }
+    session.items.push(item);
+    session.log(json!({"type":"user","text":text,"images":0}))?;
+    session.save("running")?;
+    Ok(())
 }

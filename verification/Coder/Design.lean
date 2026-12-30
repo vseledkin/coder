@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Agent
 import Coder.Journal
 import Coder.Transport
@@ -6,15 +7,15 @@ import Coder.Transport
    outcome after any fallback, before the next model step is scheduled. -/
 namespace Coder.Design
 
-structure State where
+@[coder_level 1] structure State where
   connection : Transport.Session
   turn : Agent.Turn := {}
 
-structure Exchange where
+@[coder_level 0] structure Exchange where
   rejectUpgrade : Bool
   reply : Option Agent.Reply
 
-def start (live : Bool) : State := { connection := Transport.start none live }
+@[coder_level 1] def start (live : Bool) : State := { connection := Transport.start none live }
 
 def step (limit : Nat) (allow : Bool) (s : State) (e : Exchange) : State :=
   if s.turn.status ≠ .running ∨ s.turn.calls ≥ limit then s else
@@ -26,9 +27,9 @@ def step (limit : Nat) (allow : Bool) (s : State) (e : Exchange) : State :=
   | some r => ⟨Transport.step via .answer, Agent.step limit allow s.turn r⟩
   | none => ⟨Transport.step via .reject, { s.turn with status := .error }⟩
 
-def Ready (s : Transport.Session) := s.backend ≠ none ∧ s.phase = .ready
+@[coder_invariant, coder_level 1] def Ready (s : Transport.Session) := s.backend ≠ none ∧ s.phase = .ready
 
-theorem returns_ready (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
+@[coder_level 2] theorem returns_ready (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
     (h : Ready s.connection) : Ready (step limit allow s e).connection := by
   unfold step
   split
@@ -38,12 +39,12 @@ theorem returns_ready (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
     cases b <;> cases live <;> cases reject <;> cases reply <;>
       simp_all [Ready, Transport.step, Transport.dial]
 
-theorem failure_preserves_calls (limit : Nat) (allow : Bool) (s : State) (reject : Bool) :
+@[coder_level 1] theorem failure_preserves_calls (limit : Nat) (allow : Bool) (s : State) (reject : Bool) :
     (step limit allow s ⟨reject, none⟩).turn.calls = s.turn.calls := by
   unfold step
   split <;> rfl
 
-def Valid (limit : Nat) (allow : Bool) (s : State) :=
+@[coder_invariant] def Valid (limit : Nat) (allow : Bool) (s : State) :=
   Ready s.connection ∧ Agent.Valid limit allow s.turn
 
 theorem preserves (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
@@ -58,7 +59,7 @@ theorem preserves (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
     | none => simp [Agent.Valid] at prior ⊢; exact ⟨prior.1, prior.2.1, prior.2.2.1, prior.2.2.2.1⟩
 
 -- Covers arbitrary histories, including a failed exchange between replies.
-theorem valid_history (limit : Nat) (allow live : Bool) (events : List Exchange) :
+@[coder_level 3] theorem valid_history (limit : Nat) (allow live : Bool) (events : List Exchange) :
     Valid limit allow (events.foldl (step limit allow) (start live)) := by
   have init : Valid limit allow (start live) := by
     simp [Valid, Ready, Agent.Valid, start, Transport.start]

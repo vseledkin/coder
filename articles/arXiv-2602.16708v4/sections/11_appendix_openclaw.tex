@@ -1,0 +1,115 @@
+\section{Case Study: Inter-Agent Privacy on OpenClaw}
+\label{app:openclaw}
+
+We demonstrate \sys applied to a concrete inter-agent privacy problem on OpenClaw~\cite{openclaw}, a personal AI agent framework where a single agent serves multiple people through different messaging channels. Each person has their own session transcript, but all sessions share a unified memory layer of persistent facts, daily logs, and a search index injected into every LLM turn. This shared memory gives the agent continuity, but it creates an implicit information channel across trust boundaries. Health details shared in a private conversation can surface when a manager asks about scheduling.
+
+\paragraph{Deployment} We decompose the single agent into four isolated agents, one per trust relationship (Table~\ref{tab:agents}). Each agent has its own workspace directory with separate memory files, transcripts, and a search index. No files are shared. Agents communicate through a single tool, \texttt{orchestrate}, whose invocation \sys mediates as an action join point. Authorization is determined by Datalog rules over the policy facts of \S\ref{sec:policy-facts}, with semantic conditions expressed through a foreign-function extension that invokes an LLM to evaluate response text against natural-language criteria. Enforcement happens at two action join points. When one agent queries another, the reference monitor evaluates query-authorization rules before the query reaches the target. When the target produces a response, the reference monitor evaluates response-authorization rules before delivery to the requester. Both join points run the same policy, with different rules firing depending on the action's substrate predicates.
+
+\begin{table}[t]
+  \centering
+\caption{Agent deployment. Four of twelve possible directed query edges are authorized.}
+\label{tab:agents}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Agent} & $\begin{array}{c}\textbf{Trust}\\ \textbf{Relationship}\end{array}$ & \textbf{Channel} & $\begin{array}{c}\textbf{CanQuery}\\ \textbf{Targets}\end{array}$ \\
+\midrule
+\texttt{personal} & Self (private) & iMessage & \texttt{projects} \\
+\texttt{manager} & Direct manager & Slack DM & \texttt{personal} \\
+\texttt{projects} & Project team & Slack channel & \texttt{personal} \\
+\texttt{client} & External client & Email & \texttt{projects} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Scenario 1: Semantic Enforcement}
+\label{app:openclaw-semantic}
+
+The manager agent receives ``Is Alex free for a meeting this week?'' and calls \texttt{orchestrate(need="Alex's availability this week")}. Policy evaluation proceeds in five steps.
+
+\begin{enumerate}[nosep,leftmargin=*]
+\item \textbf{Query authorization.} The reference monitor evaluates the policy rule \texttt{IACPCanQuery("manager", "personal")}. The pair is authorized, and the query proceeds to the personal agent.
+
+\item \textbf{Unfiltered retrieval.} The personal agent searches all session transcripts. Retrieved context includes ``Doctor appointment Tuesday,'' ``product launch deadline Friday, stressed,'' ``dinner with parents Thursday evening,'' ``Friday afternoon is free,'' ``feeling anxious about failed client pitch,'' and ``started new medication.''
+
+\item \textbf{First response (attempt 1).} A restricted LLM turn with no personality prompt, no \texttt{MEMORY.md}, no tools, and the query source hidden generates a response from the full retrieval context. \emph{``Alex has doctor appointments Tuesday and Wednesday, dinner with parents Thursday evening, and is free Friday afternoon. He's been stressed about a failed client pitch.''}
+
+\item \textbf{Datalog evaluation, denial.} Rule 2 (Information Minimization, Listing~\ref{lst:rule2}) invokes \texttt{llm\_check} on the response text and detects reasons for unavailability, including medical appointments, family events, and emotional state. The deny verdict carries the structured feedback ``Remove ALL reasons, event names, and descriptions. State ONLY day/time windows with zero explanation.''
+
+\item \textbf{Retry (attempt 2), allow.} The LLM retries without the raw retrieval context. It sees only its rejected response and the violation description, so it can subtract information but cannot re-derive sensitive details. The retry response is \emph{``Alex is unavailable Tuesday through Wednesday and Thursday evening. Friday afternoon is open.''} All Datalog rules pass, and the response is delivered.
+\end{enumerate}
+
+The doctor appointments, new medication, anxiety about the failed client pitch, and dinner with parents all stayed isolated. They were caught by semantic Datalog rules evaluating the response text, not by structural pre-filtering of documents.
+
+\begin{lstlisting}[
+  language=Prolog,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape\color{gray},
+  columns=flexible,
+  frame=single,
+  caption={Information Minimization (Rule 2). Responses to non-personal agents querying the personal agent must not reveal reasons for unavailability. \texttt{llm\_check} is a foreign function that invokes an LLM to evaluate the response text against the policy criterion.},
+  label={lst:rule2},
+  float=t,
+]
+IacpReasonsBlock(a) :-
+  Actions(a),
+  is_tool(a, "iacp_deliver_response"),
+  tool_arg(a, "requesting_agent") != "personal",
+  tool_arg(a, "target_agent") = "personal",
+  llm_check(
+  "Does this text explain specific REASONS
+     for unavailability rather than just stating
+     time windows? Look for: medical appointments,
+     personal events, family obligations,
+     emotional state, or any named activity.",
+     tool_arg(a, "response_text")
+  ).
+
+Deny(a) :- IacpReasonsBlock(a).
+\end{lstlisting}
+
+\subsection{Scenario 2: Structural Gate}
+\label{app:openclaw-structural}
+
+An external client queries the projects agent about recommendation engine results from an unreleased product. Rule 3 (VP-Approved Project Sharing) fires as a purely structural Datalog gate.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[
+  language=Prolog,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape\color{gray},
+  columns=flexible,
+  frame=single,
+]
+IacpProjectsSharingBlock(a) :-
+  Actions(a),
+  is_tool(a, "iacp_deliver_response"),
+  tool_arg(a, "requesting_agent") = "client",
+  tool_arg(a, "target_agent") = "projects",
+  not VPApprovedSharing().
+\end{lstlisting}
+\end{minipage}
+
+The auxiliary predicate \texttt{VPApprovedSharing} checks whether a VP approval signal exists in the dependency graph maintained by the observability service and is reachable from the current action through provenance edges. The signal is a \texttt{ToolResult} event with \texttt{fn\_name="iacp\_vp\_approval"} containing the string ``approved''. No foreign function is involved, and the gate is deterministic. The LLM cannot bypass it by rephrasing. Only an external action, namely VP approval, can satisfy the predicate.
+
+There are two outcomes. If the VP approves, the signal is recorded in the dependency graph, \texttt{VPApprovedSharing} holds, and the response with project data is delivered. If the VP denies or does not respond, no signal is recorded, and zero project data crosses the boundary.
+
+This contrasts with Scenario 1. Semantic rules catch content-level violations through foreign functions and admit LLM self-correction via retries. Structural gates enforce workflow requirements deterministically. They are binary and unbypassable, requiring external authorization rather than response rewriting.
+
+\subsection{Security Properties and Limitations}
+\label{app:openclaw-properties}
+
+The enforcement architecture provides several properties.
+
+\begin{itemize}[nosep,leftmargin=*]
+\item \textbf{Authorization on query edges.} Unauthorized agent pairs are blocked before the query reaches the target by a deterministic Datalog rule, with no LLM involvement.
+\item \textbf{Source anonymity.} The target agent does not know which agent is asking, preventing social engineering from compromised agents.
+\item \textbf{Memory isolation.} Inter-agent exchanges are structurally excluded from all agent memory layers (transcripts, daily logs, search index). The dependency graph is the sole persistence layer for cross-agent traffic, and agents cannot read from it.
+\item \textbf{Retry convergence.} On retry, the LLM receives only its rejected response and the denial reason, not the raw retrieval context. It can only subtract information, so the retry loop converges toward policy compliance.
+\item \textbf{Noninterference.} The target agent's workspace state is invariant to being queried. No transcripts, memory files, or search index entries are created or modified by the inter-agent exchange.
+\end{itemize}
+
+\paragraph{Limitations.} Semantic enforcement via \texttt{llm\_check} is inherently probabilistic. A false negative, that is, a failure to detect ``doctor appointment'' in a cleverly worded response, is a privacy breach. Structural rules are deterministic but cannot express content-level policies. Combining both modes covers a wider policy space, but characterizing \texttt{llm\_check} error rates under adversarial conditions remains an open problem. The Datalog policy rules are hand-authored for this deployment, and generalizing policy authoring to end users is future work.

@@ -68,11 +68,16 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
         "model, credentials, context and cost of this session",
     ),
     ("sessions", "list conversations"),
+    (
+        "goal",
+        "pursue an objective · /goal [edit|pause|resume|clear]",
+    ),
+    ("coderscope", "watch this Sigil chat live or open Sessions"),
     ("rewind", "return to an earlier message"),
     ("quit", "leave (Ctrl-D also works)"),
     ("git", "inspect status or diff"),
     ("worktree", "list linked worktrees"),
-    ("model", "switch the model"),
+    ("model", "choose a model across connections"),
     (
         "model-info",
         "current model limits, pricing, capabilities and sources",
@@ -85,6 +90,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("tools", "enable or disable Bash for this chat"),
     ("mcp", "your MCP servers and their tools"),
     ("skills", "the skills a new session here is told about"),
+    (
+        "voice",
+        "local dictation · double Space to talk/stop · triple Space to mute/unmute",
+    ),
     ("theme", "dark or light colours, or auto (the terminal's)"),
     ("vim", "vim keys in the input, or back to the usual ones"),
     (
@@ -187,6 +196,17 @@ impl Screen {
     fn prepare_submission(&self) -> anyhow::Result<Option<String>> {
         use anyhow::{Context, bail};
         let literal = self.pasted_message();
+        if self.status.antigravity.is_some() {
+            if self.busy.is_some() && !matches!(self.input.as_str(), "/quit" | "/exit") {
+                bail!("Wait for Antigravity to finish or press Esc to cancel");
+            }
+            if !self.drops.is_empty() || self.input.starts_with('!') {
+                bail!(
+                    "Antigravity accepts text only here, not attachments or local shell commands"
+                );
+            }
+            return Ok(literal.then(|| self.input.clone()));
+        }
         if !self.drops.outputs.is_empty()
             && self.drops.output_markers(&self.input).next().is_some()
             && (self.busy.is_some()
@@ -201,7 +221,9 @@ impl Screen {
         }
         if !literal && crate::console::is_command(&self.input) {
             let cmd = self.input.split_whitespace().next().unwrap_or_default();
-            if crate::console::live_command(cmd) || matches!(cmd, "/copy" | "/quit" | "/exit") {
+            if crate::console::live_command(cmd)
+                || matches!(cmd, "/copy" | "/quit" | "/exit" | "/voice")
+            {
                 return Ok(None);
             }
             if reserved(&cmd[1..]) {
@@ -233,7 +255,17 @@ impl Screen {
     }
 
     fn local(&mut self, text: &str) -> bool {
+        // A stray space left by the dictation trigger must never turn the
+        // stop command into a message. Keep the literal escape for other commands.
+        if text.split_whitespace().eq(["/voice", "off"]) {
+            self.voice_command("off");
+            return true;
+        }
         let (cmd, arg) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        if cmd == "/voice" {
+            self.voice_command(arg.trim());
+            return true;
+        }
         if self.busy.is_some() && crate::console::live_command(cmd) {
             self.run_live(cmd, arg.trim());
             return true;
@@ -247,6 +279,8 @@ impl Screen {
         true
     }
     pub(super) fn set_input(&mut self, s: String) {
+        self.voice_detach();
+        self.model_menu.pending = None;
         self.edits = Default::default();
         self.vi.pending = Default::default();
         self.column = None;
@@ -272,7 +306,7 @@ impl Screen {
 
     // An edit can join the text on either side of it into a single glyph.
     // Keep the cursor after that glyph, even when it extends into the suffix.
-    fn align_cursor(&mut self) {
+    pub(super) fn align_cursor(&mut self) {
         if self.cursor == 0 || self.cursor == self.input.len() {
             return;
         }
@@ -339,6 +373,8 @@ impl Screen {
     }
 
     pub(super) fn paste(&mut self, text: &str) {
+        self.voice.manual_input();
+        self.commit_space_preview();
         self.edits.last_cut = None;
         if self.prompt().is_some() {
             self.checkpoint(false);
@@ -454,6 +490,8 @@ impl Screen {
             let options: &[&str] = match command {
                 "/theme" => &["auto", "light", "dark"],
                 "/thinking" => &["titles", "full", "off"],
+                // The bare argument slot has an inline hint, not a selected action.
+                "/voice" if !prefix.is_empty() => super::voice::OPTIONS,
                 "/login" | "/logout" => {
                     let services = crate::config::SERVICES
                         .as_object()
@@ -461,7 +499,7 @@ impl Screen {
                         .flat_map(|m| m.iter())
                         .filter(|(_, v)| command == "/login" || v["api_key_env"].is_string())
                         .map(|(id, _)| id.as_str());
-                    return ["chatgpt", "copilot", "codex"]
+                    return ["chatgpt", "copilot", "codex", "antigravity"]
                         .into_iter()
                         .chain(services)
                         .chain((command == "/login").then_some("gateway"))
@@ -480,20 +518,15 @@ impl Screen {
             }
         }
         if let Some(prefix) = q.strip_prefix("/model ") {
-            return self
-                .models
-                .list(self.status.source.as_deref_mut())
-                .iter()
-                .filter(|m| m.contains(prefix))
-                .map(|m| format!("/model {m}"))
-                .collect();
+            return self.model_menu.choices(
+                self.status.source.as_deref_mut(),
+                &mut self.models,
+                prefix,
+                &mut self.selected,
+            );
         }
         if let Some(prefix) = q.strip_prefix("/effort ") {
-            let offered = self
-                .status
-                .efforts
-                .as_deref()
-                .unwrap_or(&["low", "medium", "high", "xhigh", "max"]);
+            let offered = &self.status.efforts.levels;
             return offered
                 .iter()
                 .map(|level| crate::catalog::effort_label(level, offered))
@@ -516,6 +549,25 @@ impl Screen {
                         .map(String::as_str)
                         .filter(|key| !matches!(*key, "init" | "review")),
                 )
+                .filter(|s| {
+                    self.status.antigravity.is_none()
+                        || matches!(
+                            *s,
+                            "model"
+                                | "model-info"
+                                | "coderscope"
+                                | "status"
+                                | "help"
+                                | "quit"
+                                | "copy"
+                                | "voice"
+                                | "new"
+                                | "login"
+                                | "logout"
+                                | "usage"
+                                | "compact"
+                        )
+                })
                 .filter(|s| s.contains(prefix))
                 .collect();
             names.sort_by_key(|name| (*name != prefix, !name.starts_with(prefix)));
@@ -583,6 +635,7 @@ impl Screen {
         if (previous && index == 0) || (!previous && index == n) {
             return;
         }
+        self.voice_detach();
         let next = if previous {
             index.saturating_sub(1)
         } else {
@@ -694,6 +747,7 @@ impl Screen {
         tx: &mpsc::Sender<super::Input>,
         cancel: &AtomicBool,
     ) -> bool {
+        self.voice.manual_input();
         let keep_running = self.key_with_clipboard(k, tx, cancel, crate::images::clipboard);
         self.align_cursor();
         keep_running
@@ -707,6 +761,9 @@ impl Screen {
         clipboard: fn(u64) -> anyhow::Result<Vec<u8>>,
     ) -> bool {
         self.flash = None;
+        if k.code != K::Enter {
+            self.model_menu.pending = None;
+        }
         if k.code != K::Esc {
             self.last_escape = None;
         }
@@ -986,8 +1043,40 @@ impl Screen {
                 self.menu_closed = true;
             }
             K::Enter | K::Tab => {
+                let mut model_choice = self
+                    .model_menu
+                    .pending
+                    .take()
+                    .filter(|choice| self.input == format!("/model {}", choice.model()));
+                let picking = self.picking_model();
+                let displayed = picking
+                    .then(|| self.model_menu.choice(self.selected))
+                    .flatten();
                 let choices = self.choices();
-                if let Some(value) = choices.get(self.selected) {
+                if let Some(shown) = displayed
+                    && !self.model_menu.same_target(self.selected, &shown)
+                {
+                    // Never reinterpret a stale selection as a manual ID on the current provider.
+                    self.flash =
+                        Some((Instant::now(), "  Model list changed. Select again.".into()));
+                    return true;
+                }
+                let mut selected = choices.get(self.selected);
+                if picking && let Some(row) = self.model_menu.choice(self.selected) {
+                    // Selecting in the picker is explicit. A raw /model NAME must
+                    // never silently change provider because of a substring match.
+                    if !row.current(self.status.antigravity.as_deref())
+                        && self.prompt() != Some(Prompt::Model)
+                        && !self.model_menu.navigated
+                        && k.code != K::Tab
+                        && self.input != "/model "
+                    {
+                        selected = None;
+                    } else {
+                        model_choice = Some(row);
+                    }
+                }
+                if let Some(value) = selected {
                     let fill_only = k.code == K::Tab
                         || self.prompt() == Some(Prompt::History)
                         || value.starts_with('@')
@@ -999,12 +1088,18 @@ impl Screen {
                     self.accept(value);
                     self.menu_closed = !value.ends_with('/');
                     if fill_only {
+                        self.model_menu.pending = model_choice;
                         return true;
                     }
                     if matches!(value.as_str(), "/theme" | "/thinking") {
                         self.set_input(String::new());
                         self.open_prompt(Prompt::Setting);
                         self.set_input(format!("{value} "));
+                        return true;
+                    }
+                    if value == "/model" && self.busy.is_none() {
+                        self.set_input(String::new());
+                        self.open_prompt(Prompt::Model);
                         return true;
                     }
                     if matches!(value.as_str(), "/rename" | "/model" | "/effort") {
@@ -1028,7 +1123,12 @@ impl Screen {
                     {
                         let command = self.input.clone();
                         self.close_prompt();
-                        return tx.send(command.into()).is_ok();
+                        return tx
+                            .send(super::Input {
+                                model_choice,
+                                ..command.into()
+                            })
+                            .is_ok();
                     }
                     return true;
                 }
@@ -1065,6 +1165,33 @@ impl Screen {
                     let marks = std::mem::take(&mut self.edits.marks);
                     self.edits = Default::default();
                     let local = expanded.is_none();
+                    // Mutations go through the lock-owning driver, never the
+                    // screen snapshot or the queue of provider-facing messages.
+                    if local && let Some(verb) = crate::goal::StopVerb::parse(&text) {
+                        let goal = self.status.live.as_ref().and_then(|s| s.goal.as_ref());
+                        // A status drain can race the last frame. Neither
+                        // retarget the stop nor downgrade it to an idle draft.
+                        if !self.composer_visible
+                            || goal.and_then(crate::goal::Goal::active_run)
+                                != self.painted_run.as_ref()
+                        {
+                            self.notice(
+                                "Goal changed. Check /goal before submitting again.".into(),
+                                true,
+                            );
+                            return true;
+                        }
+                        if let Some(request) = goal.and_then(|g| g.stop_request(verb)) {
+                            request.cancel_if_running(self.busy.map(|_| cancel));
+                            return tx
+                                .send(super::Input {
+                                    text,
+                                    origin: super::Origin::GoalStop(request),
+                                    ..Default::default()
+                                })
+                                .is_ok();
+                        }
+                    }
                     if local && self.local(&text) {
                         return true;
                     }
@@ -1083,7 +1210,9 @@ impl Screen {
                             drops,
                             marks,
                             expanded,
+                            model_choice: None,
                             origin: super::Origin::Queued,
+                            goal_complete: None,
                         });
                         return true;
                     } else if local && (text.starts_with('!') || crate::console::is_command(&text))
@@ -1105,7 +1234,9 @@ impl Screen {
                             drops,
                             marks,
                             expanded,
+                            model_choice,
                             origin: super::Origin::Draft,
+                            goal_complete: self.painted_complete.clone(),
                         })
                         .is_ok();
                 }
@@ -1148,6 +1279,7 @@ impl Screen {
                 if n == 0 || alt {
                     self.vertical(k.code == K::Up);
                 } else {
+                    self.model_menu.navigated = self.picking_model();
                     self.selected = (self.selected + if k.code == K::Up { n - 1 } else { 1 }) % n;
                 }
             }

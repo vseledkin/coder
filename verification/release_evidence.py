@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import io
 import json
+import plistlib
 import subprocess
 import sys
 import tarfile
@@ -26,7 +27,6 @@ TAG = "v" + tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
 TARGETS = (
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
-    "x86_64-apple-darwin",
     "aarch64-apple-darwin",
 )
 
@@ -43,9 +43,11 @@ def package(root, target):
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         stage = Path(tmp)
         (stage / "coder").write_bytes(data)
+        info = Path("scripts/voice-info.plist").read_bytes() if target.endswith("darwin") else b""
+        (stage / "coder-voice").write_bytes(data + b"voice" + info)
         (stage / "DEPENDENCY_LICENSES.txt").write_text(report)
         with contextlib.redirect_stdout(io.StringIO()):
-            dist.archive(target, root / "assets", stage, stage / "coder")
+            dist.archive(target, root / "assets", stage, stage / "coder", stage / "coder-voice")
 
 
 def change(archive, fault):
@@ -61,6 +63,19 @@ def change(archive, fault):
                 elif fault == "replace":
                     data += b"different"
                 entry.size = len(data)
+            if entry.name.endswith("/coder-voice"):
+                if fault == "voice-missing":
+                    continue
+                if fault == "voice-arch":
+                    # Change only the Mach-O CPU field, leaving the microphone purpose intact.
+                    data = data[:4] + (0x01000007).to_bytes(4, "little") + data[8:]
+                if fault == "purpose":
+                    data = data.replace(b"NSMicrophoneUsageDescription", b"XSMicrophoneUsageDescription")
+                if fault == "voice-mode":
+                    entry.mode = 0o644
+                if fault == "voice-private":
+                    data += b"/Users/tester/project"
+                    entry.size = len(data)
             out.addfile(entry, io.BytesIO(data))
     archive.write_bytes(buf.getvalue())
     archive.with_name(archive.name + ".sha256").write_text(f"{gate.digest(archive)}  {archive.name}\n")
@@ -70,6 +85,11 @@ def observe(args, fault):
     assets = sorted(args.assets.iterdir())
     if fault in ("extra", "private", "replace"):
         change(assets[0], fault)
+    if fault.startswith("voice-") or fault == "purpose":
+        change(assets[0], fault)
+    if fault == "intel":
+        extra = args.assets / f"coder-{TAG[1:]}-x86_64-apple-darwin.tar.gz"
+        extra.write_bytes(assets[0].read_bytes())
     if fault == "checksum":
         assets[1].write_text("not a checksum")
     draft = {
@@ -184,6 +204,11 @@ def observe(args, fault):
             return b"object" if cmd[2] == f"refs/tags/{TAG}" else SHA.encode()
         if cmd[:2] == ("gh", "api"):
             return assets[int(cmd[-1].split("/")[-1])].read_bytes()
+        if cmd[0] == "/usr/bin/codesign" and cmd[-1].name == "coder-voice":
+            if "--entitlements" in cmd:
+                return plistlib.dumps({"com.apple.security.device.audio-input": fault != "audio"})
+            if fault == "helper-signature":
+                raise subprocess.CalledProcessError(1, cmd)
         if (
             fault == "mac"
             and cmd[0] == "/usr/bin/codesign"
@@ -206,12 +231,21 @@ def observe(args, fault):
 def probe(root):
     args = argparse.Namespace(commit=SHA, assets=root / "assets", licenses=root, draft=1, team="TESTONLY00")
     args.assets.mkdir()
+    assert set(TARGETS) == set(tomllib.loads(Path("deny.toml").read_text())["graph"]["targets"])
     for target in TARGETS:
         package(root, target)
     key = root / "fixture"
     gate.run("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key)
     signers = root / "allowed"
     signers.write_text("coder-release " + key.with_suffix(".pub").read_text())
+    try:
+        observe(args, "purpose")
+    except gate.InvalidArchive as error:
+        if "microphone usage" not in str(error):
+            raise
+    else:
+        raise AssertionError("Accepted an altered microphone purpose string")
+    package(root, "aarch64-apple-darwin")
     signature = root / "approval"
     signature.write_bytes(
         gate.run(
@@ -256,6 +290,13 @@ def probe(root):
         "unresolved",
         "relaxed",
         "wrong-app",
+        "voice-missing",
+        "voice-arch",
+        "voice-mode",
+        "voice-private",
+        "helper-signature",
+        "audio",
+        "intel",
     ):
         for path, data in original.items():
             path.write_bytes(data)

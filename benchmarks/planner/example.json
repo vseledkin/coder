@@ -1,0 +1,22 @@
+[
+  {
+    "limits": {"money": 200, "ms": 20, "min_quality_bp": 9000, "slots": 2, "weights": [1, 100, 1]},
+    "tickets": 2,
+    "events": [
+      {"propose": [
+        {"work": "local_check", "authorized": true, "forecast": {"overhead_ms": 2, "quality_bp": 8500}},
+        {"work": {"solo": {"ms": 13, "request": {"input": 10, "reads": 0, "writes": 0, "extended": 0, "output": 1, "rates": [4,1,6,9,12]}}},
+         "authorized": true, "forecast": {"overhead_ms": 2, "quality_bp": 9500}},
+        {"work": {"parallel": {"workers": [
+          {"ms": 6, "request": {"input": 10, "reads": 8, "writes": 0, "extended": 0, "output": 1, "rates": [4,1,6,9,12]}},
+          {"ms": 8, "request": {"input": 10, "reads": 0, "writes": 0, "extended": 0, "output": 1, "rates": [4,1,6,9,12]}}
+        ], "merge": null}}, "authorized": true, "forecast": {"overhead_ms": 3, "quality_bp": 9600}}
+      ]},
+      {"settle": {"ticket": 1, "calls": [
+        {"input": 10, "reads": 0, "writes": 0, "extended": 0, "output": 1, "rates": [4,1,6,9,12]},
+        {"input": 10, "reads": 0, "writes": 0, "extended": 0, "output": 1, "rates": [4,1,6,9,12]}
+      ], "elapsed_ms": 14}},
+      {"verdict": {"ticket": 1, "accepted": true}}
+    ]
+  }
+]

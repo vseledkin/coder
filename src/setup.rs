@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod models;
+
 use crate::{
     Cli, Login,
     auth::{Store, field},
@@ -65,6 +67,7 @@ fn choose(missing: bool) -> Option<String> {
             ("anthropic", "Paste an Anthropic API key"),
             ("other", "Another service"),
             ("copilot", "Continue with GitHub Copilot"),
+            ("antigravity", "Continue with Google (Antigravity)"),
         ]),
         false,
     )?;
@@ -134,9 +137,17 @@ pub(crate) fn sign_in(
         if service == "openai" && transport::uses_plan(store, &next) {
             next.mode = "api_key".into();
         }
-        destination(store, route, next, settings, empty, message)
+        destination(store, route, next, settings, empty, message, None)
     };
     match service {
+        "antigravity" => {
+            crate::antigravity::command()?;
+            terminal::login(service, store)
+                .context("Google sign-in did not complete. Retry /login antigravity.")?;
+            return Ok(SignIn::notice(
+                "Google sign-in completed. Choose Antigravity in /model. Coder defaults are unchanged.",
+            ));
+        }
         "gateway" => {
             return Ok(SignIn::notice(format!(
                 "Set api_base and provider in {} or configure gateway for multiple APIs. Save an optional key with coder login --key-env NAME.",
@@ -236,7 +247,7 @@ pub(crate) fn sign_in(
                     if service == "openai" {
                         next.mode = "api_key".into();
                     }
-                    return destination(store, route, next, preset, empty, message);
+                    return destination(store, route, next, preset, empty, message, None);
                 }
                 _ => return Ok(SignIn::notice(message)),
             }
@@ -273,7 +284,7 @@ pub(crate) fn provider(store: &Store, route: &Route, empty: bool) -> Result<Sign
         }
     }
     let next = Route::new(&Cli::default(), &settings)?;
-    destination(store, route, next, settings, empty, String::new())
+    destination(store, route, next, settings, empty, String::new(), None)
 }
 
 fn destination(
@@ -283,9 +294,10 @@ fn destination(
     settings: Value,
     empty: bool,
     mut message: String,
+    model_target: Option<&str>,
 ) -> Result<SignIn> {
     transport::check_credentials(store, &next)?;
-    if route.permits_refresh(&next) {
+    if model_target.is_none() && route.permits_refresh(&next) {
         // Rotating a key on this connection preserves the session's model.
         if message.is_empty() {
             message.push_str("Already using this connection.");
@@ -294,11 +306,13 @@ fn destination(
     }
     crate::catalog::fit(store, &mut next);
     if !empty {
-        let label = transport::credential_label(store, &next);
+        let label = model_target
+            .map(str::to_owned)
+            .unwrap_or_else(|| transport::credential_label(store, &next));
         let choice = dialog::select(
             "Switch this conversation?",
             &format!(
-                "{} ({}) · {label}\nFuture requests will share earlier messages and tool output with this provider.",
+                "{} ({}) · {label}\nFuture requests will share earlier messages and tool output with this provider.\nPrivate reasoning and provider-only records will be omitted.",
                 next.model, next.provider
             ),
             options([
@@ -326,6 +340,12 @@ pub(crate) fn sign_out(store: &Store, api: &OpenAi, route: &Route, service: &str
     let _questions = Questions;
     let data = store.load()?;
     let mut entries = Vec::new();
+    if crate::antigravity::linked(store) {
+        entries.push((
+            "antigravity".into(),
+            "Google Antigravity · unlink Coder only".into(),
+        ));
+    }
     if data.has_local_tokens() {
         entries.push(("chatgpt".to_owned(), "ChatGPT sign-in".to_owned()));
     }
@@ -349,7 +369,7 @@ pub(crate) fn sign_out(store: &Store, api: &OpenAi, route: &Route, service: &str
         ));
     }
     let id = match service {
-        "chatgpt" | "copilot" | "codex" => service.to_string(),
+        "chatgpt" | "copilot" | "codex" | "antigravity" => service.to_string(),
         "" => match entries.as_slice() {
             [] => {
                 ui_println!("No saved credentials to remove.");

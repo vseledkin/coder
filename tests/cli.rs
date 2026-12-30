@@ -4,14 +4,22 @@
 
 #[path = "cli/acp.rs"]
 mod acp;
+#[path = "cli/antigravity.rs"]
+mod antigravity;
 #[path = "cli/catalog.rs"]
 mod catalog;
+#[path = "cli/coderscope.rs"]
+mod coderscope;
 #[path = "cli/codex.rs"]
 mod codex;
 #[path = "cli/compaction.rs"]
 mod compaction;
+#[path = "cli/context_policy.rs"]
+mod context_policy;
 #[path = "cli/copilot.rs"]
 mod copilot;
+#[path = "cli/delivery.rs"]
+mod delivery;
 #[path = "cli/design.rs"]
 mod design;
 #[path = "cli/docs.rs"]
@@ -20,12 +28,16 @@ mod docs;
 mod gateway;
 #[path = "cli/git_parity.rs"]
 mod git_parity;
+#[path = "cli/goal.rs"]
+mod goal;
 #[path = "cli/history.rs"]
 mod history;
 #[path = "cli/hook_parity.rs"]
 mod hook_parity;
 #[path = "cli/image_parity.rs"]
 mod image_parity;
+#[path = "cli/inventory.rs"]
+mod inventory;
 #[path = "cli/invocation.rs"]
 mod invocation;
 #[path = "cli/limits.rs"]
@@ -54,6 +66,44 @@ mod receipts;
 mod runtime;
 #[path = "cli/setup.rs"]
 mod setup;
+#[path = "cli/sigil.rs"]
+mod sigil;
+#[path = "cli/sigil_authority.rs"]
+mod sigil_authority;
+#[path = "cli/sigil_editor.rs"]
+mod sigil_editor;
+#[path = "cli/sigil_editor_guard.rs"]
+mod sigil_editor_guard;
+#[path = "cli/sigil_guard.rs"]
+mod sigil_guard;
+#[path = "cli/sigil_history.rs"]
+mod sigil_history;
+#[path = "cli/sigil_manual.rs"]
+mod sigil_manual;
+#[path = "cli/sigil_mcp.rs"]
+mod sigil_mcp;
+#[path = "cli/sigil_provider.rs"]
+mod sigil_provider;
+#[path = "cli/sigil_spending.rs"]
+mod sigil_spending;
+#[path = "cli/sigil_task.rs"]
+mod sigil_task;
+#[path = "cli/sigil_task_guard.rs"]
+mod sigil_task_guard;
+#[path = "cli/sigil_task_lease.rs"]
+mod sigil_task_lease;
+#[path = "cli/sigil_terminal.rs"]
+mod sigil_terminal;
+#[path = "cli/sigil_tty.rs"]
+mod sigil_tty;
+#[path = "cli/sigil_tty_cancel.rs"]
+mod sigil_tty_cancel;
+#[path = "cli/sigil_tty_guard.rs"]
+mod sigil_tty_guard;
+#[path = "cli/sigil_wire.rs"]
+mod sigil_wire;
+#[path = "cli/sigil_workspace.rs"]
+mod sigil_workspace;
 #[path = "cli/skill_parity.rs"]
 mod skill_parity;
 #[path = "cli/snapshots.rs"]

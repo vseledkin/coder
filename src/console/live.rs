@@ -17,6 +17,8 @@ pub(crate) fn supported(cmd: &str) -> bool {
             | "/diff"
             | "/usage"
             | "/model-info"
+            | "/coderscope"
+            | "/goal"
             | "/status"
             | "/help"
     )
@@ -33,12 +35,14 @@ pub(crate) struct Live {
     tokens: String,
     usage: String,
     model_info: String,
+    pub(crate) goal: Option<crate::goal::Goal>,
 }
 
 impl Live {
     pub(crate) fn new(session: &Session) -> Self {
         Self {
             dir: Store(session.dir.0.clone()),
+            goal: session.goal.clone(),
             no_project: session.no_project(),
             project_instructions: session.record.config["project_instructions"] == true,
             calls: session.meter.calls(),
@@ -57,7 +61,7 @@ impl Live {
         match cmd {
             "/theme" | "/thinking" | "/vim" | "/mouse" => {
                 let _guard = store.lock("config.lock")?;
-                let mut settings = crate::config::settings(store)?;
+                let mut settings = crate::config::settings_for_update(store)?;
                 let (key, value) = match cmd {
                     "/theme" => {
                         ensure!(
@@ -119,11 +123,20 @@ impl Live {
                 ui_println!("Connection  {}", transport::credential_label(store, route));
                 ui_println!("Context  {}", self.context);
                 ui_println!("{}", self.model_info);
-                ui_println!(
-                    "Coder efforts  {}",
-                    crate::catalog::efforts(store, route).join(" · ")
-                );
+                let options = crate::catalog::effort::options(store, route);
+                let choices = if options.levels.is_empty() {
+                    "not configurable".into()
+                } else {
+                    options.levels.join(" · ")
+                };
+                if options.source == crate::catalog::effort::Source::Provider {
+                    ui_println!("Provider efforts  {choices}");
+                }
+                ui_println!("Coder efforts  {choices} ({})", options.label());
             }
+            "/goal" if matches!(args, "" | "status") => super::goal::show(self.goal.as_ref()),
+            "/goal" => bail!("Use /goal pause or Esc before changing the goal"),
+            "/coderscope" => crate::coderscope::browse(store, args)?,
             "/status" => {
                 let settings = crate::config::settings(store)?;
                 ui_println!(

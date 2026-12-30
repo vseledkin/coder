@@ -1,0 +1,8 @@
+sigil 0
+agent Recursive {
+    input x : Nat
+    output y : Nat
+    node self : Recursive { x = input.x }
+    start -> self
+    self.done -> success(y = self.y)
+}

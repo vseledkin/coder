@@ -1,0 +1,8 @@
+sigil 0
+agent Cycle {
+    input x : Nat
+    output y : Nat
+    node copy : Identity { value = input.x }
+    start -> copy
+    copy.done -> copy
+}

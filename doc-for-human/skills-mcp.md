@@ -6,7 +6,8 @@ Use `/skills` to inspect available instructions and `/mcp` to inspect tools. Rev
 
 ## Discover personal and project skills
 
-`make skills` discovers `$CODER_HOME/skills/NAME/SKILL.md`. Trusted projects
+Use `/skills` in chat to list available skills. In a shell,
+`coder skills` discovers `$CODER_HOME/skills/NAME/SKILL.md`. Trusted projects
 also supply `.agents/skills` and `.coder/skills` at the repository root and
 current directory. When the list is empty, `coder skills` shows where it
 looked. Headless agent tasks also warn when an untrusted folder contains
@@ -37,6 +38,9 @@ personal commands and skills across resume, `/fork` and `/new`.
 
 ## Register and call a server
 
+Use `coder mcp list` to see configured servers. Listing servers is different
+from calling a tool: review the server and its arguments before using it.
+
 Register a trusted MCP program or HTTP endpoint. For example, replace the
 executable, URL and tool names below with your own.
 
@@ -59,7 +63,7 @@ array and results that provide only a `structuredContent` object.
 
 ## Manage server configuration and lifetime
 
-`make mcp` lists configured servers. Coder stores server definitions in
+`coder mcp` lists configured servers. Coder stores server definitions in
 `config.json` under `mcp_servers`. Use literal `${VARIABLE}` references with
 `--env NAME=VALUE` or `--header NAME=VALUE` to avoid storing credentials.
 HTTP event streams accept LF, CRLF or CR separators and a leading UTF-8

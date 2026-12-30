@@ -1,0 +1,8 @@
+sigil 0
+agent MissingPort {
+    input x : Nat
+    output y : Nat
+    node copy : Identity { value = input.absent }
+    start -> copy
+    copy.done -> success(y = copy.value)
+}

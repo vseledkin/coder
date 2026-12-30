@@ -40,7 +40,7 @@ fi
 test "$1" = app-server
 test "$CODEX_HOME" -ef "$HOME/other codex"
 read -r init
-echo '{"id":1,"result":{"userAgent":"coder/0.177.4 (demo)"}}'
+echo '{"id":1,"result":{"userAgent":"coder/0.180.0 (demo)"}}'
 read -r initialized
 read -r request
 case "$request" in *getAuthStatus*'"includeToken":false'*) ;; *) exit 1 ;; esac

@@ -1,3 +1,4 @@
+import Coder.Effort
 import Lean
 import Coder.Catalog
 
@@ -58,7 +59,7 @@ def main (args : List String) : IO Unit := do
     let obj ← IO.ofExcept models.getObj?
     for (id,levels) in obj.toList do
       let s ← IO.ofExcept levels.getStr?
-      unless !id.isEmpty && (s.isEmpty || (s.splitOn " ").all (["none","low","medium","high","xhigh","max"].contains ·)) do
+      unless !id.isEmpty && (s.isEmpty || (s.splitOn " ").all (Coder.Effort.ranks.contains ·)) do
         throw <| IO.userError s!"Invalid effort for {id}"
       efforts := efforts + 1
   unless capabilities.length == 5142 && efforts == 7853 do throw <| IO.userError "Review offline inventory size"

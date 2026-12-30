@@ -1,11 +1,12 @@
+import Coder.System.Levels
 /- Each entry has a position and a parse result. For a valid entry the
    Boolean is the result the external command would return if invoked. -/
 namespace Coder.Hooks
 
-abbrev Entry := Nat × Option Bool
-abbrev Trace := Bool × List Nat
+@[coder_level 0] abbrev Entry := Nat × Option Bool
+@[coder_level 0] abbrev Trace := Bool × List Nat
 
-def valid (h : Entry) := h.2.isSome
+@[coder_level 0] def valid (h : Entry) := h.2.isSome
 
 def invoke : List Entry → Trace
   | [] => (true, [])
@@ -15,7 +16,7 @@ def invoke : List Entry → Trace
   | (i, some false) :: _ => (false, [i])
   | (_, none) :: _ => (false, [])
 
-inductive Mode | gate | observe
+@[coder_level 0] inductive Mode | gate | observe
 
 def execute : Mode → List Entry → Trace
   | .gate, xs => if xs.all valid then invoke xs else (false, [])
@@ -64,13 +65,13 @@ def attempt (mode : Mode) (n : Nat) : List Nat :=
 
 def runs := [Mode.gate, .observe].flatMap fun mode => (List.range 27).map (attempt mode)
 
-def Mode.rust : Mode → String
+@[coder_level 0] def Mode.rust : Mode → String
   | .gate => "        let checked = entries.collect::<Result<Vec<_>, _>>()?;\n" ++
              "        checked.into_iter().try_for_each(invoke)\n"
   | .observe => "        for hook in entries.flatten() {\n" ++
                 "            let _ = invoke(hook);\n        }\n        Ok(())\n"
 
-def source := r#"//! Run trusted hook lists according to the policy in Coder.Hooks.
+@[coder_level 0] def source := r#"//! Run trusted hook lists according to the policy in Coder.Hooks.
 
 // Rust guideline compliant 2026-08-12
 

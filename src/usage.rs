@@ -2,13 +2,16 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod checkpoint;
 mod economics;
 pub(crate) mod evidence;
 pub(crate) use economics::{SummaryId, missing_reads, ratio, saved_cache_ratio};
 mod partition;
 mod pricing;
 mod report;
-pub(crate) use pricing::{Input, PriceBreak, context_input};
+pub(crate) use pricing::{
+    Input, PriceBreak, cache_quotes, cache_sample, checkpoint_cost, context_input,
+};
 
 use crate::{auth::Store, history::grouped};
 use serde_json::{Value, json};
@@ -61,6 +64,8 @@ pub struct Meter {
     input: u64,
     cached: u64,
     written: u64,
+    // Older snapshots cannot distinguish omitted writes from a measured zero.
+    writes_measured: bool,
     output: u64,
     reasoning: u64,
     cost: f64,
@@ -243,6 +248,7 @@ impl Meter {
             input: 0,
             cached: 0,
             written: 0,
+            writes_measured: true,
             output: 0,
             reasoning: 0,
             cost: 0.0,
@@ -309,6 +315,7 @@ impl Meter {
         self.output = count("output_tokens");
         self.cached = count("cached_tokens");
         self.written = count("cache_write_tokens");
+        self.writes_measured = self.calls == 0 && self.written == 0;
         self.reasoning = count("reasoning_tokens");
         self.cost = evidence::amount(&meta["cost_usd"]).unwrap_or_default();
         self.limit_extra = evidence::amount(&meta["cost_limit_extra_usd"]).unwrap_or_default();
@@ -364,6 +371,14 @@ impl Meter {
         let cache_measured = split.as_ref().is_some_and(|s| s.measured || s.total == 0);
         let complete = split.is_some() && output.is_some();
         self.complete &= complete;
+        let details = if u["input_tokens_details"].is_null() {
+            &u["prompt_tokens_details"]
+        } else {
+            &u["input_tokens_details"]
+        };
+        self.writes_measured &= input == Some(0)
+            || details["cache_write_tokens"].is_u64()
+            || u["cache_creation_input_tokens"].is_u64();
         self.input = self.input.saturating_add(input.unwrap_or_default());
         self.output = self.output.saturating_add(output.unwrap_or_default());
         if let Some(parts) = &split {
@@ -532,5 +547,202 @@ impl Meter {
             meta["auth"] = json!(auth);
         }
         meta
+    }
+}
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::checkpoint::{PathCost, Score};
+    use crate::usage::Input;
+    use serde_json::json;
+
+    #[test]
+    fn downside_is_paired_before_averaging() {
+        let prices = json!({"input":2.0,"cached_input":1.0,"output":1.0});
+        let price = |n, h| {
+            Input::new(n, h, 0, 0)
+                .unwrap()
+                .estimate(&prices, 0)
+                .unwrap() as u64
+        };
+        let keep = PathCost {
+            first: price(2, 2),
+            later: price(2, 0),
+        };
+        let reset = PathCost {
+            first: price(2, 0),
+            later: price(0, 0),
+        };
+        let a = Score::compare(keep, reset, &[0, 2]).unwrap();
+        let b = Score::compare(keep, reset, &[1, 1]).unwrap();
+        let decisions = |score: &Score| {
+            (0..4)
+                .map(|w| u128::from(score.wins(w).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let rows = [
+            vec![a.keep, a.reset, a.downside],
+            decisions(&a),
+            decisions(&b),
+        ];
+        assert_eq!(a.keep, b.keep);
+        assert_eq!(a.reset, b.reset);
+        assert_ne!(rows[1], rows[2]);
+        assert!(Score::compare(keep, reset, &[]).is_none());
+        let max = PathCost {
+            first: u64::MAX,
+            later: u64::MAX,
+        };
+        assert!(Score::compare(keep, max, &[u64::MAX; 2]).is_none());
+        crate::receipts::observe("riskReplay.json", &rows);
+    }
+
+    #[test]
+    fn default_write_rates() {
+        let active = json!({
+            "input": 0.0001, "cached_input": 0.00001,
+            "cache_write": 0.0002, "output": 0.0003
+        });
+        let rewind = json!({"per_million": [10, 2, 12, 30]});
+        let mut rows = Vec::new();
+        for (shape, tariff) in [(0u64, active), (1, rewind)] {
+            for explicit in [false, true] {
+                let mut prices = tariff.clone();
+                if explicit {
+                    prices["cache_write_12h"] = json!(0.000017);
+                }
+                for extended in [0, 1, 3, 4] {
+                    let usage = json!({
+                        "input_tokens": 11, "output_tokens": 2,
+                        "input_tokens_details": {
+                            "cached_tokens": 4, "cache_write_tokens": 3,
+                            "cache_write_tokens_details": {"ttl_12h_tokens": extended}
+                        }
+                    });
+                    let split = Input::read(&usage, 11);
+                    assert_eq!(split.is_some(), extended <= 3);
+                    if let Some(input) = &split {
+                        assert!(input.measured);
+                        assert_eq!(input.parts, [4, 4, 3 - extended, extended]);
+                    }
+                    let charge = split
+                        .as_ref()
+                        .and_then(|input| input.estimate(&prices, 2))
+                        .map(|usd| {
+                            let pico = (usd * 1e12).round();
+                            assert!((0.0..(1u64 << 53) as f64).contains(&pico));
+                            pico as u64
+                        });
+                    assert_eq!(charge.is_some(), split.is_some());
+                    rows.push([
+                        shape,
+                        u64::from(explicit),
+                        extended,
+                        u64::from(split.is_some()),
+                        u64::from(charge.is_some()),
+                        charge.unwrap_or_default(),
+                    ]);
+                }
+            }
+        }
+        assert_eq!(rows.len(), 16);
+        // Both default extended rates exceed the override. Short writes are unchanged.
+        for group in rows.as_chunks::<8>().0 {
+            let (implicit, explicit) = group.split_at(4);
+            assert_eq!(implicit[0][5], explicit[0][5]);
+            assert!(implicit[0][5] < implicit[1][5] && implicit[1][5] < implicit[2][5]);
+            for i in [1, 2] {
+                assert!(implicit[i][5] > explicit[i][5]);
+            }
+        }
+        crate::receipts::observe("writeDefaults.json", &rows);
+    }
+
+    #[test]
+    fn tier_crossing() {
+        use super::{cache_quotes, cache_sample, checkpoint_cost};
+
+        let catalog = |long_output: u64| {
+            json!({
+                "long_above": 512,
+                "per_million": [10, 1, 12, 40],
+                "cache_write_12h": 0.000020,
+                "long": {
+                    "per_million": [20, 2, 24, long_output],
+                    "cache_write_12h": 0.000040
+                }
+            })
+        };
+        let mut rows: Vec<Vec<u64>> = Vec::new();
+        let prices = catalog(60);
+        for (n, cached, writes, extended, out) in [
+            (511, Some(384), 25, 5, 2),
+            (512, Some(384), 25, 5, 2),
+            (513, Some(384), 25, 5, 2),
+            (511, None, 0, 0, 2),
+            (511, Some(0), 0, 0, 2),
+            (513, Some(384), 25, 26, 2),
+        ] {
+            let mut usage = json!({
+                "input_tokens": n, "output_tokens": out,
+                "input_tokens_details": {
+                    "cache_write_tokens": writes,
+                    "cache_write_tokens_details": {"ttl_12h_tokens": extended}
+                }
+            });
+            if let Some(hits) = cached {
+                usage["input_tokens_details"]["cached_tokens"] = json!(hits);
+            }
+            let sample = cache_sample(&usage);
+            let (_, hits, written) = sample.unwrap_or_default();
+            let charge = Input::read(&usage, n)
+                .and_then(|input| input.estimate(&prices, out))
+                .map(|usd| {
+                    let pico = (usd * 1e12).round();
+                    assert!((0.0..(1u64 << 53) as f64).contains(&pico));
+                    pico as u64
+                });
+            assert_eq!(sample, (extended <= writes).then_some((n, cached, writes)));
+            assert_eq!(charge.is_some(), sample.is_some());
+            rows.push(vec![
+                n,
+                u64::from(sample.is_some()),
+                u64::from(hits.is_some()),
+                hits.unwrap_or_default(),
+                written,
+                u64::from(charge.is_some()),
+                charge.unwrap_or_default(),
+            ]);
+        }
+
+        for (long_output, out) in [(40, 0), (60, 0), (40, 100), (60, 100)] {
+            let prices = catalog(long_output);
+            let [input_keep, input_reset] = cache_quotes(&prices, 513, 384, 0, 512).unwrap();
+            let keep = checkpoint_cost(&prices, 513, 384, out).unwrap();
+            let reset = checkpoint_cost(&prices, 512, 0, out).unwrap();
+            let score = Score::compare(keep, reset, &[0, 1, 7]).unwrap();
+            rows.push(vec![
+                long_output,
+                out,
+                input_keep,
+                input_reset,
+                keep.first,
+                keep.later,
+                reset.first,
+                reset.later,
+                score.keep.try_into().unwrap(),
+                score.reset.try_into().unwrap(),
+                score.downside.try_into().unwrap(),
+                u64::from(score.wins(0).unwrap()),
+                u64::from(score.wins(1).unwrap()),
+            ]);
+        }
+        // Only the keep path crosses the threshold. Its output premium
+        // changes both decisions without changing either input-only quote.
+        assert_eq!(&rows[6][1..], &rows[7][1..]);
+        assert_eq!(&rows[8][2..4], &rows[9][2..4]);
+        assert_eq!(&rows[8][6..8], &rows[9][6..8]);
+        assert!(rows[8][11] < rows[9][11]);
+        assert!(rows[8][12] < rows[9][12]);
+        crate::receipts::observe("tierCrossing.json", &rows);
     }
 }

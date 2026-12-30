@@ -2,6 +2,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod continuity;
+pub(crate) use continuity::preserved;
+
 use crate::{
     auth::field,
     chat::image_url,
@@ -12,7 +15,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 fn call_id(id: &Value) -> String {
-    let raw = id.as_str().unwrap_or_default();
+    normalized_id(id.as_str().unwrap_or_default())
+}
+
+fn normalized_id(raw: &str) -> String {
     let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
     if (1..=64).contains(&raw.len()) && raw.chars().all(valid) {
         return raw.into();
@@ -462,6 +468,7 @@ mod tests {
             }
             for (target, next) in protocols.into_iter().enumerate() {
                 let other = convert(&items, via, next, &mut []);
+                assert!(preserved(&items, via, &other, next), "{via} -> {next}");
                 let serialized = serde_json::to_string(&other).unwrap();
                 assert!(!serialized.contains("omit"));
                 assert!(!serialized.contains("bound-data"), "{via} -> {next}");

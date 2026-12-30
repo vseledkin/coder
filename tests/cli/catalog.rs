@@ -193,6 +193,7 @@ fn sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities() {
                 "bad-rate":{"cost":{"input":1,"output":2,"cache_read":"invalid"}},
                 "free-read":{"cost":{"input":1,"output":2,"cache_read":0}},
                 "unknown-read":{"cost":{"input":1,"output":2}},
+                "graded":{"reasoning_options":[{"type":"effort","values":["persistent","ultra","minimal","max"]}]},
                 "toggle":{"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["future"]}]}
             }},
             "second":{"models":{"team/demo":{"limit":{"context":4000,"output":900},"reasoning":false,"modalities":{"input":["audio"]}}}},
@@ -225,6 +226,10 @@ fn sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities() {
         rows.push(vec![index as u64, price.is_object().into()]);
     }
     super::design::observe("catalogRates.json", &rows);
+    assert_eq!(
+        cache["efforts"]["first"]["graded"],
+        "minimal max ultra persistent"
+    );
     assert_eq!(cache["efforts"]["first"]["toggle"], "none high");
 }
 
@@ -544,6 +549,88 @@ fn model_info_uses_the_selected_connection_and_never_runs_inference() {
         "{other}"
     );
     assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn discovered_efforts_reach_the_picker_and_the_request() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"api_base":f.base,"session_titles":"off"}).to_string(),
+    )
+    .unwrap();
+    let levels = [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra",
+        "persistent",
+    ];
+    let models = [("gpt-6.3-astra", 7), ("gpt-6.2-sol", 6), ("gpt-6-luna", 5)];
+    let listing = json!({"data":[
+        {"id":models[0].0,"supported_reasoning_levels":levels.map(|effort|json!({"effort":effort}))},
+        {"id":models[1].0,"supported_reasoning_levels":&levels[..6]},
+        {"id":models[2].0,"supported_reasoning_levels":&levels[..5]},
+        {"id":"custom-model","supported_reasoning_levels":["high","deep-v2"]}
+    ]});
+    let mut rows = Vec::new();
+    for (model, count) in models {
+        let mut t = super::terminal::Terminal::sized(&f, &["--model", model], 40, 110);
+        t.wait("Ask anything");
+        t.send("/model-info\r");
+        reply(f.request("/models"), 200, listing.clone());
+        let expected = levels[..count].join(" · ");
+        t.wait(&format!("Provider efforts  {expected}"));
+        t.send("/effort\r");
+        t.wait(&format!("/effort {}", levels[count - 1]));
+        assert!(t.visible().contains("Effort · provider discovery"));
+        let screen = t.visible();
+        let choices: Vec<_> = screen
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .trim_start_matches("❯ ")
+                    .strip_prefix("/effort ")
+            })
+            .collect();
+        assert_eq!(choices, levels[..count], "{model}: {screen}");
+        let selected = choices.last().unwrap();
+        t.send(&format!("{selected}\r"));
+        t.wait(&format!("Reasoning effort: {selected}"));
+        t.send("hello\r");
+        let mut req = f.request("/responses");
+        let data = body(&mut req);
+        assert_eq!(data["model"], model);
+        assert_eq!(data["reasoning"]["effort"], *selected);
+        let rank = |s: &str| levels.iter().position(|v| *v == s).unwrap() as u64 + 1;
+        let mut row: Vec<_> = choices.iter().map(|level| rank(level)).collect();
+        row.push(rank(data["reasoning"]["effort"].as_str().unwrap()));
+        rows.push(row);
+        reply(req, 200, text("effort received"));
+        t.wait("effort received");
+        t.finish();
+    }
+    // The CLI must consult the same cached account/model evidence, not a global vocabulary.
+    for (model, level) in [
+        (models[0].0, "persistent"),
+        (models[1].0, "ultra"),
+        ("custom-model", "deep-v2"),
+    ] {
+        let child = f.task(&["--model", model, "--effort", level]);
+        let mut req = f.request("/responses");
+        assert_eq!(body(&mut req)["reasoning"]["effort"], level);
+        reply(req, 200, text("ok"));
+        success(child);
+    }
+    let rejected = f
+        .task(&["--model", models[1].0, "--effort", "persistent"])
+        .wait_with_output()
+        .unwrap();
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(f.server.try_recv().unwrap().is_none());
+    super::design::observe("effortPicker.json", &rows);
 }
 
 #[test]

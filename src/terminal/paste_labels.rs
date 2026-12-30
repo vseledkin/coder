@@ -94,6 +94,7 @@ impl Screen {
     }
 
     pub(super) fn reset_pastes(&mut self) {
+        self.voice_detach();
         self.pastes
             .retain(|body| self.input.contains(body.as_str()));
         self.labels = Labels {
@@ -129,6 +130,9 @@ impl Screen {
     // Insertions before a mark move it, edits through it unfold the body.
     // Undo snapshots restore the original marks along with the original text.
     fn move_marks(&mut self, range: &Range<usize>, inserted: usize) {
+        if let Some(speech) = &mut self.edits.speech {
+            speech.edit(range.clone(), inserted);
+        }
         self.edits.marks.retain_mut(|mark| {
             if mark.range.end <= range.start {
                 return true;

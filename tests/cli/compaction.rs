@@ -115,24 +115,36 @@ fn check_options(provider: &str, data: &Value, main: bool) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Controller {
+    NativeAgent,
+    NativeChat,
+    Graph,
+}
+
 fn exchange(
+    controller: Controller,
     f: &Fixture,
     provider: &str,
     path: &str,
     outcome: Outcome,
 ) -> (std::process::Output, u64, u64, usize) {
     use Outcome::*;
-    let mut child = f
-        .cmd(&[
-            "--allow-bash",
-            "--timeout-s",
-            "6",
-            "run-session",
-            "task",
-            "--json",
-        ])
-        .spawn()
-        .unwrap();
+    let mut command = f.cmd(&[]);
+    if controller == Controller::NativeAgent {
+        command.arg("--allow-bash");
+    }
+    command.args(["--timeout-s", "6", "run-session", "task", "--json"]);
+    if controller == Controller::Graph {
+        command.args([
+            "--program",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl"),
+        ]);
+        if provider != "openai-responses" {
+            command.args(["--program-provider", provider]);
+        }
+    }
+    let mut child = command.spawn().unwrap();
     let start = Instant::now();
     let (mut attempts, mut mains) = (0, 0);
     let mut summaries = 0;
@@ -147,7 +159,12 @@ fn exchange(
         };
         assert_eq!(req.url(), path);
         let data = body(&mut req);
-        let main = !data["tools"].as_array().unwrap().is_empty();
+        // Both main and summary requests are tool-free in the chat comparison.
+        let main = !data.to_string().contains("<conversation>");
+        assert_eq!(
+            !data["tools"].as_array().unwrap().is_empty(),
+            main && controller == Controller::NativeAgent
+        );
         check_options(provider, &data, main);
         if main {
             mains += 1;
@@ -194,12 +211,12 @@ fn exchange(
     )
 }
 
-fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
+fn run(controller: Controller, api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
     use Outcome::*;
     let f = Fixture::new();
     let dir = f.home.path().join("task");
     let original = seed(&f, provider, outcome);
-    let (out, attempts, mains, summaries) = exchange(&f, provider, path, outcome);
+    let (out, attempts, mains, summaries) = exchange(controller, &f, provider, path, outcome);
     let report = String::from_utf8(out.stdout).unwrap();
     let meta = f.read("task/.state/meta.json");
     let transcript = f.read("task/transcript.json");
@@ -208,6 +225,12 @@ fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
+    let markers = events.iter().filter(|e| e["type"] == "sigil_graph").count();
+    assert_eq!(
+        markers,
+        usize::from(controller == Controller::Graph),
+        "{provider} {outcome:?}: {report}"
+    );
     let charges = events
         .iter()
         .filter(|e| e["kind"] == "model_call" && e["purpose"] == "compaction")
@@ -291,8 +314,7 @@ fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
     ]
 }
 
-#[test]
-fn summary_charges_and_history() {
+fn summary_cases(controller: Controller) -> Vec<Vec<u64>> {
     use Outcome::*;
     let mut rows = Vec::new();
     for (api, provider, path) in [
@@ -314,10 +336,23 @@ fn summary_charges_and_history() {
             Resume,
             SplitUnknown,
         ] {
-            rows.push(run(api, provider, path, outcome));
+            rows.push(run(controller, api, provider, path, outcome));
         }
     }
-    observe("compaction.json", &rows);
+    rows
+}
+
+#[test]
+fn summary_charges_and_history() {
+    observe("compaction.json", &summary_cases(Controller::NativeAgent));
+}
+
+#[test]
+fn sigil_summaries() {
+    let native = summary_cases(Controller::NativeChat);
+    let graph = summary_cases(Controller::Graph);
+    assert_eq!(graph, native);
+    observe("sigilWireSummaries.json", &graph);
 }
 
 #[test]
@@ -996,15 +1031,19 @@ fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
         if sdk {
             // An explicit rejection can proceed to the ordinary call. A
             // local timeout after handing off the request must stop instead.
-            let script = match case {
-                10 => "IFS= read -r request; sleep 3",
-                11 => r#"IFS= read -r request; echo '{"error":"denied","status":403}'"#,
-                _ => r#"IFS= read -r request; echo '{"error":"SDK failure","status":400}'"#,
+            let response = match case {
+                // Wait for another line instead of racing a fixed sleep.
+                10 => "IFS= read -r unexpected",
+                11 => r#"echo '{"error":"denied","status":403}'"#,
+                _ => r#"echo '{"error":"SDK failure","status":400}'"#,
             };
-            let _ = super::copilot::adapter(&f, script, json!({}));
+            let script = format!("IFS= read -r request; echo $$ >> received; {response}");
+            let _ = super::copilot::adapter(&f, &script, json!({}));
             config.as_object_mut().unwrap().remove("api_base");
             config.as_object_mut().unwrap().remove("request_extra");
-            config["stream_idle_timeout_ms"] = json!(300);
+            // Idle time includes scheduling the new shell and draining the
+            // pipe. Leave room for startup, still below the 5s task deadline.
+            config["stream_idle_timeout_ms"] = json!(2000);
             cmd.env("CODER_COPILOT_PYTHON", f.home.path().join("adapter"))
                 .env("GH_TOKEN", "fixture");
         } else if case == 9 {
@@ -1046,11 +1085,15 @@ fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
             "case {case}: {report}"
         );
         if sdk {
+            let started = super::copilot::pids(&f);
             assert_eq!(
-                super::copilot::pids(&f).lines().count(),
+                started.lines().count(),
                 if case == 11 { 2 } else { 1 },
-                "{report}"
+                "case {case}: {report}"
             );
+            let received = fs::read_to_string(f.home.path().join("received"))
+                .unwrap_or_else(|e| panic!("case {case}: {e}: {report}"));
+            assert_eq!(received, started, "case {case}: {report}");
         }
         assert_eq!(f.read("task/transcript.json"), original);
         let log = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
@@ -1059,6 +1102,15 @@ fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .find(|e| e["type"] == "compaction_failed")
             .unwrap_or_else(|| panic!("case {case}: {report}"));
+        if case == 10 {
+            assert!(
+                failed["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Copilot timed out"),
+                "{failed}"
+            );
+        }
         let label = failed["economics"].as_str().unwrap();
         assert!(!label.contains("next step"));
         let expected = match case {
@@ -1151,4 +1203,174 @@ fn unresolved_summary_stops_automatic_replay_across_overflow_and_restart() {
         }
     }
     observe("summaryReplay.json", &rows);
+}
+
+// A 429 may open a second wire attempt, not a new logical submission.
+// Compare only identity equality: do not export UUIDs, timestamps or prompts.
+#[test]
+fn summary_attempt_identity() {
+    let mut rows = Vec::new();
+    for case in 0..4 {
+        let f = Fixture::new();
+        let original = seed(&f, "openai-responses", Outcome::Accepted);
+        let mut config = f.read("task/config.json");
+        // Leave room for another transport attempt so that a 503 must be
+        // stopped by charge uncertainty, not retry exhaustion.
+        config["request_max_retries"] = json!(2);
+        fs::write(f.home.path().join("task/config.json"), config.to_string()).unwrap();
+        let mut child = resume(&f);
+        let mut first = f.request("/responses");
+        let prompt = body(&mut first);
+        assert!(prompt.to_string().contains("<conversation>"));
+        let stamp = f.read("task/.state/meta.json")["summary_submission"].clone();
+        assert!(stamp["id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert!(stamp["ts"].is_number() && stamp["prompt_hash"].is_string());
+        reply(first, 429, json!({"error":{"code":"rate_limit_exceeded"}}));
+        let mut second = f.request("/responses");
+        assert_eq!(body(&mut second), prompt);
+        let retry = f.read("task/.state/meta.json");
+        assert_eq!(retry["summary_submission"], stamp);
+        assert_eq!(retry["model_calls"], 1);
+        let mut row = vec![
+            case,
+            (retry["summary_submission"] == stamp).into(),
+            retry["model_calls"].as_u64().unwrap(),
+        ];
+        match case {
+            0 => reply(
+                second,
+                400,
+                json!({"error":{"message":"failed"},"usage":{"input_tokens":18,"output_tokens":2,"cost_usd":0.02,"input_tokens_details":{"cached_tokens":7}}}),
+            ),
+            1 => reply(second, 503, json!({"error":{"message":"gateway timeout"}})),
+            2 => {
+                child.kill().unwrap();
+                drop(second);
+            }
+            _ => reply(
+                second,
+                200,
+                answer("openai-responses", Outcome::Accepted, false),
+            ),
+        }
+        let _ = child.wait_with_output().unwrap();
+        for launch in 0..3 {
+            if launch != 0 {
+                let _ = resume(&f).wait_with_output().unwrap();
+            }
+            assert!(
+                f.server.try_recv().unwrap().is_none(),
+                "unexpected request for {case}/{launch}"
+            );
+            let meta = f.read("task/.state/meta.json");
+            let journal = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+            let entries: Vec<Value> = journal
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|event| event["type"] == "usage")
+                .collect();
+            let pending = case == 2 && launch == 0;
+            if pending {
+                assert_eq!(meta["summary_submission"], stamp);
+                assert!(entries.is_empty());
+            } else {
+                assert!(meta["summary_submission"].is_null());
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0]["purpose"], "compaction");
+                assert_eq!(entries[0]["billing_id"], stamp["id"]);
+                assert_eq!(entries[0]["ts"], stamp["ts"]);
+                assert_eq!(entries[0]["request_model"], stamp["model"]);
+            }
+            assert!(meta["billing_receipt"].is_null());
+            let marker = &meta["uncertain_summaries"][stamp["prompt_hash"].as_str().unwrap()];
+            assert!(marker.is_null() || *marker == stamp["id"]);
+            if case != 3 {
+                assert_eq!(f.read("task/transcript.json"), original);
+            }
+            row.extend([
+                (!meta["summary_submission"].is_null()).into(),
+                (meta["last_billing_id"] == stamp["id"]).into(),
+                entries.len() as u64,
+                meta["model_calls"].as_u64().unwrap(),
+                meta["economics"]["summary_calls"]
+                    .as_u64()
+                    .unwrap_or_default(),
+                (meta["cost_known"] == true).into(),
+                (meta["cost_usd"].as_f64().unwrap() * 100.).round() as u64,
+                (*marker == stamp["id"]).into(),
+                meta["cached_tokens"].as_u64().unwrap_or_default(),
+            ]);
+        }
+        rows.push(row);
+    }
+    observe("summaryAttempts.json", &rows);
+}
+
+// Restore a saved objective at the outstanding-intent boundary. The original
+// foreground timer does not survive opening the session in another process.
+#[test]
+fn summary_goal_recovery() {
+    let mut rows = Vec::new();
+    for (case, status, cap) in [
+        (0, "active", Some(40)),
+        (1, "paused", Some(40)),
+        (2, "active", None),
+    ] {
+        let f = Fixture::new();
+        let original = seed(&f, "openai-responses", Outcome::Accepted);
+        let mut child = resume(&f);
+        let mut request = f.request("/responses");
+        assert!(body(&mut request).to_string().contains("<conversation>"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        drop(request);
+        let mut meta = f.read("task/.state/meta.json");
+        let stamp = meta["summary_submission"].clone();
+        assert!(stamp["id"].is_string() && stamp["ts"].is_number());
+        meta["thread_goal"] = json!({"objective":"verify widget", "token_budget":cap,
+            "tokens_used":13,"status":status,"estimated":false,"elapsed_ms":27});
+        fs::write(
+            f.home.path().join("task/.state/meta.json"),
+            meta.to_string(),
+        )
+        .unwrap();
+        let mut row = vec![case];
+        for _ in 0..2 {
+            let _ = resume(&f).wait_with_output().unwrap();
+            assert!(f.server.try_recv().unwrap().is_none());
+            let saved = f.read("task/.state/meta.json");
+            assert_eq!(f.read("task/transcript.json"), original);
+            let goal = &saved["thread_goal"];
+            assert_eq!(goal["objective"], "verify widget");
+            assert_eq!(goal["token_budget"], json!(cap));
+            assert_eq!(goal["elapsed_ms"], 27);
+            assert!(saved["billing_receipt"].is_null() && saved["summary_submission"].is_null());
+            assert_eq!(saved["last_billing_id"], stamp["id"]);
+            let log = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+            let postings: Vec<Value> = log
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|e| e["type"] == "usage")
+                .collect();
+            assert_eq!(postings.len(), 1);
+            assert_eq!(postings[0]["billing_id"], stamp["id"]);
+            assert_eq!(postings[0]["ts"], stamp["ts"]);
+            assert_eq!(postings[0]["purpose"], "compaction");
+            row.extend([
+                match goal["status"].as_str().unwrap() {
+                    "paused" => 0,
+                    "usage_limited" => 1,
+                    status => panic!("unexpected recovered status: {status}"),
+                },
+                goal["tokens_used"].as_u64().unwrap(),
+                goal["estimated"].as_bool().unwrap().into(),
+                saved["model_calls"].as_u64().unwrap(),
+                saved["economics"]["summary_calls"].as_u64().unwrap(),
+                saved["cost_known"].as_bool().unwrap().into(),
+                postings.len() as u64,
+            ]);
+        }
+        rows.push(row);
+    }
+    observe("summaryGoalRecovery.json", &rows);
 }

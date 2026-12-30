@@ -8,10 +8,8 @@ Use `coder models` to list visible models, `/model` to switch, and `/effort` to 
 
 Most live testing has been with **OpenAI**. Coder aims to work with every
 [Freehand provider and model](https://github.com/microsoft/FreeHand#models-and-providers).
-Other providers remain untested with live accounts. The
-[compatibility tests](parity-tests.md#requests-responses-and-accounting)
-use scripted replies to check OpenAI Responses, Chat Completions and
-Anthropic Messages. They cannot confirm your deployment, permissions or billing.
+Other providers remain untested with live accounts. Check that your account
+supports the model, tools and billing settings you plan to use.
 
 1. Run `coder status` to confirm the selected provider and credential source.
 2. Run `coder models` if your provider supports model discovery. A catalog
@@ -37,12 +35,51 @@ that appears in a price table may be unavailable to your account.
 
 ## Which models appear in the picker?
 
-`/model` and Alt+P show models listed by the current session's connection.
+Type `/model` and press Enter, or use Alt+P. Search by model or connection,
+move with ↑/↓ and press Enter to select. The check mark identifies the current
+model and connection. When the same model ID appears on two connections,
+the description starts with the login method, for example `API key · Google Gemini`
+or `Google login · Antigravity`. You can also filter by login method. Esc cancels.
+Alt+P keeps your unsent draft.
+
+If the session is busy, its configuration needs repair, or the chat was
+removed, Coder cancels the selection. Wait for the other turn to finish,
+fix the configuration, or check the new chat. **Press Alt+P and choose the
+connection again.** Enter alone can send the draft behind the picker. A
+manually typed `/model NAME` can select the same name on the current
+connection instead.
+
+![Busy session: reopen /model with Alt+P when the turn ends. The composer is empty.](screenshots/model-busy.png)
+
+*Re-rendered from a test terminal with an empty draft.*
+
+The picker asks the current connection and other configured connections for
+model lists in the background. It can also use a saved login or a recognized
+environment key for a built-in service with an unambiguous endpoint. Configure
+a profile first for regional services or when one key name covers multiple
+hosts. Discovery sends no conversation history. One slow or failed service
+does not block the others. A listed model can still be restricted by the service.
+
+Selecting a [Google Antigravity](authentication.md#google-antigravity) row
+starts Google's agent in the same interface after confirmation. Coder checks the
+model against the live agent before using it. Changing Antigravity models keeps
+that agent session. Pick a Coder connection to close it and resume the parked
+Coder chat. Neither chat's history is sent to the other. Antigravity handles its
+own instructions, tools, usage and compaction; use its supported rules for
+customization. This integration accepts text, including `/usage` and `/compact`
+when advertised by `agy`. Esc interrupts and disconnects; reselect a model to
+start a new agent session. Coder cost limits, restricted sessions and Sigil
+programs cannot use this agent.
+
+Selecting a different native connection changes **this conversation only**. For an
+existing conversation, confirm [what history will be shared](sessions.md#switch-providers-without-starting-over).
+To enter an unlisted model on the current connection, type `/model NAME`
+directly rather than selecting another connection. `coder models` continues
+to list just the requested connection.
+
 With [ChatGPT via Codex](codex-auth.md), reopening the picker checks the
-linked account again. Changing connections or signing in again discards
-pending results from the previous login. If discovery fails or returns
-no visible models, reopen the picker to retry. The bundled pricing tables
-and cached model metadata never supply suggestions.
+linked account again. Reopen to retry failed or empty lists, or if a profile
+or sign-in changed. Bundled prices and cached metadata do not supply models.
 
 Custom gateways can also use an explicit `connections.<id>.models` list
 for the matching profile. These entries are configured locally and can
@@ -125,11 +162,28 @@ their original endpoint.
 
 ## Choose a reasoning level
 
-The `/effort` picker uses the selected provider and model. Provider discovery takes priority over synced and bundled effort metadata. Changing
-models keeps an available level or selects the closest positive level,
-preferring the higher level on ties. Use `/effort off` where supported.
-For a simple toggle, `/effort on` selects `high`. The picker uses the same
-labels. A model without configurable levels leaves the setting alone.
+Run `/model-info` to refresh the model list, then `/effort` to see the
+levels for this model and connection. Select a level or type it directly,
+for example `/effort ultra`. Use `--effort LEVEL` for a single launch.
+`/model-info --offline` checks local information without contacting the provider.
+
+The picker identifies where its choices came from:
+
+- **Provider discovery** uses the list returned for your account and model.
+  If Astra reports `ultra` and `persistent` after `max`, both appear. Other
+  models, or the same model on a different connection, may offer fewer levels.
+  A cached list older than 24 hours is marked **stale**. Use `/model-info`
+  to refresh it. A public catalog cannot override this account-specific list.
+- **Synced catalog** or **bundled catalog** supplies choices when the
+  provider did not report them. These are model presets, not proof of access.
+- **Unverified defaults** are manual choices for models with no known list.
+  The provider may reject them. An explicitly empty list means the effort
+  is not configurable; Coder does not fill it with defaults.
+
+Changing models keeps a level the new model offers. Otherwise Coder picks
+the nearest known positive level, preferring the higher level on ties.
+Use `/effort off` where supported. For a simple toggle, `/effort on`
+selects `high`. A model without configurable levels leaves the setting alone.
 
 ## Configure Responses requests
 
@@ -173,6 +227,18 @@ policy, output limit and format.
 
 For Chat Completions, Coder picks the output limit field by model and
 retries once without `stream_options` if a gateway rejects that parameter.
+The reduced request has its own retry allowance. Coder checks the credential
+again before resending the conversation. If your selected API key changed or
+is missing, Coder stops instead of resending under another key:
+
+```text
+Provider credentials changed. Retry with the intended account.
+```
+
+Check `coder status` and the [key source](authentication.md#choose-which-credential-to-send)
+before submitting again. A new call can select a different key. Stopping a
+retry cannot recall a request the gateway already received.
+
 When a gateway supplies multiple choices, Coder takes only index zero.
 It ignores other choices even when they arrive first or in separate
 packets. A single choice can omit its index. Duplicate primary choices

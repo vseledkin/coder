@@ -1,32 +1,33 @@
+import Coder.System.Levels
 /- Secure Responses in an interactive session, with retries disabled.
    A rejection here is a transport error eligible for fallback. -/
 namespace Coder.Transport
 
-inductive Backend | ring | aws
+@[coder_level 0] inductive Backend | ring | aws
   deriving DecidableEq
 
-inductive Phase | ready | socket | http | crashed | closed
+@[coder_level 0] inductive Phase | ready | socket | http | crashed | closed
   deriving DecidableEq
 
-inductive Event | submit | reject | answer | quit
+@[coder_level 0] inductive Event | submit | reject | answer | quit
   deriving DecidableEq
 
-structure Session where
+@[coder_level 1] structure Session where
   backend : Option Backend
   live : Bool
   phase : Phase := .ready
   attempts : Nat := 0
 
 -- With both backends linked rustls cannot infer a unique default.
-def start (prior : Option Backend) (live : Bool) : Session :=
+@[coder_level 1] def start (prior : Option Backend) (live : Bool) : Session :=
   { backend := prior <|> some .ring, live }
 
-def dial (s : Session) (via : Phase) : Session :=
+@[coder_level 1] def dial (s : Session) (via : Phase) : Session :=
   match s.backend with
   | none => { s with phase := .crashed }
   | some _ => { s with phase := via, attempts := s.attempts + 1 }
 
-def step (s : Session) (e : Event) : Session :=
+@[coder_level 1] def step (s : Session) (e : Event) : Session :=
   match s.phase, e with
   | .ready, .submit => dial s (if s.live then .socket else .http)
   | .socket, .reject => dial { s with live := false } .http
@@ -34,7 +35,7 @@ def step (s : Session) (e : Event) : Session :=
   | .ready, .quit => { s with phase := .closed }
   | _, _ => s
 
-def Safe (s : Session) : Prop := s.backend ≠ none ∧ s.phase ≠ .crashed
+@[coder_invariant, coder_level 2] def Safe (s : Session) : Prop := s.backend ≠ none ∧ s.phase ≠ .crashed
 
 theorem step_safe (s : Session) (e : Event) (h : Safe s) : Safe (step s e) := by
   obtain ⟨b, l, p, n⟩ := s

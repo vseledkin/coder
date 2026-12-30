@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /- A send gets its wire position as an identity. Equal strings need not have
    the same fate. Responses acknowledge sends in FIFO order. Accepted sends
    remain recoverable until a continuation starts and the exchange succeeds. -/
@@ -9,7 +10,7 @@ structure Chain where
   accepted : List Nat := []
   prior : List (List Nat) := []
 
-inductive Event | send | ack (ok : Bool) | next
+@[coder_level 0] inductive Event | send | ack (ok : Bool) | next
 
 def step (s : Chain) : Event → Chain
   | .send => {s with sent := s.sent + 1}
@@ -23,7 +24,7 @@ def step (s : Chain) : Event → Chain
     if s.accepted.isEmpty then s
     else {s with prior := s.prior ++ [s.accepted], accepted := []}
 
-def valid (s : Chain) : Prop :=
+@[coder_invariant, coder_level 1] def valid (s : Chain) : Prop :=
   s.acknowledged ≤ s.sent ∧
   (s.prior.flatten ++ s.accepted).Pairwise (· < ·) ∧
   ∀ i ∈ s.prior.flatten ++ s.accepted, i < s.acknowledged
@@ -71,19 +72,19 @@ def consumed (s : Chain) (success : Bool) := if success then s.prior.flatten els
 def returned (s : Chain) (success : Bool) :=
   (List.range s.sent).filter fun i => !(consumed s success).contains i
 
-theorem once (events : List Event) (success : Bool) :
+@[coder_level 2] theorem once (events : List Event) (success : Bool) :
     (consumed (run events) success).Nodup := by
   have ordered := (List.pairwise_append.mp (history_valid events).2.1).1
   cases success
   · simp [consumed]
   · exact ordered.imp (fun h => Nat.ne_of_lt h)
 
-theorem partition (events : List Event) (success : Bool) (i : Nat) :
+@[coder_level 0] theorem partition (events : List Event) (success : Bool) (i : Nat) :
     i ∈ returned (run events) success ↔
     i < (run events).sent ∧ i ∉ consumed (run events) success := by
   simp [returned]
 
-theorem no_loss (events : List Event) (success : Bool) (i : Nat) :
+@[coder_level 2] theorem no_loss (events : List Event) (success : Bool) (i : Nat) :
     i ∈ consumed (run events) success ∨ i ∈ returned (run events) success ↔
     i < (run events).sent := by
   rw [partition]
@@ -106,14 +107,14 @@ end Coder.Steering
 
 namespace Coder.Steering
 
-theorem returned_in_order (s : Chain) (success : Bool) :
+@[coder_level 0] theorem returned_in_order (s : Chain) (success : Bool) :
     (returned s success).Pairwise (· < ·) :=
   List.pairwise_lt_range.filter _
 
 -- The editor scans newest first. Only a user message can leave the queue
 -- through Up. Shell results keep their relative positions, even with the
 -- same visible text as a user message.
-abbrev Row := Nat × Bool
+@[coder_level 0] abbrev Row := Nat × Bool
 
 def pop : List Row → Option Row × List Row
   | [] => (none, [])
@@ -151,7 +152,7 @@ namespace Coder.Steering
 
 -- Classify inputs once. No phase of live or deferred delivery may select
 -- files after a follow-up has entered the text-only queue.
-inductive Origin | draft | queued | shell | context | followup
+@[coder_level 0] inductive Origin | draft | queued | shell | context | followup
   deriving DecidableEq
 
 def queueable (o : Origin) := o == .queued || o == .shell
@@ -169,23 +170,23 @@ theorem protected_output (o : Origin) :
     shellOutput o = true ↔ queueable o = true ∧ withdrawable o = false ∧ files o = false := by
   cases o <;> decide
 
-def pattern : Origin → String
+@[coder_level 0] def pattern : Origin → String
   | .draft => "Origin::Draft"
   | .queued => "Origin::Queued"
   | .shell => "Origin::Shell"
   | .context => "Origin::Context(_)"
   | .followup => "Origin::Followup(_)"
 
-def predicate (allowed : Origin → Bool) : String :=
+@[coder_level 0] def predicate (allowed : Origin → Bool) : String :=
   let origins : List Origin := [.draft, .queued, .shell, .context, .followup]
   "matches!(self.origin, " ++ String.intercalate " | " ((origins.filter allowed).map pattern) ++ ")"
 
 -- Keep original command spellings distinct from prompts expanded at Enter.
-structure Line where
+@[coder_level 0] structure Line where
   text : String
   expanded : Option String
 
-inductive Projection | display | wire
+@[coder_level 0] inductive Projection | display | wire
 
 def select : Projection → Line → String
   | .display, line => line.text
@@ -193,7 +194,7 @@ def select : Projection → Line → String
 
 def join (field : Projection) (xs : List Line) := String.intercalate "\n\n" (xs.map (select field))
 
-structure Batch where
+@[coder_level 0] structure Batch where
   text : String
   prompt : String
   originals : List Line
@@ -213,21 +214,21 @@ theorem batch_intact (xs : List Line) (b : Batch) (h : batch xs = some b) :
     subst b
     exact ⟨List.cons_ne_nil _ _, rfl, rfl, rfl, rfl⟩
 
-def renderJoin (name : String) (field : Projection) : String :=
+@[coder_level 0] def renderJoin (name : String) (field : Projection) : String :=
   let selector := match field with
     | .display => "|i| i.text.as_str()"
     | .wire => "Input::prompt"
   "        let " ++ name ++ " = lines\n            .iter()\n            .map(" ++ selector ++
   ")\n            .collect::<Vec<_>>()\n            .join(\"\\n\\n\");\n"
 
-def renderBatch : String :=
+@[coder_level 0] def renderBatch : String :=
   "    pub(super) fn followup(lines: Vec<Input>) -> Option<Self> {\n" ++
   "        if lines.is_empty() {\n            return None;\n        }\n" ++
   renderJoin "text" .display ++ renderJoin "prompt" .wire ++
   "        Some(Input {\n            text,\n            origin: Origin::Followup(lines),\n" ++
   "            expanded: Some(prompt),\n            ..Default::default()\n        })\n    }\n"
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "//! Input permissions checked against Coder.Steering in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\nuse super::{Input, Origin};\n\nimpl Input {\n" ++
   "    pub(crate) fn queued_text(&self) -> bool {\n        " ++ predicate queueable ++ "\n    }\n\n" ++

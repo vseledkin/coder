@@ -3269,7 +3269,7 @@ fn standalone_task_resumes_in_place_with_explicit_home_and_new_bash_permission()
 
 #[test]
 fn chatgpt_plan_limit_is_terminal_for_http_json_and_streaming_replies() {
-    for format in ["http", "json", "stream"] {
+    for format in ["http", "json", "stream", "paid-failed"] {
         let f = Fixture::new();
         let child = f.task(&["--json"]);
         let req = f.request("/responses");
@@ -3282,6 +3282,14 @@ fn chatgpt_plan_limit_is_terminal_for_http_json_and_streaming_replies() {
                         .with_header(Header::from_bytes("Retry-After", "0").unwrap()),
                 )
                 .unwrap(),
+            "paid-failed" => reply(
+                req,
+                200,
+                json!({
+                    "status":"failed", "code":error["code"],
+                    "usage":{"input_tokens":10,"output_tokens":7,"cost_usd":0.04}
+                }),
+            ),
             "json" => reply(req, 200, json!({"error":error})),
             _ => events(
                 req,
@@ -3300,6 +3308,12 @@ fn chatgpt_plan_limit_is_terminal_for_http_json_and_streaming_replies() {
                 .unwrap();
         assert_eq!(meta["status"], "stopped_usage_limit");
         assert_eq!(meta["throttle_waits"], 0);
+        if format == "paid-failed" {
+            assert_eq!(meta["model_calls"], 1);
+            assert_eq!(meta["input_tokens"], 10);
+            assert_eq!(meta["output_tokens"], 7);
+            assert!(f.server.try_recv().unwrap().is_none());
+        }
     }
 }
 

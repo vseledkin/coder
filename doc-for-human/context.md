@@ -4,6 +4,11 @@
 
 The ruler shows input tokens in the latest request. Run `/usage` for cumulative session totals, including generated output.
 
+![Context ruler showing 49k tokens used out of 872k, a 16k reserve, and 207k tokens until compaction.](screenshots/context-ruler.png)
+
+The purple line shows current usage. In this example, the [input rate](#compare-input-rates)
+doubles above 272k tokens, where the green band turns red.
+
 ## Read the markers
 
 The context ruler shows how much of the model's window the last request
@@ -88,6 +93,13 @@ cannot be used. A confirmed pre-send connection failure adds no model
 call. If a summary may have reached the provider but no usage comes back,
 Coder records an unknown charge rather than retrying it automatically.
 A failed compaction still shows the expense of that attempt.
+
+Running `/compact` with a paused goal charges the session, not the goal.
+It does not resume the goal. If an earlier summary was interrupted while
+that goal was active, Coder accounts for it on reopening. Missing usage
+can stop the goal. Earlier summary costs also count toward the session
+spending limit, so another `/compact` can be refused before it sends.
+
 Silent summaries use the configured stream idle timeout. A rate-limit
 error mentioning context size does not trigger a summary. Reordering
 JSON object keys preserves saved usage estimates across clients. A
@@ -174,12 +186,69 @@ charges already incurred. A successful summary archives the original in
 `log/outputs/compaction-*.json`. Empty summaries, tool calls, summaries
 that do not shorten the conversation and stale summaries after an edit
 are discarded. If no safe cut exists outside the recent token budget,
-shorten the input or reduce that budget. An overflow gets one recovery
-attempt. If the summary fails, Coder keeps the original `context_full`
+shorten the input or reduce that budget. An overflow normally gets one
+recovery attempt. Pinned requests, including a pending Hybrid recall,
+do not. If the summary fails, Coder keeps the original `context_full`
 diagnostic and any recorded usage. A spending limit reached during
 recovery still stops the task. A successful compaction saves the new
 context estimate with the transcript. Coder validates compaction settings
 before saving a prompt and treats `max_output_tokens` of zero as unset.
+
+## Choose a context policy
+
+Leave the default `full` policy in place for normal use. To try a different
+policy for one chat, run `coder --context-policy marked`.
+
+The flag overrides `"context_policy"` in `config.json`. For `run-session`,
+set it in the task config or pass the flag on every invocation. Policies
+are experimental and use the **same configured provider and model**.
+
+| Policy | What the next request sees |
+| --- | --- |
+| `full` (default) | Normal Coder history, including the existing compaction behavior. No annotations requested. |
+| `marked` | One note per accepted exchange, in chronological order. |
+| `rolling` | The latest accepted note replaces earlier notes. The model must restate any facts it still needs. |
+| `hybrid` | Rolling notes plus original user input. A standalone `⏮RECALL⏭` without tools asks for one request with the unprojected session history, at most once per task. This consumes a model turn and can cost extra. |
+| `selective` | Append notes only for new observations estimated at 256 tokens or more. The retained note must cost strictly less than half the removable exchange. Small observations remain unchanged. |
+| `core` | Shorten repeated or outdated Bash output without an extra model call. |
+| `cache-first` | Keep the cached beginning of the conversation intact unless space runs out. |
+| `economic` | Shorten earlier Bash output if it is likely to save money over eight calls or space runs out. |
+| `adaptive` | Also consider how likely the session is to continue and what a rewrite could cost if it ends early. |
+
+The four note-based policies can omit details. Keep `full` if you need the
+complete exchange. Changing how a conversation is sent does not delete it:
+transcripts, journals and traces can still contain the original content.
+With these policies, queued messages arrive between requests rather than
+interrupting the current response.
+
+**If Hybrid recall runs out of space:** recall uses the current session,
+not an archive. It does not undo edits or restore text replaced by an
+earlier summary. If that history plus tools and instructions exceeds
+the configured input limit, Coder stops before sending the replay. If
+the provider rejects it for size, Coder stops rather than buying a summary.
+The marker turn still counts. Check the saved history and shorten the
+input or explicitly compact before trying a new task. Compaction changes
+what a future recall can retrieve.
+
+### Cache-first and economic checkpoints
+
+A shorter prompt can cost more if it breaks a cached prefix. `cache-first`,
+`economic` and `adaptive` try to keep that prefix when possible. They can
+shorten older Bash output, but they do not change your saved transcript.
+If they cannot fit the next request, they stop with `context_full` rather
+than automatically summarizing the chat. Use `/compact` or switch to `full`.
+
+### Try Core on your own task
+
+In a trusted project, start `coder --context-policy core --allow-bash` and
+ask it to run the tests. **Bash runs as you, without a sandbox.** Requests
+can incur charges. Core can shorten repeated output or replace outdated
+results with newer ones. Use `full` if you need every line.
+
+After the task, use `coder sessions list` to find the ID. Run `coder memory SESSION_ID`
+to see what changed on the last request. The token counts are estimates, not bills.
+Resume with `coder --resume SESSION_ID --context-policy full` to use the ordinary
+history again. Previous transcript edits and summaries still apply.
 
 ---
 

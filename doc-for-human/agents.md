@@ -6,13 +6,10 @@
 
 ## Grant project access
 
-`make hello`, `make run`, and `make run-openai` send direct questions without
-tools or automatic project instructions. Both direct questions and agent
-tasks save a local transcript.
+From a trusted project directory, start a chat with a task:
 
 ```sh
-make trust
-make agent PROMPT="Run cargo test and summarize the results."
+coder --allow-bash "Run the tests and summarize the results."
 ```
 
 In a new folder, full-screen `coder --allow-bash` asks whether to load
@@ -23,14 +20,18 @@ Use `/tools` in an idle full-screen chat to enable or disable Bash.
 You can also revoke it with `coder --resume ID --no-bash`. For scripts, including `-p`,
 pass `--allow-bash` each time.
 
-Run `make trust` once to include project instructions automatically, or
-`make untrust` to exclude them. Both update the current repository's entry
+The experimental [Sigil terminal agent](sigil.md#terminal-agents) is different:
+`coder --terminal-program benchmarks/sigil/coder.sgl --allow-bash` grants
+Bash for the initial open chat only. Its `/tools` choices do not change
+saved native grants. Switching chats drops that permission.
+
+Run `coder trust` once to include project instructions automatically, or
+`coder untrust` to exclude them. Both update the current repository's entry
 in the shared Coder settings. Outside a repository they apply to the
 current folder. Folder names retain trailing spaces in the trust settings.
 An invalid trust value leaves the folder undecided. Answering the prompt
 or running a trust command repairs a malformed `projects` field while
-preserving other settings. The CLI equivalents are `coder trust`, `coder untrust`,
-and `coder --allow-bash -p "Your task"`.
+preserving other settings.
 
 A session that excluded project instructions keeps project skills and
 commands out too. That choice follows the session through resume, fork
@@ -70,9 +71,7 @@ prompt → model ── final reply ──→ stdout
 
 ## Customize the prompt and progress updates
 
-`make agent` enables Bash and uses the [original Freehand prompt](../src/prompt.md).
-Interactive agent sessions add the reference interactive note and default to
-[progress instructions](../src/progress.md). After five silent responses, or
+Interactive agent sessions ask the model to report progress by default. After five silent responses, or
 after a minute with at least one silent response, Coder adds a reminder
 to the next model request. It sends at most three reminders until the
 assistant writes a visible update or the user sends another message.

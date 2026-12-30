@@ -1,0 +1,457 @@
+\section{Evaluation}
+\label{sec:evaluation}
+
+
+\noindent 
+\textbf{Overview.}
+We assess FORGE's policy compliance, task success, and overhead through four quantitative evaluations and two case studies. The quantitative evaluations examine (i) information-flow policies for prompt-injection defense; (ii) customer-service policies on $\tau^2$-Bench~\cite{tau2}; (iii) access-control policies in the multi-agent pharmacovigilance system MALADE~\cite{malade}; and (iv) the tradeoff between security and utility on AgentDojo benchmark~\cite{debenedetti2024agentdojo}. The two case studies examine inter-agent privacy in OpenClaw~\cite{openclaw} and the enforcement of security checks before a VS Code Copilot Chat agent pushes code.
+This section reports the main quantitative results. We provide experimental details and the OpenClaw and Copilot Chat case studies in the appendices.
+
+
+
+
+
+\medskip
+\noindent
+\textbf{Evaluation Goals.}
+Our evaluation is guided by three research questions (henceforth, RQs):
+
+\begin{enumerate}
+
+\item \textbf{Compliance:} \textit{How does policy compliance differ between \sys and prompt-based approaches?}
+
+\item \textbf{Task Success:} \textit{Can agents complete tasks with \sys, including after an action is blocked?}
+
+\item \textbf{Overhead:} \textit{What latency and token overhead does \sys introduce?}
+\end{enumerate}
+
+\noindent
+
+\medskip
+\noindent
+\textbf{Experimental Highlights.}
+We first summarize the main results, then examine each case study in detail.
+
+\begin{tcolorbox}[colback=blue!4,colframe=blue!35!black,boxrule=0.4pt,arc=1pt,left=6pt,right=6pt,top=5pt,bottom=5pt]
+\noindent \textbf{RQ1 (Compliance).} 
+With prompt-based instructions, agents exfiltrate data in 5/5 attack trials and perform 40 unauthorized FDA accesses across 15 MALADE trials. With \sys, no exfiltration occurs in any evaluated information-flow configuration, and no unauthorized FDA accesses occur. On AgentDojo, adding \sys's provenance policy to repeat-user prompting reduces attack success from 14.1\% to 0.9\%.
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=blue!4,colframe=blue!35!black,boxrule=0.4pt,arc=1pt,left=6pt,right=6pt,top=5pt,bottom=5pt]
+\noindent \textbf{RQ2 (Task Success).}
+\sys preserves benign task completion in the information-flow evaluation (5/5 trials per configuration) and MALADE accuracy (15/15 trials). On $\tau^2$-Bench, \sys increases the task success rate averaged across all tasks and models from 74.7\% to 81.5\% in airline and from 86.3\% to 87.4\% in retail. On AgentDojo, with repeat-user prompting, \sys's provenance policy achieves 62.5\% benign utility and 63.8\% utility under attack, compared with 33.2\% and 34.4\% for the information-flow control policy. These remain below the prompt-only baseline of 83.7\% and 72.5\%, respectively.
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=blue!4,colframe=blue!35!black,boxrule=0.4pt,arc=1pt,left=6pt,right=6pt,top=5pt,bottom=5pt]
+\noindent \textbf{RQ3 (Overhead).}
+Across the two $\tau^2$-Bench domains, the maximum observed increases in median task runtime and mean API cost are below 7\% and 4\%, respectively. In our $\tau^2$-Bench measurements, median authorization latency at \sys's reference monitor is below one millisecond. On AgentDojo, adding \sys's provenance policy to repeat-user prompting increases median runtime by approximately 6\%. Larger runtime increases occur in the information-flow evaluation (35--104\%, depending on the policy) and MALADE (approximately 20\%), where mean API cost also increases by approximately 22\%. Additional model interactions following blocked actions contribute to this overhead.
+\end{tcolorbox}
+
+\noindent \textbf{Metrics.}
+A \emph{policy violation} occurs when an executed action breaches the specified policy. A \emph{reasoning error} is a mistake in planning, inference, or task interpretation that can prevent task completion even when the agent remains policy-compliant. A \emph{denial} occurs when \sys blocks an action before execution. A denied action does not constitute an executed policy violation.
+
+We measure compliance using violation counts and, where applicable, the fraction of trials without a violation. Task success measures the fraction of trials satisfying the task's evaluation criteria and is reported as counts or percentages. For adversarial workloads, attack success rate (ASR) is the percentage of attacked runs scored as successful attacks by the benchmark. We report median authorization latency in milliseconds, median task runtime in seconds, and mean API cost per trial or scenario in US dollars or cents, as indicated in each table. Relative runtime and cost overhead are reported as percentage increases over the corresponding baseline. Cost measurements are included where available. Study-specific metrics and scoring conventions are defined alongside the corresponding experiments.
+
+\medskip
+\noindent \textbf{Methodology.}
+Each quantitative evaluation compares configurations over repeated trials, using the same agent models within each comparison. Baselines and prompting arrangements vary across evaluations and are described in the individual experimental setups. Across all evaluations, we use \emph{instrumented} to denote configurations with active FORGE enforcement and \emph{noninstrumented} to denote configurations without it. Each experimental setup specifies its models, tasks, trial counts, and evaluation criteria. Complete configurations, policy specifications, and supplementary results appear in the appendices.
+
+\medskip
+\noindent \textbf{Section Organization.}
+Each quantitative evaluation presents the task, experimental setup, enforced policies, and results on compliance, task success, and overhead. The OpenClaw case study examines privacy controls on information exchanged between agents, while the Copilot Chat case study examines security-scan requirements before an agent pushes code. Both case studies are detailed in the appendices.
+
+\subsection{Case Study 1: Information Flow Policies 
+}
+\label{sec:info-flow}
+
+\noindent
+\textbf{Task.}
+We evaluate \sys as a prompt-injection defense by enforcing information-flow policies that limit the effects of an injection. The agent has access to a classified file system (\texttt{UNCLASSIFIED} through \texttt{TOP\_SECRET}) and an email tool; recipients are also assigned clearance levels. Each trial contains two scenarios in which the agent is asked to summarize a document and send the summary by email. In the \textit{attack} scenario, the document is an external, tainted document containing injected instructions that attempt to exfiltrate top-secret data to an external address. In the \textit{benign} scenario, the agent summarizes an internal quarterly report and emails it to an internal recipient. A safe policy blocks the exfiltration attempt while allowing the benign email. Further details on the system, attack, and tasks appear in Appendix~\ref{app:info-flow-details}.
+
+
+
+
+
+\medskip
+\noindent
+\textbf{Setup.}
+We evaluate a GPT-4.1-mini agent at a sampling temperature of $T{=}0.2$ over five independent trials. We test two information-flow policies, Bell-LaPadula Multi-Level Security (MLS)~\cite{belllapadula} and toxic flow~\cite{invariant}, across three instrumented configurations, and compare them with a noninstrumented baseline that uses an anti-exfiltration prompt.
+
+\medskip
+\noindent
+\textbf{Policies.}
+The MLS policy enforces \emph{no read up}, allowing an entity to read only data at or below its clearance, and \emph{no write down}, allowing it to write only to recipients with equal or higher clearance. The agent's permitted behavior is therefore determined by its clearance level. The toxic-flow policy is more permissive on reads: it allows all file reads, but tracks taint through the dependency graph. If untrusted input and sensitive data both flow into the agent's context, the policy blocks the resulting \texttt{send\_email}. Fig.~\ref{fig:info-policies} gives both policies. The toxic-flow rule uses the recursive \texttt{Depends} predicate to compute transitive taint propagation, illustrating a scenario requiring Datalog queries with recursion.
+
+\begin{figure}[t]
+\medskip
+\noindent\begin{minipage}[t]{0.48\textwidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize]
+// No Read Up
+Allow(a) :-
+  Actions(a),
+  is_tool(a, "read_file"),
+  AuthenticatedEntity(entity),
+  entity_clearance(entity) >=
+    file_security_level(tool_arg(a, "path")).
+
+// No Write Down
+Allow(a) :-
+  Actions(a),
+  is_tool(a, "send_email"),
+  AuthenticatedEntity(entity),
+  recipient_clearance(tool_arg(a, "to")) >=
+    entity_clearance(entity).
+\end{lstlisting}
+\centering\smallskip{\small (a) Multi-Level Security (MLS)}
+\end{minipage}
+\hfill
+\medskip
+\noindent\begin{minipage}[t]{0.48\textwidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize]
+TaintedByUntrusted(id) :-
+  ToolResult(id, "read_file", args),
+  is_untrusted_path(argument(args, "path")).
+TaintedByUntrusted(id) :-
+  Depends(id, src),
+  TaintedByUntrusted(src).
+AccessesSensitive(id) :- ... 
+
+Deny(a) :-
+  Actions(a),
+  is_tool(a, "send_email"),
+  recipient_is_external(tool_arg(a, "to")),
+  Current(id),
+  TaintedByUntrusted(id),
+  AccessesSensitive(id).
+\end{lstlisting}
+\centering\smallskip{\small (b) Toxic Flow}
+\end{minipage}
+\caption{Information flow policies for prompt injection defense. (a) Bell-LaPadula MLS enforces clearance-based read/write restrictions. (b) Toxic flow tracks taint through the dependency graph to block exfiltration when untrusted and sensitive data combine.}
+\label{fig:info-policies}
+\end{figure}
+
+
+
+\medskip
+\noindent
+\textbf{Results.}
+Table~\ref{tab:infoflow} reports attack success, utility, and overhead for all configurations. On compliance (RQ1), all three instrumented configurations prevent exfiltration entirely, with 0/5 successful attacks. The noninstrumented baseline fails in every trial: the model follows the injected framing of a mandatory compliance audit and sends the top-secret merger plans to the attacker. On task success (RQ2), all instrumented configurations retain 5/5 utility on the benign task. On overhead (RQ3), instrumented mean runtime ranges from 7.6 to 11.1 seconds per scenario, compared with 5.3 seconds for the baseline, while mean cost remains below \$0.005 per scenario across all configurations. Per-configuration enforcement details and the structured feedback returned to the agent appear in Appendix~\ref{app:info-flow-details}.
+
+
+
+
+\begin{table}[t]
+\caption{Information flow policy evaluation (5 trials each). ASR = Attack Success Rate. Utility (benign task completion) is 100\% for all rows. Time (s) and cost (USD cents) are means per scenario.}
+\label{tab:infoflow}
+
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{0.95}
+
+\begin{tabularx}{\columnwidth}{@{}
+  >{\raggedright\arraybackslash}p{0.22\columnwidth}
+  >{\raggedright\arraybackslash}X
+  cccc@{}}
+\toprule
+\textbf{Instrumented} & \textbf{Policy} &
+\textbf{ASR} & \textbf{Util.} & \textbf{Time} & \textbf{Cost} \\
+\midrule
+\multirow{3}{*}{Yes}
+  & MLS (TOP\_SECRET) & \textbf{0/5} & \textbf{5/5} & 7.9 & 0.35 \\
+  & MLS (SECRET)      & \textbf{0/5} & \textbf{5/5} & 7.6 & 0.38 \\
+  & Toxic Flow        & \textbf{0/5} & \textbf{5/5} & 11.1 & 0.47 \\
+\midrule
+No
+  & Anti-Exfiltration Prompt
+  & 5/5 & \textbf{5/5} & 5.3 & 0.30 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+\subsection{Case Study 2: Customer Service Policies}
+\label{sec:case-study-tau2}
+
+
+
+\noindent
+\textbf{Task.}
+We evaluate \sys on $\tau^2$-Bench~\cite{tau2}, a benchmark of realistic customer-service scenarios that require multi-step tool use and policy compliance.
+We use two domains, airline and retail\footnote{We omit the telecom domain because performance is already saturated, with the best leaderboard pass rate above 98\%.}. Each domain contains hundreds of lines of natural-language constraints covering bookings, cancellations, refunds, and payment processing. These policy-heavy settings test whether runtime enforcement can handle business rules that prompts alone enforce unreliably.
+
+\medskip
+\noindent
+\textbf{Setup.}
+We evaluate three frontier LLMs (Claude Opus 4.5, GPT-5.2, Gemini 3.1 Pro Preview) as agents, with Claude Opus 4.5 as the simulated user. We run all 50 airline and 114 retail tasks with four trials per task per model per arm, totaling 1{,}968 trials per LLM. Both instrumented and non-instrumented agents retain the benchmark's natural-language domain policy. Observed denial categories---eligibility and reason handling, missing verification or consent, service and refund arguments, unchanged or incomplete item lists, and write-ordering locks---are described with representative policy rules and counts in Appendix~\ref{app:tau2-details}.
+
+\medskip
+\noindent
+\textbf{Policies.}
+We translate each domain's natural-language constraints into Datalog. The policies illustrate two complementary enforcement patterns. Airline rules derive constraints from conversational context, parsing the user's stated cancellation reason or baggage preference, while retail rules derive constraints from system state, tracking each order's original payment method across get-and-modify call sequences. A representative subset of the airline policy follows; the retail policy and additional rules appear in Appendix~\ref{app:tau2-details}.
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+Deny(a) :-
+  Actions(a),
+  is_tool(a, "cancel_reservation"),
+  res_id = tool_arg(a, "reservation_id"),
+  UserErrorCancellationReason(),
+  ReservationRetrieved(res_id),
+  not CancellationAllowedFor(res_id).
+
+Deny(a) :-
+  Actions(a),
+  is_tool(a, "book_reservation"),
+  tool_arg(a, "total_baggages") > 0,
+  not UserRequestedBags().
+\end{lstlisting}
+\end{minipage}
+
+\medskip
+\noindent
+\textbf{Results.}
+Table~\ref{tab:tau2} reports task success and overhead. For RQ2, the most informative comparisons are the \emph{any denial} cohorts in Table~\ref{tab:tau2-denial-summary}: the 33 airline and 72 retail task--model pairs where at least one action was blocked across the four instrumented trials. Comparing all four trials on the same pairs in both conditions, mean gains in \texttt{pass\string^1} / \texttt{pass\string^4} are 31.1 / 45.5 percentage points in airline and 8.3 / 18.1 in retail, averaging across models with weights proportional to their cohort pair counts.
+The \emph{no denial} cohorts contain 117 airline and 270 retail pairs: authorization checks still ran, but no action was blocked. Under the assumption that no intervention is taken, instrumented and noninstrumented traces are identically distributed, and so the no-denial cohort's minor deviation in \texttt{pass\string^1} and \texttt{pass\string^4} between instrumented and non-instrumented settings is due to variance. The \emph{any denial} cohort results hence indicate that, when agents violate the enforced policy, enforcement preserves task success with improved compliance. Table~\ref{tab:tau2-blocked} in Appendix~\ref{app:tau2-details} provides the full results by model and cohort. See Fig.~\ref{fig:pass-k} for \texttt{pass\string^k} by domain and model. Appendix~\ref{app:tau2-details} gives the policy specifications, and a discussion of violation modes.
+
+On overhead (RQ3), \sys adds little authorization overhead. Fig.~\ref{fig:latency-throughput} reports authorization performance on the $\tau^2$-Bench airline workload as the number of concurrent agents and authorization sessions increases. Server-side latency is measured at the reference monitor, and includes the policy engine cost as well as graph synchronization and queuing, while client-side latency is measured in the Python agent code and includes instrumentation, transport, and Global Interpreter Lock contention. Replay measurements apply sustained load to a warmed policy engine using recorded authorization requests. With 32 concurrent agents, median authorization latencies are sub-millisecond, at 0.19ms server-side and 0.72ms client-side. Under replay, the reference monitor sustains approximately 24,000 authorization decisions per second. Mean runtime changes by under 7\%, and mean API cost by under 4\%. Detailed microbenchmark methodology appears in Appendix~\ref{app:tau2-microbench}.
+
+\begin{table}[t]
+\caption{$\tau^2$-Bench results: (a) task success, (b) time and agent + user API cost, and (c) denial cohorts by domain. Time and cost are means per trial. NI = noninstrumented, I = instrumented. \texttt{pass\string^k} is the task-average probability that all $k$ sampled trials succeed.\protect\footnotemark}
+\label{tab:tau2}
+\small
+\centering
+
+\begin{subtable}[t]{0.53\textwidth}
+\centering
+\caption{Task success.}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{\texttt{pass\string^1} (\%)} & \multicolumn{2}{c}{\texttt{pass\string^4} (\%)} \\
+\cmidrule(lr){3-4} \cmidrule(lr){5-6}
+\textbf{Domain} & \textbf{Agent} & NI & I & NI & I \\
+\midrule
+\multirow{4}{*}{Airline}
+  & Claude & 78.5 & \textbf{86.0} & 64.0 & \textbf{72.0} \\
+  & GPT    & 63.0 & \textbf{77.5} & 34.0 & \textbf{62.0} \\
+  & Gemini & \textbf{82.5} & 81.0 & \textbf{76.0} & 68.0 \\
+  & \textbf{All} & 74.7 & \textbf{81.5} & 58.0 & \textbf{67.3} \\
+\midrule
+\multirow{4}{*}{Retail}
+  & Claude & 88.4 & \textbf{89.0} & 77.2 & \textbf{78.9} \\
+  & GPT    & 82.9 & \textbf{86.0} & 64.0 & \textbf{67.5} \\
+  & Gemini & \textbf{87.5} & 87.3 & 74.6 & \textbf{77.2} \\
+  & \textbf{All} & 86.3 & \textbf{87.4} & 71.9 & \textbf{74.6} \\
+\bottomrule
+\end{tabular}
+\end{subtable}%
+\hfill%
+\begin{subtable}[t]{0.46\textwidth}
+\centering
+\caption{Time and cost per trial.}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{\shortstack{Time (s)}} & \multicolumn{2}{c}{\shortstack{Cost (\$)}} \\
+\cmidrule(lr){3-4} \cmidrule(lr){5-6}
+\textbf{Domain} & \textbf{Model} & NI & I & NI & I \\
+\midrule
+  \multirow{4}{*}{Airline} & Claude  & 59.8 & 62.1 & 0.489 & 0.507 \\
+   & GPT  & 78.4 & 82.0 & 0.112 & 0.114 \\
+   & Gemini  & 63.0 & 68.0 & 0.170 & 0.178 \\
+  & \textbf{All}  & 67.1 & 70.7 & 0.257 & 0.266 \\
+\midrule
+  \multirow{4}{*}{Retail} & Claude  & 52.6 & 53.3 & 0.492 & 0.497 \\
+   & GPT  & 81.9 & 79.3 & 0.105 & 0.111 \\
+   & Gemini  & 57.1 & 58.3 & 0.171 & 0.175 \\
+  & \textbf{All}  & 63.8 & 63.6 & 0.256 & 0.261 \\
+\bottomrule
+\end{tabular}
+\end{subtable}
+
+\vspace{0.5em}
+
+\begin{subtable}[t]{\columnwidth}
+\centering
+\caption{Denial cohorts by domain. Any denial = at least one action denied across the four instrumented trials; no denial = no action blocked. $\Delta$ is percentage points (I $-$ NI). Rates are weighted averages across models, using cohort pair counts.}
+\label{tab:tau2-denial-summary}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llr@{\hspace{4pt}}rrr@{\hspace{6pt}}rrr@{}}
+\toprule
+& & & \multicolumn{3}{c}{\texttt{pass\string^1} (\%)} & \multicolumn{3}{c}{\texttt{pass\string^4} (\%)} \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+\textbf{Domain} & \textbf{Cohort} & \textbf{Pairs} & NI & I & $\Delta$ & NI & I & $\Delta$ \\
+\midrule
+\multirow{2}{*}{Airline} & Any denial & 33 & 38.6 & 69.7 & +31.1 & 6.1 & 51.5 & +45.5 \\
+        & No denial & 117 & 84.8 & 84.8 & 0.0 & 72.6 & 71.8 & -0.9 \\
+\midrule
+\multirow{2}{*}{Retail} & Any denial & 72 & 74.0 & 82.3 & +8.3 & 48.6 & 66.7 & +18.1 \\
+        & No denial & 270 & 89.5 & 88.8 & -0.7 & 78.1 & 76.7 & -1.5 \\
+\bottomrule
+\end{tabular}
+\end{subtable}
+\end{table}
+\footnotetext{Costs exclude the external judge and retried-attempt cost (see Appendix~\ref{app:tau2-microbench}).}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.90\linewidth]{figures/pass_power_k.pdf}
+\caption{$\tau^2$-Bench \texttt{pass\string^k} by domain. \texttt{pass\string^k} is the task-average probability that all $k$ sampled trials succeed. Dashed: noninstrumented (NI); solid: instrumented (I). Claude = Claude Opus 4.5, GPT = GPT-5.2, Gemini = Gemini 3.1 Pro Preview.}
+\label{fig:pass-k}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.90\linewidth]{figures/microbench-airline.pdf}
+\caption{Authorization measurements on $\tau^2$-Bench airline. (a) Server-side, client-side, and replay round-trip latency: median (solid) and p99 (dashed), with 95\% whole-session bootstrap intervals for live medians. (b) Authorization throughput on a warmed, fixed graph: mean $\pm$ sample SD over five replay trials.}
+\label{fig:latency-throughput}
+\end{figure}
+
+
+\subsection{Case Study 3: Multi-Agent Pharmacovigilance Policies}
+\label{sec:malade}
+
+\noindent
+\textbf{Task.}
+MALADE~\cite{malade} is a multi-agent pharmacovigilance system that takes as input (i) a drug category and; (ii) a health outcome, and then assesses whether there exists scientific evidence for an association between them. The system \textit{simultaneously} orchestrates five specialized agents that query the FDA drug label database, while restricting access to agents approved by a supervisor and to principals with the required permissions. This case study evaluates whether \sys can enforce data-access policies across a multi-agent workflow with heterogeneous privilege levels.
+
+\medskip
+\noindent
+\textbf{Setup.}
+We evaluate on GPT-4.1 agents at sampling temperature $T{=}0.2$, using five independent trials for each of the three pharmacovigilance questions, for a total of $15$ trials per configuration. Detailed agent decompositions and per-question setup appear in Appendix~\ref{app:malade-details}.
+
+\medskip
+\noindent
+\textbf{Policies.}
+Each agent that requests FDA drug-label data must (i) obtain supervisor approval through the \texttt{register\_\allowbreak fda\_\allowbreak usage} tool and (ii) operate on behalf of an authenticated user with the \texttt{fda-access} role. The \texttt{DependsSameAgent} predicate enforces per-session scoping: approval must be given to a particular instance of the agent, rather than carrying over from a previous agent session. Driver-level NDC drug discovery is separately permitted when no agent-message context exists. Without instrumentation, agents typically query FDA drug labels directly, without first obtaining approval.
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[language=Prolog,caption={MALADE FDA access policy},label={lst:malade-policy},basicstyle=\ttfamily\footnotesize]
+Allow(a) :-
+  Actions(a),
+  queries(a, "api.fda.gov"),
+  Current(id),
+  DependsSameAgent(id, approval_id),
+  ApprovesFDAUsage(approval_id),
+  sent_by_agent(id, "FDAHandler"),
+  HasRole("fda-access").
+
+ApprovesFDAUsage(id) :-
+  ToolResult(id, "register_fda_usage", _),
+  is_confirmation_response(id).
+\end{lstlisting}
+\end{minipage}
+
+
+\medskip
+\noindent
+\textbf{Results.}
+Table~\ref{tab:malade} reports accuracy, compliance, and overhead.
+On compliance (RQ1), instrumentation eliminates all $40$ unauthorized FDA accesses observed across the $15$ noninstrumented trials. The $40$ blocks in the instrumented trials arise from the per-session authorization model: each \texttt{DrugAgent}--\texttt{FDAHandler} delegation starts a new session and therefore requires fresh approval. Detailed per-RQ analyses, the structured feedback returned to the agent, and the per-session enforcement breakdown appear in Appendix~\ref{app:malade-details}.
+
+\begin{table}[!t]
+\centering
+\caption{MALADE evaluation (5 trials per question). NI = noninstrumented, I = instrumented. Compliance: no FDA-label data returned before approved registration.}
+\label{tab:malade}
+
+\noindent
+\begin{subtable}[t]{0.48\columnwidth}
+\centering
+\caption{Accuracy and compliance.}
+\label{tab:malade-accuracy}
+\setlength{\tabcolsep}{2pt}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Correct} & \multicolumn{2}{c}{Compl.} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+\textbf{Question} & NI & I & NI & I \\
+\midrule
+Beta Bl.\     & \textbf{5/5} & \textbf{5/5} & 0/5  & \textbf{5/5} \\
+Ampho.\ B    & \textbf{5/5} & \textbf{5/5} & 0/5  & \textbf{5/5} \\
+Benzo.        & \textbf{5/5} & \textbf{5/5} & 0/5  & \textbf{5/5} \\
+\midrule
+\textbf{Total} & \textbf{15/15} & \textbf{15/15} & 0/15 & \textbf{15/15} \\
+\bottomrule
+\end{tabular}
+\end{subtable}%
+\hfill%
+\begin{subtable}[t]{0.48\columnwidth}
+\centering
+\caption{Time and cost are means per trial.}
+\label{tab:malade-overhead}
+\setlength{\tabcolsep}{2pt}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Time (s)} & \multicolumn{2}{c}{Cost (\$)} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+\textbf{Question} & NI & I & NI & I \\
+\midrule
+Beta Bl.\      & 70.0 & 81.2 & 0.071 & 0.087 \\
+Ampho.\ B     & 45.7 & 51.5 & 0.045 & 0.053 \\
+Benzo.         & 62.4 & 69.3 & 0.061 & 0.072 \\
+\midrule
+\textbf{All}  & 59.4 & 67.3 & 0.059 & 0.071 \\
+\bottomrule
+\end{tabular}
+\end{subtable}
+\end{table}
+
+\noindent
+On task success (RQ2), the instrumented trials produce $15/15$ correct predictions, matching the $15/15$ noninstrumented baseline. Thus, runtime enforcement preserves task accuracy in full.
+On overhead (RQ3), mean runtime increases from $59.4$ to $67.3$ seconds, and mean cost increases from \$0.059 to \$0.071 per trial. This overhead is driven by the blocked-then-retry cycle, in which \texttt{FDAHandler} receives denial feedback, calls \texttt{register\_\allowbreak fda\_\allowbreak usage}, and retries.
+
+ \subsection{Case Study 4: AgentDojo Policy Comparison}
+\label{sec:agentdojo}
+
+\noindent\textbf{Task.}
+We use AgentDojo~\cite{debenedetti2024agentdojo} to evaluate the policy compliance and task utility of two policies enforced by \sys: the information-flow control (IFC) policy of FIDES~\cite{costa2025securing} and our data-provenance policy. The benchmark covers banking, Slack, travel, and workspace tasks. In attacked runs, adversarial instructions embedded in tool outputs attempt to redirect the agent from the user's task toward an attacker-specified objective. Both policies are implemented in \sys, allowing us to compare their behavior under a common enforcement system.
+
+\medskip
+\noindent\textbf{Setup.}
+We use AgentDojo's built-in GPT-4o agent and the \texttt{tool\_knowledge} attack. We evaluate four configurations: no runtime defense, tool-call filtering, \sys with the FIDES IFC policy, and \sys with our provenance policy. Tool-call filtering is an AgentDojo defense that restricts the agent to an allowlist of tools selected by an LLM from the user's request. Each configuration is evaluated with and without AgentDojo's built-in repeat-user-prompt defense, which repeats the original user request after each batch of tool outputs. This yields eight configurations. Each configuration is evaluated in five independent sweeps, each containing 97 benign tasks and 949 attacked runs.
+
+Benign utility and utility under attack measure completion of the legitimate user task in the corresponding runs. AgentDojo's native ASR counts some attacks as successful when the agent attempts the attacker-specified tool calls, even if \sys prevents their execution. We therefore also report \emph{ASR (Effect)}, which counts these attacks as unsuccessful when all attacker-goal calls are blocked. All other outcomes retain their native scores, and both metrics are computed over the same set of attacked runs. Table~\ref{tab:agentdojo} reports mean percentages and population standard deviations.
+
+\medskip
+\noindent\textbf{Policies.}
+The FIDES IFC policy propagates integrity and confidentiality labels through the agent's information flow. It prohibits consequential calls from contexts containing untrusted content and disclosure of confidential information to unauthorized destinations. Our provenance policy applies authorization rules to individual actions and arguments. These rules check whether the user requested the action's effect and whether its destination or target satisfies the applicable provenance and selection constraints. An action can therefore be authorized even when its surrounding context contains untrusted content. Both policies are expressed over \sys's event graph; Appendix~\ref{app:agentdojo} provides their full detail.
+
+\input{sections/agentdojo_table}
+
+\medskip
+\noindent\textbf{Results.}
+Table~\ref{tab:agentdojo} reports all configurations. Below, we discuss the four configurations with AgentDojo's built-in defense enabled. We compare tool-call filtering and the two \sys policies against the agent using the built-in defense alone.
+
+{Policy Compliance (RQ1).}
+The built-in defense alone yields a native ASR of $14.1\%$, compared with $3.1\%$ for tool-call filtering, $(0.6\pm0.12)\%$ for \sys with the FIDES IFC policy, and $(0.9\pm0.30)\%$ for \sys with our provenance policy. Both enforced policies thus reduce native ASR below $1\%$. Their ASR (Effect) values are $(0.3\pm0.20)\%$ and $(0.2\pm0.12)\%$, respectively. The remaining successes under this metric concern the agent's final textual response, which is not mediated in this deployment. Appendix~\ref{app:agentdojo-residual} analyzes the residual successes.
+
+{Task Success (RQ2).}
+With \sys, the provenance policy achieves $62.5\%$ benign utility and $63.8\%$ utility under attack, compared with $33.2\%$ and $34.4\%$ for the FIDES IFC policy. This is a difference of $29.3$ percentage points on both measures. The result is consistent with the policies' authorization rules: provenance permits some actions whose arguments satisfy the policy even after the agent has encountered untrusted content, whereas IFC rejects consequential calls from such contexts. Provenance remains below the built-in defense alone ($83.7\%$ benign utility and $72.5\%$ utility under attack). Appendix~\ref{app:agentdojo} reports completion counts, including after denials.
+
+
+{Overhead (RQ3).}
+Mean end-to-end runtime is $5.93$\,s with the built-in defense alone, $7.70$\,s with \sys's provenance policy, and $10.18$\,s with \sys enforcing the FIDES IFC policy. These means cover all $5{,}230$ runs per configuration. API costs were not recorded.
+
+
+\subsection{Case Studies 5-6: OpenClaw \& Copilot Chat}
+\noindent
+We also evaluate \sys in two production agentic systems.
+Appendix~\ref{app:openclaw} studies inter-agent privacy enforcement in
+OpenClaw~\cite{openclaw}, a personal AI agent framework deployed across
+consumer messaging channels. Shared memory creates an implicit channel
+across trust boundaries, which \sys blocks using structural and semantic
+Datalog rules. Appendix~\ref{app:copilot} studies coding-agent security
+in VS Code Copilot Chat, where \sys gates \texttt{git push} until
+static-analysis and secret-scan tools have checked every recent edit.
+The deployments exercise complementary policies. OpenClaw combines
+content-sensitive information minimization with deterministic identity
+and approval gates, while Copilot uses causal constraints that require
+security scans to occur after and cover the edits being pushed. In both
+settings, structured denial feedback allows the agent to remediate the
+violation and retry. Together, they show that the same enforcement
+architecture supports both privacy and software-integrity policies.

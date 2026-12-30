@@ -1,5 +1,74 @@
+import Coder.System
+import Coder.Scope
+import Coder.ScopeStream
+import Coder.ScopeProducer
+import Coder.ScopeDispatch
+import Coder.ScopeCatalog
+import Coder.ScopeNavigation
+import Coder.ScopeActivity
+import Coder.ScopeAttach
+import Coder.ScopeTelemetry
+import Coder.ScopeHub
+import Coder.ScopeWorkspace
+import Coder.ScopeInspector
 import Coder.Release
+import Coder.ContextState
+import Coder.ContextPolicies
+import Coder.CoreContext
+import Coder.MemoryTrial
 import Coder.TraceDelta
+import Coder.Trajectory
+import Coder.TaskRegistry
+import Coder.EvidencePool
+import Coder.ControlPool
+import Coder.BuildReuse
+import Coder.UsageRepair
+import Coder.SchedulerRepair
+import Coder.ConfigMigration
+import Coder.Pareto
+import Coder.WorkPlanner
+import Coder.Sigil.Consistency
+import Coder.Sigil.Goal
+import Coder.Sigil.Compaction
+import Coder.Sigil.Replay
+import Coder.Sigil.Frames
+import Coder.Sigil.Full
+import Coder.Sigil.Loopback
+import Coder.Sigil.Recovery
+import Coder.Sigil.Tools
+import Coder.Sigil.Repair
+import Coder.Sigil.History
+import Coder.Sigil.Provider
+import Coder.Sigil.ToolCut
+import Coder.Sigil.Projection
+import Coder.Sigil.Steered
+import Coder.Sigil.Queue
+import Coder.Sigil.Disconnect
+import Coder.Sigil.Storage
+import Coder.Sigil.Intent
+import Coder.Sigil.Persistence
+import Coder.Sigil.Progress
+import Coder.Sigil.Joint
+import Coder.Sigil.Authority
+import Coder.Sigil.Workspace
+import Coder.Sigil.WorkspaceGuard
+import Coder.Sigil.Editor
+import Coder.Sigil.EditorGuard
+import Coder.Sigil.Standalone
+import Coder.Sigil.StandaloneGuard
+import Coder.Sigil.Protocol
+import Coder.Sigil.Wire
+import Coder.Sigil.TerminalAgent
+import Coder.Sigil.TerminalGuard
+import Coder.Sigil.Overhead
+import Coder.Sigil.Lease
+import Coder.Sigil.PublishCut
+import Coder.Sigil.Session
+import Coder.Sigil.Spending
+import Coder.Sigil.Hosts
+import Coder.Sigil.Manual
+import Coder.Sigil.ManualSession
+import Coder.Sigil.Checkpoint
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments
@@ -17,6 +86,13 @@ import Coder.Retention
 import Coder.Paste
 import Coder.Summary
 import Coder.Pricing
+import Coder.ProviderCache
+import Coder.CacheReplay
+import Coder.Adaptive
+import Coder.Continuation
+import Coder.CheckpointRisk
+import Coder.TierCrossing
+import Coder.WriteDefaults
 import Coder.SessionEconomics
 import Coder.Billing
 import Coder.Terminal
@@ -37,6 +113,8 @@ import Coder.Manual
 import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
+import Coder.SharedVoice
+import Coder.Voice
 import Coder.Login
 import Coder.Connection
 import Coder.Launch
@@ -46,6 +124,7 @@ import Coder.Binding
 import Coder.Startup
 import Coder.SessionFiles
 import Coder.Discovery
+import Coder.AgentPicker
 import Coder.Catalog
 import Coder.Design
 import Coder.Effort
@@ -54,77 +133,83 @@ import Coder.Effort
    checks the case inventory, order, multiplicity and all projected results. -/
 namespace Coder
 
-private def codes (s : String) : List Nat := s.toList.map Char.toNat
+@[coder_level 0] private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
-def imageOwners := Attachments.runs
+@[coder_level 2] def imageOwners := Attachments.runs
 def vimCounts := Vim.runs
-def progressNotes := Progress.requests
+@[coder_level 2] def progressNotes := Progress.requests
 def promptReload := PromptReload.runs
 def ptyGeometry := Terminal.ptyGeometry
 def hookLists := Hooks.runs
 def launchConflicts := Invocation.runs
-def bashGrants := BashGrants.runs
-def toolsRepair := BashGrants.repairRuns
-def toolsMenu := BashGrants.menuRuns
+@[coder_level 2] def bashGrants := BashGrants.runs
+@[coder_level 2] def toolsRepair := BashGrants.repairRuns
+@[coder_level 2] def toolsMenu := BashGrants.menuRuns
 def shellReadiness := Manual.readiness
 def choicePackets := Choice.packets
 def primaryChoice := Choice.runs
-def timedNotes := Progress.timed
-def uniqueUsage := Imports.runs
+@[coder_level 2] def timedNotes := Progress.timed
+@[coder_level 2] def uniqueUsage := Imports.runs
 def ignoredPaths := Worktree.runs
-def productRuns := Product.runs
-def terminalJourney := Product.Interactive.runs
+@[coder_level 4] def productRuns := Product.runs
+@[coder_level 4] def terminalJourney := Product.Interactive.runs
 def replyFaults := Faults.runs
 def heartbeatDeadlines := Retry.Heartbeat.runs
 def heartbeatRecovery := Retry.Heartbeat.recovery
-def retryLayers := Retry.runs
+@[coder_level 2] def retryLayers := Retry.runs
+@[coder_level 0] def fixtureOrder := EvidencePool.fixtureOrder
+@[coder_level 0] def evidencePool := EvidencePool.runs
+def controlPool := ControlPool.runs
 def folderTrust := Trust.runs
-def loginCallbacks := Login.runs
+@[coder_level 2] def loginCallbacks := Login.runs
 def conversionPairs := Connection.conversionRuns
-def terminalSwitch := Connection.terminalRuns
-def switchPrices := SessionEconomics.migration
-def providerSwitch := Connection.providerRuns
+def historyGuard := Connection.Continuity.runs
+@[coder_level 2] def agentPicker := AgentPicker.runs
+@[coder_level 3] def modelSwitch := Connection.Picker.runs
+@[coder_level 2] def terminalSwitch := Connection.terminalRuns
+@[coder_level 3] def switchPrices := SessionEconomics.migration
+@[coder_level 2] def providerSwitch := Connection.providerRuns
 def codexLifecycle := Login.Codex.lifecycle
 def codexLogin := Login.Codex.runs
-def sessionFiles := SessionFiles.runs
-def taskStart := Startup.taskRuns
-def traceResume := TraceDelta.resume
-def traceEdits := TraceDelta.edits
+@[coder_level 3] def sessionFiles := SessionFiles.runs
+@[coder_level 2] def taskStart := Startup.taskRuns
+@[coder_level 0] def traceResume := TraceDelta.resume
+@[coder_level 0] def traceEdits := TraceDelta.edits
 def sessionSelection := Selection.removals
 def sessionExports := Selection.exports
-def gcLocks := Retention.locks
+@[coder_level 2] def gcLocks := Retention.locks
 def gcTraces := Retention.traces
-def snapshotPath := Retention.snapshot
+@[coder_level 2] def snapshotPath := Retention.snapshot
 def pasteEdits := Paste.edits
 def pasteDispatch := Paste.dispatch
-def pasteDelivery := Paste.delivery
+@[coder_level 3] def pasteDelivery := Paste.delivery
 def summaryModes := Summary.modes
 def summaryText := Summary.streamed
-def thinkingFrames := Summary.thinkingFrames
-def activityRows := Terminal.activityRows
+@[coder_level 2] def thinkingFrames := Summary.thinkingFrames
+@[coder_level 0] def activityRows := Terminal.activityRows
 def activityDelay := Terminal.activityDelay
-def frameWrites := Terminal.frameWrites
-def scrollAnchor := Rendering.Scroll.runs
+@[coder_level 2] def frameWrites := Terminal.frameWrites
+@[coder_level 2] def scrollAnchor := Rendering.Scroll.runs
 def scrollNotices := Rendering.Scroll.notices
-def scrollRetention := Rendering.Scroll.retention
-def streamCache := Rendering.streamCache
-def previewHold := Rendering.previewHold
+@[coder_level 0] def scrollRetention := Rendering.Scroll.retention
+@[coder_level 2] def streamCache := Rendering.streamCache
+@[coder_level 2] def previewHold := Rendering.previewHold
 def contextGutter := Rendering.contextGutter
-def sessionEconomics :=
+@[coder_level 2] def sessionEconomics :=
   SessionEconomics.trace ++ SessionEconomics.ratios ++ SessionEconomics.display ++
   SessionEconomics.footerSamples ++ SessionEconomics.compactFooter
-def legacyLedger := SessionEconomics.legacyLedger
-def compactionTotals := SessionEconomics.compactionTotals
-def economicRecovery := SessionEconomics.recovery
-def summaryRecovery := SessionEconomics.summaryRecovery
-def summaryReplay := Billing.replayRows
-def summaryAdmission := Billing.admission
-def pendingBilling := Billing.pendingRows
-def forkBilling := Billing.forkRows
+@[coder_level 2] def legacyLedger := SessionEconomics.legacyLedger
+@[coder_level 2] def compactionTotals := SessionEconomics.compactionTotals
+@[coder_level 2] def economicRecovery := SessionEconomics.recovery
+@[coder_level 2] def summaryRecovery := SessionEconomics.summaryRecovery
+@[coder_level 3] def summaryReplay := Billing.replayRows
+@[coder_level 3] def summaryAdmission := Billing.admission
+@[coder_level 2] def pendingBilling := Billing.pendingRows
+@[coder_level 2] def forkBilling := Billing.forkRows
 def noticeRows := Rendering.noticeRows
 
 open Pricing in
-def cachePrices : List (List Nat) :=
+@[coder_level 3] def cachePrices : List (List Nat) :=
   let usage := fun read written extended => some (Counts.mk 10 read written extended)
   let flat : List Int := [10000,1000,1000,2000,10000]
   let credit : List Int := [10000,-9000,1000,2000,10000]
@@ -149,14 +234,14 @@ def cachePrices : List (List Nat) :=
   cases.zipIdx.map fun (row, i) => i :: row
 
 open Pricing in
-def catalogRates : List (List Nat) :=
+@[coder_level 0] def catalogRates : List (List Nat) :=
   let cases : List (Option (List Int)) :=
     [some [1,-1,1,2], some [1,0,-1,2], none, some [1,0,1,2]]
   cases.zipIdx.map fun (rates, i) => [i, (rates.any approved).toNat]
 
 open Accounting in
-def partialUsage : List (List Nat) :=
-  let exchange : List Call := [{}, pricedCall 50 0 4]
+@[coder_level 2] def partialUsage : List (List Nat) :=
+  let exchange : List Call := [{}, metered ⟨50,none,0,0,4,[10000,1000,12500,25000,50000]⟩]
   let first := exchange.foldl record {}
   let flags := exchange.map fun c => c.counted.toNat
   [row first ++ flags, row (exchange.foldl record first) ++ flags ++ flags]
@@ -164,14 +249,14 @@ def partialUsage : List (List Nat) :=
 open Accounting in
 def usageQuotes : List (List Nat) :=
   [40000000,1000000].map fun quote =>
-    row (record {} {pricedCall 1000 0 100 with quote}) ++ [quote]
+    row (record {} {metered ⟨1000,none,0,0,100,[10000,1000,12500,25000,50000]⟩ with quote}) ++ [quote]
 
 open Accounting in
 def roundedUsage : List (List Nat) :=
-  [row (record {} {input := 3, counted := true, charge := some (3 * 100)})]
+  [row (record {} (metered ⟨3,none,0,0,0,[100,10,125,250,500]⟩))]
 
 open Accounting in
-def usageReports : List (List Nat) :=
+@[coder_level 2] def usageReports : List (List Nat) :=
   let cases : List Call := [{counted := true, charge := some 0},
     {charge := some 420000000}, {input := 8, output := 2, counted := true},
     {input := 8}, {}]
@@ -211,7 +296,7 @@ def finder : List (List Nat) :=
     let selected := (candidate Char.isWhitespace left.toList [a.toList,b.toList] resolved).toNat
     [i, selected, selected, selected]
 
-def fileCompletion : List (List Nat) :=
+@[coder_level 0] def fileCompletion : List (List Nat) :=
   let names := ["tabbed\tname.png","linebreak\nname.png","unicode中文.png",
     "backslash\\name.png","quoted\"name.png","mixed'\"name.png","folder name/a@b.png",
     "mixed'\"name.png"]
@@ -224,7 +309,7 @@ def fileCompletion : List (List Nat) :=
     [1,1] ++ ('@' :: path).map Char.toNat
 
 open Draft in
-def busyDrops : List (List Nat) :=
+@[coder_level 2] def busyDrops : List (List Nat) :=
   let files := [Part.file 'f'.toNat, Part.file 's'.toNat]
   let busy := enter true files
   let sent := enter false (restore busy)
@@ -242,7 +327,7 @@ def attachmentLabels : List (List Nat) :=
     [size, (sent.outbound.filter image).length, (number == 1).toNat] ++ codes (label size)
 
 open Terminal in
-def splitReports : List (List Nat) :=
+@[coder_level 0] def splitReports : List (List Nat) :=
   let wires := [("\x1b[?997;2n",1), ("\x1b[?2031;2$y",4),
     ("\x1b]11;rgb:ffff/ffff/ffff\x1b\\",1), ("\x1b]11;rgb:0/0/0\x07",0)]
   wires.zipIdx.flatMap fun ((raw,v), index) =>
@@ -253,7 +338,7 @@ def splitReports : List (List Nat) :=
       [index,i,0] ++ events.flatMap reports ++ events.flatMap keys
 
 open Terminal in
-def pastedReports : List (List Nat) :=
+@[coder_level 0] def pastedReports : List (List Nat) :=
   let literal := "hello\x1b[?997;2n\x1b]11;rgb:f/f/f\x07\nworld"
   let wire := "\x1b[?2031;2$y\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b[200~" ++
     literal ++ "\x1b[201~\x1b[?997;1n!"
@@ -264,7 +349,7 @@ def pastedReports : List (List Nat) :=
       [(captures == [codes literal]).toNat] ++ events.flatMap keys
 
 open Terminal in
-def terminalKeys : List (List Nat) :=
+@[coder_level 0] def terminalKeys : List (List Nat) :=
   -- Key codes, modifiers, then the zero-based column and row of a mouse press.
   let events := [Event.reply 1, .keys [27,0,'界'.toNat,0,'p'.toNat,4,13,1],
     .keys [1003,2-1,3-1], .keys [127,0,1001,0,1002,4]]
@@ -302,7 +387,7 @@ def terminalModes : List (List Nat) :=
 
 
 open Agent Reply in
-def agentCases : List (Bool × Nat × List Reply) :=
+@[coder_level 0] def agentCases : List (Bool × Nat × List Reply) :=
   [(false, 1, [answer]),
    (true, 3, [empty, empty, answer]),
    (false, 4, [empty, empty, empty]),
@@ -314,13 +399,13 @@ def agentCases : List (Bool × Nat × List Reply) :=
    (true, 3, [bash, incomplete, bash]),
    (true, 6, [empty, empty, bash, empty, empty, answer])]
 
-def agent : List (List Nat) := agentCases.map fun (allow, limit, rs) =>
+@[coder_level 2] def agent : List (List Nat) := agentCases.map fun (allow, limit, rs) =>
   let exchanges := rs.map fun r => Design.Exchange.mk false (some r)
   let t := (exchanges.foldl (Design.step limit allow) (Design.start false)).turn
   [allow.toNat, limit] ++ rs.map (·.ctorIdx) ++ [t.status.ctorIdx, t.calls, t.tools, t.runs]
 
 open Journal in
-def recovery : List (List Nat) :=
+@[coder_level 2] def recovery : List (List Nat) :=
   let events : List Event := [.reserve, .launch, .resume false]
   let slot := events.foldl step {permission := true}
   let prior : Ledger := ⟨1, record {} false, 1⟩
@@ -337,7 +422,7 @@ def recovery : List (List Nat) :=
        s.totals.tools, s.totals.bash, s.replies + 1]
 
 open Playback in
-def playback : List (List Nat) :=
+@[coder_level 2] def playback : List (List Nat) :=
   let matrix := [none, some 0].flatMap fun start =>
     [none, some 0, some 1].flatMap fun stop =>
       [none, some 0, some 1].map fun name =>
@@ -349,7 +434,7 @@ def playback : List (List Nat) :=
     [i, results.length] ++ (List.replicate 3 [results.count 1, results.count 2]).flatten
 
 open Playback in
-def terminalPlayback : List (List Nat) :=
+@[coder_level 2] def terminalPlayback : List (List Nat) :=
   [some 0, none].zipIdx.map fun (id, i) =>
     let events := [Event.start ⟨1, id, 0⟩, .mark "interrupt", .mark "user",
       .start ⟨2, id, 0⟩, .output ⟨id, some 0, 2⟩]
@@ -365,7 +450,7 @@ def legacyPlayback : List (List Nat) :=
     i :: (List.replicate 3 [copies, copies, hits 1, hits 1, hits 2, hits 2]).flatten
 
 open Journal in
-def handoff : List (List Nat) :=
+@[coder_level 2] def handoff : List (List Nat) :=
   let prior : Ledger := ⟨1, record {} false, 1⟩
   let saved := recover prior (checkpoint prior [true])
   let completed := [Event.reserve, .launch, .record, .resume true].foldl step {permission := true}
@@ -379,7 +464,7 @@ def handoff : List (List Nat) :=
       (if first then [] else editor) ++ after 2 ++ [completed.executions, stopped.executions]
 
 open Playback in
-def journalFiles : List (List Nat) :=
+@[coder_level 2] def journalFiles : List (List Nat) :=
   let events := [Event.start ⟨1, none, 0⟩, .output ⟨none, none, 1⟩,
     .start ⟨2, none, 0⟩, .output ⟨none, none, 2⟩, .start ⟨3, none, 0⟩, .mark "interrupt"]
   let results := (events.foldl step {}).paired.map Prod.snd
@@ -387,25 +472,33 @@ def journalFiles : List (List Nat) :=
   let visible := results.filter (· == 1)
   [[visible.length, results.length - visible.length, visible.count 2, results.count 3]]
 
-def tls : List (List Nat) :=
+@[coder_level 3] def tls : List (List Nat) :=
   let s := Design.step 1 true (Design.start true) ⟨true, none⟩
   -- TLS record type 22 and handshake type 1, followed by a responsive /status.
   [List.replicate s.connection.attempts [22, 1] |>.flatten,
    [(s.connection.phase == .ready).toNat, s.turn.calls]]
 
-def fallback : List (List Nat) :=
+@[coder_level 2] def fallback : List (List Nat) :=
   let first := Transport.step (Transport.start none true) .submit
   let retry := Transport.step first .reject
   let second := Transport.step (Transport.step retry .answer) .submit
   -- GET on upgrade, POST otherwise.
   [[first, retry, second].map fun s => if s.phase == .socket then 0 else 1]
 
-def effort : List (List Nat) := (List.range 64).map Effort.casesFor
+def effort : List (List Nat) := (List.range (2 ^ Effort.ranks.length)).map Effort.casesFor
+
+def effortSources := Effort.sourceCases
+
+-- The listing, not the fitting rank, supplies the labels. Select the last menu entry.
+def effortPicker : List (List Nat) := [7,6,5].map fun count =>
+  let reported := List.range' 1 count
+  let menu := (Effort.resolve 1 {provider := some reported}).2
+  menu ++ [menu.getLast?.getD 0]
 
 end Coder
 
 open Coder.Startup in
-def Coder.startup : List (List Nat) :=
+@[coder_level 2] def Coder.startup : List (List Nat) :=
   [false, true].flatMap fun busy =>
   [false, true].flatMap fun valid =>
   [false, true].map fun json =>
@@ -415,7 +508,7 @@ def Coder.startup : List (List Nat) :=
      disk.diagnostic.toNat, (!disk.data).toNat]
 
 open Coder.Startup in
-def Coder.ownership : List (List Nat) :=
+@[coder_level 2] def Coder.ownership : List (List Nat) :=
   (List.range 4).flatMap fun i =>
   (List.range 4).map fun k =>
     let n := i + 1
@@ -468,7 +561,7 @@ def Coder.launch : List (List Nat) :=
     [((mode.map Mode.ctorIdx).getD 3), chat.toNat, task.toNat, (selected.map Session.id).getD 0]
 
 open Coder.Preferences in
-def Coder.preferences : List (List Nat) :=
+@[coder_level 2] def Coder.preferences : List (List Nat) :=
   [false, true].flatMap fun interactive =>
   [false, true].flatMap fun model =>
   [false, true].map fun effort =>
@@ -481,7 +574,7 @@ def Coder.preferences : List (List Nat) :=
      last.saved.model, last.saved.effort, next.model, next.effort]
 
 open Coder.Preferences in
-def Coder.choices : List (List Nat) :=
+@[coder_level 2] def Coder.choices : List (List Nat) :=
   let initial : State := {saved := ⟨0, 0⟩}
   let cases : List (Flags × Event) :=
     [(⟨some 1, none⟩, .chooseEffort 1), (⟨none, some 1⟩, .chooseModel 1)]
@@ -490,14 +583,14 @@ def Coder.choices : List (List Nat) :=
     [(active final).model, (active final).effort, final.saved.model, final.saved.effort]
 
 open Coder.Preferences in
-def Coder.refresh : List (List Nat) :=
+@[coder_level 2] def Coder.refresh : List (List Nat) :=
   let initial : State := {saved := ⟨0, 0⟩}
   let events := [Event.resume ⟨some 1, some 1⟩, .refresh initial.saved, .submit]
   let final := events.foldl step initial
   [[(active final).model, (active final).effort], [final.saved.model, final.saved.effort]]
 
 open Coder.Preferences Coder.Switch in
-def Coder.branch : List (List Nat) :=
+@[coder_level 3] def Coder.branch : List (List Nat) :=
   [false, true].flatMap fun fresh =>
   [false, true].flatMap fun populated =>
   [false, true].map fun overridden =>
@@ -509,7 +602,7 @@ def Coder.branch : List (List Nat) :=
      (active current).model, (active current).effort, current.saved.model, current.saved.effort]
 
 open Coder.Switch Coder.Agent in
-def Coder.budgets : List (List Nat) :=
+@[coder_level 3] def Coder.budgets : List (List Nat) :=
   [(2, some 1), (1, some 2), (1, none)].flatMap fun (prior, target) =>
   [none, some 1, some 2].map fun cli =>
     let budget := select ⟨cli, some prior⟩ target
@@ -517,7 +610,7 @@ def Coder.budgets : List (List Nat) :=
     [prior, target.getD 0, cli.getD 0, turn.calls, (turn.status == .exhausted).toNat]
 
 open Coder.Draft in
-def Coder.drafts : List (List Nat) :=
+@[coder_level 2] def Coder.drafts : List (List Nat) :=
   [false, true].flatMap fun shell =>
   [false, true].flatMap fun file =>
   [false, true].flatMap fun clip =>
@@ -581,7 +674,7 @@ def Coder.manual : List (List Nat) :=
      sent.toNat, sent.toNat, 0, followUp.toNat, (boundary == 1).toNat]
 
 open Coder.Steering in
-def Coder.steering : List (List Nat) :=
+@[coder_level 2] def Coder.steering : List (List Nat) :=
   -- Ordinary answer, tool, disconnect, two continuations, Escape or refusal.
   let cases : List (Nat × Nat) := (List.range 8).map (fun i => (i, 0)) ++
     [(7, 1), (5, 2), (7, 3), (7, 4), (5, 5)]
@@ -603,7 +696,7 @@ def Coder.steering : List (List Nat) :=
       (queued.flatMap fun i => [i, if automatic then 0 else 2]) ++ [checkpoints]
 
 open Coder.Agent Coder.Followup in
-def Coder.followups : List (List Nat) :=
+@[coder_level 3] def Coder.followups : List (List Nat) :=
   [1, 2, 3].flatMap fun limit =>
     [Reply.answer, .cutoff, .bash, .answer].zipIdx.map fun (first, kind) =>
       let cap := if kind == 3 then some 1 else none
@@ -634,7 +727,7 @@ def Coder.withdrawal : List (List Nat) :=
 
 def Coder.toolOutcomes := ToolResult.observed
 
-def Coder.toolPages := Pagination.observed
+@[coder_level 2] def Coder.toolPages := Pagination.observed
 
 def Coder.earlyReply := Framing.observed
 
@@ -676,7 +769,7 @@ open Compaction
 -- Responses, Chat Completions and Messages start with the same saved meter.
 -- A rejected summary, a missing quote and a malformed payload are distinct
 -- wire cases. Both an HTTP failure and a silent stream can end without a reply.
-def summaryCases : List (List Part) :=
+@[coder_level 0] def summaryCases : List (List Part) :=
   let rejected := Part.reply (some 2) false
   let missing := Part.reply none false
   let full := Part.reply (some 2) true
@@ -703,7 +796,7 @@ def priceCompaction : List (List Nat) :=
     [limit, limit + 1].map fun n => [i, n, (decide (n > limit)).toNat]
 
 -- Compare actual terminal cells after resolving global and per-model settings.
-def priceRuler : List (List Nat) :=
+@[coder_level 3] def priceRuler : List (List Nat) :=
   let cases : List (Nat × Bool × Option Nat) := [
     (16384, true, none), (16384, true, some 100000), (16384, true, some 450000),
     (16384, false, none), (0, true, none), (32768, true, none),
@@ -719,7 +812,7 @@ def priceRuler : List (List Nat) :=
 
 -- The narrow case uses abbreviated labels. A very early reserve
 -- moves usage to the right, preserving both values.
-def rulerLabels : List (List Nat) :=
+@[coder_level 3] def rulerLabels : List (List Nat) :=
   let cases : List (Nat × Bool × Option Nat) := [
     (16384, true, none), (16384, true, some 450000),
     (16384, false, none), (0, true, none), (16384, true, some 50000)]
@@ -736,10 +829,11 @@ def rulerLabels : List (List Nat) :=
         [i, width, used, 0, s.reserve, s.used]
 
 def sourceTrust := Catalog.trustCases
-def resolvedCatalog := Catalog.openai.map Catalog.resolution
-def windowRuler := ContextUI.windowCases
+@[coder_level 3] def resolvedCatalog := Catalog.openai.map Catalog.resolution
+@[coder_level 3] def windowRuler := ContextUI.windowCases
+def goalRule := ContextUI.goalCases
 
-def compaction : List (List Nat) :=
+@[coder_level 3] def compaction : List (List Nat) :=
   (List.range 3).flatMap fun api =>
     summaryCases.zipIdx.map fun (parts, i) =>
       let b := parts.foldl (step (some 2)) {meter := ⟨1, 1, some 71, 0, true⟩}
@@ -751,9 +845,12 @@ def compaction : List (List Nat) :=
       [api, i, b.attempts, sent.toNat, b.meter.calls - 1, archives, status, m.turns, m.calls,
        m.context.getD 0, m.known.toNat, m.subtotal]
 
+-- The same settlement model predicts the independent tool-free task runs.
+@[coder_level 3] def sigilWireSummaries := compaction
+
 -- These replies carry both token counts or neither. On disk an absent
 -- measurement is stored as zero, with usage_complete marking the gap.
-def unusable : List (List Nat) :=
+@[coder_level 3] def unusable : List (List Nat) :=
   (List.range 3).flatMap fun api =>
     [some 2, none, some 2].zipIdx.map fun (charge, i) =>
       let input := charge.map (fun _ => 18)
@@ -766,16 +863,16 @@ def unusable : List (List Nat) :=
 -- Message identifiers are the ordered labels captured in the next request.
 -- Each scenario begins after one main reply. A rejected HTTP request
 -- contributes no new model reply.
-private def historyRow (valid unchanged smaller : Bool) (old candidate : List Nat) : List Nat :=
+@[coder_level 2] private def historyRow (valid unchanged smaller : Bool) (old candidate : List Nat) : List Nat :=
   let b := step none {meter := ⟨1, 1, none, 0, true⟩} (.reply none valid)
   let m := account b.meter none (.main none)
   let archives := Compaction.replace b unchanged smaller [] [1]
   [m.turns, m.calls, archives.length] ++ Compaction.replace b unchanged smaller old candidate
 
-def overflow : List (List Nat) :=
+@[coder_level 2] def overflow : List (List Nat) :=
   [historyRow true true true [2, 1] [0, 1]]
 
-def discarded : List (List Nat) :=
+@[coder_level 2] def discarded : List (List Nat) :=
   [historyRow true false true [0] [3, 2],   -- concurrent edit
    historyRow false true true [1, 2] [4, 2], -- tool call
    historyRow false true true [1, 2] [5, 2], -- incomplete
@@ -786,19 +883,19 @@ end Coder
 namespace Coder
 open Pairs
 
-private def label : Journal.Slot → Nat
+@[coder_level 0] private def label : Journal.Slot → Nat
   | .saved => 1
   | .interrupted => 2
   | _ => 0
 
 -- Each identifier occurs once per user exchange. Read out in call order,
 -- regardless of the order in which results arrived.
-private def paired (mask : Nat) : List Journal.Slot :=
+@[coder_level 2] private def paired (mask : Nat) : List Journal.Slot :=
   let column := fun id =>
     (scan (exchange (mask.testBit id) ++ exchange (mask.testBit (id + 2)))).slots
   ((column 0).zip (column 1)).flatMap fun (a, b) => [a, b]
 
-def pairs : List (List Nat) :=
+@[coder_level 2] def pairs : List (List Nat) :=
   (List.range 3).flatMap fun api =>
     (List.range 16).map fun mask =>
       let slots := paired mask
@@ -807,18 +904,18 @@ def pairs : List (List Nat) :=
       [api, mask] ++ slots.map label ++ [note] ++ (slots.map reopen).map label ++
         [note, note, missing, 0]
 
-def pairEdits : List (List Nat) :=
+@[coder_level 2] def pairEdits : List (List Nat) :=
   (List.range 3).map fun api =>
     let slots := (paired 2).take 2
     [api] ++ slots.map label ++ [(slots.contains .interrupted).toNat]
 
-def legacyRepair : List (List Nat) :=
+@[coder_level 2] def legacyRepair : List (List Nat) :=
   let s := scan (exchange false)
   let count := s.slots.count .interrupted
   let m := Compaction.account ⟨1, 1, none, 0, true⟩ (some 1) (.main (some 100))
   [[count, (count > 0 : Bool).toNat, 0, 0, m.calls, 11 + m.context.getD 0]]
 
-def duplicateCalls : List (List Nat) :=
+@[coder_level 3] def duplicateCalls : List (List Nat) :=
   (List.range 3).map fun api =>
     let m := Compaction.account ⟨0, 0, none, 0, true⟩ (some 2) (.main (some 18))
     let calls := Pairs.dispatch [] [0, 0]
@@ -827,14 +924,14 @@ def duplicateCalls : List (List Nat) :=
 
 -- A completed old batch, a new task, then parallel native calls. The first
 -- assistant boundary is eligible. Result rows and continuations are not.
-private def nativeBoundary (pending result assistant continuation : Bool) : Boundary
+@[coder_level 0] private def nativeBoundary (pending result assistant continuation : Bool) : Boundary
   | .pending => pending
   | .result => result
   | .user => false
   | .assistant => assistant
   | .continuation => continuation
 
-def toolGroups : List (List Nat) :=
+@[coder_level 2] def toolGroups : List (List Nat) :=
   (List.range 3).flatMap fun api =>
     (List.range 5).map fun scenario =>
       let duplicate := scenario == 4

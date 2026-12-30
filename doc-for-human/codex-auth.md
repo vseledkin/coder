@@ -8,7 +8,7 @@ The [model picker](models.md#which-models-appear-in-the-picker) and
 `coder --auth codex models` use the linked workspace's visible models.
 The Codex service filters this list by client version. Coder identifies
 itself as `coder` and sends a fixed Codex compatibility version
-(`0.177.4`) only when listing models.
+(`0.180.0`) only when listing models.
 
 ## Sign-in
 
@@ -75,13 +75,6 @@ managed authentication settings and token refresh, Coder asks the local
 using its legacy `getAuthStatus` method. See OpenAI's
 [authentication guide](https://learn.chatgpt.com/docs/auth) for storage
 options and shared session behavior.
-
-## Verification
-
-The [Lean model](../verification/Coder/Login.lean) covers sign-in outcomes,
-source selection and cleanup. The [CLI tests](../tests/cli/codex.rs)
-compare 8 sign-in cases and 12 lifecycle cases with Lean. The remote
-OAuth service and OS keyring are outside the model.
 
 ---
 

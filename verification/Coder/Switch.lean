@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Preferences
 import Coder.Agent
 
@@ -7,9 +8,9 @@ import Coder.Agent
 namespace Coder.Switch
 open Preferences
 
-inductive Command | fork | fresh
+@[coder_level 0] inductive Command | fork | fresh
 
-structure Destination where
+@[coder_level 1] structure Destination where
   created : Bool
   current : State
 
@@ -19,7 +20,7 @@ def move (parent : State) (defaults : Settings) (launch : Flags) : Command → D
     else ⟨true, {parent with flags := {}}⟩
   | .fresh => ⟨true, {saved := active {saved := defaults, flags := launch}}⟩
 
-theorem empty_stays (s : State) (d : Settings) (f : Flags) (empty : s.messages = 0) :
+@[coder_level 1] theorem empty_stays (s : State) (d : Settings) (f : Flags) (empty : s.messages = 0) :
     move s d f .fork = ⟨false, s⟩ := by
   simp [move, empty]
 
@@ -30,13 +31,13 @@ theorem fork_inherits (s : State) (d : Settings) (f : Flags) (used : s.messages 
   simp [move, used, active]
 
 -- A later resume of the branch cannot resurrect the parent's temporary flags.
-theorem branch_history (s : State) (d : Settings) (f : Flags) (used : s.messages ≠ 0)
+@[coder_level 3] theorem branch_history (s : State) (d : Settings) (f : Flags) (used : s.messages ≠ 0)
     (events : List Event) :
     let branch := (move s d f .fork).current
     active (step (events.foldl step branch) (.resume {})) = events.foldl persist s.saved := by
   simp [move, used, reopen]
 
-theorem clean_start (s : State) (d : Settings) (f : Flags) :
+@[coder_level 1] theorem clean_start (s : State) (d : Settings) (f : Flags) :
     let dest := move s d f .fresh
     dest.created = true ∧ dest.current.messages = 0 ∧
     dest.current.saved = active {saved := d, flags := f} := by
@@ -44,15 +45,15 @@ theorem clean_start (s : State) (d : Settings) (f : Flags) :
 
 -- The old cap is replaced on a session switch. An explicit command-line
 -- limit applies to every prompt in this process.
-structure Budget where
+@[coder_level 0] structure Budget where
   cli : Option Nat
   saved : Option Nat
 
-def select (b : Budget) (target : Option Nat) : Budget := {b with saved := target}
+@[coder_level 0] def select (b : Budget) (target : Option Nat) : Budget := {b with saved := target}
 
-def limit (b : Budget) := b.cli.getD (b.saved.getD 4294967295)
+@[coder_level 1] def limit (b : Budget) := b.cli.getD (b.saved.getD 4294967295)
 
-theorem selected_bound (b : Budget) (target : Option Nat) (allow : Bool)
+@[coder_level 3] theorem selected_bound (b : Budget) (target : Option Nat) (allow : Bool)
     (replies : List Agent.Reply) :
     (Agent.run (limit (select b target)) allow replies).calls ≤
       b.cli.getD (target.getD 4294967295) :=

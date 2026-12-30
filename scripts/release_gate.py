@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import plistlib
 import re
 import subprocess
 import sys
@@ -16,7 +17,6 @@ from verify_release import InvalidArchive, require, verify
 REPO = "vseledkin/coder"
 TARGETS = (
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
 )
@@ -169,12 +169,21 @@ def check_platform(archive, binary, target, tag, sha, team):
         require(re.fullmatch("[A-Z0-9]{10}", team), "Expected a local Apple Team ID")
         requirement = (
             "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
-            f'and certificate leaf[subject.OU] = "{team}" and identifier "com.vseledkin.coder" '
+            f'and certificate leaf[subject.OU] = "{team}" and identifier "com.vseledkin.{binary.name}" '
             "and notarized"
         )
         run(
             "/usr/bin/codesign", "--verify", "--strict", "--check-notarization", "-R=" + requirement, binary
         )
+        if binary.name == "coder-voice":
+            raw = run("/usr/bin/codesign", "-d", "--entitlements", "-", binary)
+            try:
+                rights = plistlib.loads(raw)
+            except (plistlib.InvalidFileException, ValueError) as error:
+                raise InvalidArchive("Unreadable voice entitlements") from error
+            require(isinstance(rights, dict) and list(rights) == ["com.apple.security.device.audio-input"]
+                    and rights["com.apple.security.device.audio-input"] is True,
+                    "Unexpected voice entitlements")
         details = subprocess.run(
             ["/usr/bin/codesign", "-dv", "--verbose=4", binary], check=True, capture_output=True, timeout=30
         ).stderr
@@ -208,12 +217,14 @@ def digest(path):
 def check_draft(args):
     version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Only stable versions are supported")
+    require(tomllib.loads(Path("voice/Cargo.toml").read_text())["package"]["version"] == version,
+            "CLI and voice versions must match")
     tag = "v" + version
     check_protection()
     obj = check_revision(tag, args.commit)
     names = {f"coder-{version}-{target}.tar.gz": target for target in TARGETS}
     files = set(names) | {name + ".sha256" for name in names}
-    require({p.name for p in args.assets.iterdir()} == files, "Stage exactly four archives and sidecars")
+    require({p.name for p in args.assets.iterdir()} == files, "Stage exactly three archives and sidecars")
     require(all(p.is_file() and not p.is_symlink() for p in args.assets.iterdir()), "Nonregular asset")
     expected = {name: digest(args.assets / name) for name in sorted(files)}
     endpoint = f"releases/{args.draft}"
@@ -240,18 +251,24 @@ def check_draft(args):
         for name, target in names.items():
             archive = root / name
             # Never execute downloaded code or extract member-controlled paths.
-            binary = root / "coder"
+            binaries = (root / "coder", root / "coder-voice")
             with tarfile.open(archive, "r:gz") as tar:
-                member = tar.getmember(name.removesuffix(".tar.gz") + "/coder")
-                require(
-                    member.isreg() and not member.issparse() and 0 < member.size <= 256 * 1024**2,
-                    "Unexpected executable entry",
-                )
-                with tar.extractfile(member) as src:
-                    binary.write_bytes(src.read())
-            verify(archive, target, binary, args.licenses / f"licenses-{target}.txt")
-            binary.chmod(0o700)
-            check_platform(archive, binary, target, tag, args.commit, args.team)
+                for binary in binaries:
+                    try:
+                        member = tar.getmember(name.removesuffix(".tar.gz") + "/" + binary.name)
+                    except KeyError as error:
+                        raise InvalidArchive("Missing executable") from error
+                    require(
+                        member.isreg() and not member.issparse() and 0 < member.size <= 256 * 1024**2,
+                        "Unexpected executable entry",
+                    )
+                    with tar.extractfile(member) as src:
+                        binary.write_bytes(src.read())
+                    binary.chmod(0o700)
+            verify(archive, target, *binaries, args.licenses / f"licenses-{target}.txt")
+            # A Linux attestation covers the whole archive. Apple signs each executable.
+            for binary in binaries if target.endswith("apple-darwin") else binaries[:1]:
+                check_platform(archive, binary, target, tag, args.commit, args.team)
     current = api(endpoint)
     validate_assets(current, tag, expected)
     require(

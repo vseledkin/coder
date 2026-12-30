@@ -1,0 +1,34 @@
+sigil 0
+
+agent Analyst {
+    input doc : Document
+    output notes : Findings
+    needs model
+
+    node ask : Ask { role = host.worker, context = input.doc, schema = Findings }
+
+    start       -> ask
+    ask.replied -> success(notes = ask.reply)
+}
+
+agent Brief {
+    input packet : Packet
+    output report : Report
+    needs model, sources.read, sources.validate
+
+    node read     : ReadPacket { packet = input.packet, limit = 8 }
+    node analyze  : Parallel { agent = Analyst, doc = each(read.docs), width = 2 }
+    node join     : JoinAll { group = analyze.group, order = input_order }
+    node write    : Ask { role = host.writer, context = join.notes, schema = Report }
+    node validate : ValidateReferences { report = write.reply, docs = read.docs }
+
+    start             -> read
+    read.empty        -> fail NoSources
+    read.ready        -> analyze
+    analyze.started   -> join
+    join.failed       -> fail IncompletePacket
+    join.completed    -> write
+    write.replied     -> validate
+    validate.invalid  -> fail InvalidReferences
+    validate.passed   -> success(report = write.reply)
+}

@@ -1,6 +1,21 @@
 # Coder changelog
 
-## 0.1.2 (unreleased)
+## 0.1.3 (unreleased)
+
+- Install `coder` and `coder-voice` together. Use `/voice` for editable local
+  dictation with noise suppression, spoken commands and one shared helper.
+- Set a persistent `/goal`, pause or resume it, and track its token budget.
+  Stop and clear actions stay bound to the goal visible when requested.
+- Choose models across saved connections and sign in through Google Antigravity.
+- Preserve reported usage across failed requests, retries and session recovery.
+- Run experimental Sigil workflows. To watch a session live, build
+  [Coder Scope](doc-for-human/coder-scope.md) from source. The experimental
+  viewer is excluded from the 0.1.3 archives and Homebrew package.
+
+See the [0.1.3 release notes](doc-for-human/releases/0.1.3.md) for upgrade
+instructions, supported platforms, model sizes and shortcut behavior.
+
+## 0.1.2 (2026-12-20)
 
 ### Read earlier messages while Coder works
 

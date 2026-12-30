@@ -8,7 +8,7 @@ use crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
 use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, style::Modifier};
 use std::sync::{atomic::AtomicBool, mpsc};
 
-fn draw(screen: &mut Screen, w: u16, h: u16) -> Buffer {
+pub(super) fn draw(screen: &mut Screen, w: u16, h: u16) -> Buffer {
     // Existing layout snapshots inspect the settled view. Timing tests below
     // drive the same refresh and paint operations at explicit boundaries.
     let now = std::time::Instant::now();
@@ -57,11 +57,15 @@ fn welcome_and_shortcuts_fit_each_terminal_width() {
             assert!(start[0].starts_with("  Coder  v"));
             assert_eq!(start[20], "› Ask anything · / commands · @");
             assert_eq!(start[21], "  files");
-            assert_eq!(start[23], "  gpt-6.3-astra · high");
+            // The permission takes priority over the end of a long model label.
+            assert_eq!(start[23], "  gpt-6.3-astra · h…  bash off");
         } else {
             assert!(start[0].starts_with("  Coder  v"));
             assert_eq!(start[21], "› Ask anything · / commands · @ files");
-            assert_eq!(start[23], "  gpt-6.3-astra · high   ? for shortcuts");
+            let left = "  gpt-6.3-astra · high   ? for shortcuts";
+            let right = "voice off   bash off";
+            let room = usize::from(width) - 2 - right.len();
+            assert_eq!(start[23], format!("{left:<room$}{right}"));
         }
         press(&mut s, K::Char('?'), M::NONE);
         let help = lines(&draw(&mut s, width, 24));
@@ -2227,17 +2231,19 @@ fn manual_shell_output_is_visible_without_expanding_the_model_commands() {
 #[test]
 fn reasoning_picker_shows_on_only_for_a_toggle() {
     let mut screen = Screen::default();
-    screen.status.efforts = Some(vec!["none", "high"]);
+    screen.status.efforts.levels = vec!["none".into(), "high".into()];
     screen.insert("/effort o");
     assert_eq!(screen.choices(), ["/effort off", "/effort on"]);
-    screen.status.efforts = Some(vec!["none", "low", "high"]);
+    screen.status.efforts.levels = vec!["none".into(), "low".into(), "high".into()];
     assert_eq!(screen.choices(), ["/effort off"]);
-    screen.status.efforts = Some(vec![]);
+    screen.status.efforts.levels.clear();
     assert!(screen.choices().is_empty());
 }
 
 mod attachments;
 mod context;
+mod goal;
+mod guides;
 mod wrapping;
 
 #[test]
@@ -2513,6 +2519,62 @@ fn notices_keep_their_turn_and_copy_boundaries_across_reflow() {
 }
 
 #[test]
+fn voice_status_precedes_bash_and_tracks_the_session() {
+    use super::voice::Phase;
+    let mut rows = Vec::new();
+    for theme in ["dark", "light"] {
+        let mut s = Screen {
+            theme: super::Theme::new(theme),
+            ..Screen::default()
+        };
+        s.status.model = "model · high".into();
+        s.status.shell_dir = Some("/tmp".into());
+        s.status.cost = Some("$0.95".into());
+        for (phase, label, color) in [
+            (Phase::Off, "voice off", s.theme.dim),
+            (Phase::Ready, "voice on", s.theme.ok),
+            (Phase::Muted, "voice muted", s.theme.warning),
+            (Phase::Ready, "voice on", s.theme.ok),
+        ] {
+            match (s.voice.phase, phase) {
+                (Phase::Ready, Phase::Muted) => s.voice_command("mute"),
+                (Phase::Muted, Phase::Ready) => s.voice_command("unmute"),
+                _ => s.voice.phase = phase,
+            }
+            // Too narrow for the shortcut hint, but the state still fits.
+            let buf = draw(&mut s, 60, 24);
+            let line = &lines(&buf)[23];
+            let (before, status) = line.split_once("voice ").unwrap();
+            let (word, _) = status.split_once("   bash on   $0.95").unwrap();
+            let start = before.chars().count();
+            let cells = &buf.content[23 * 60 + start..][..label.len()];
+            assert!(line.starts_with("  model · high"));
+            assert!(line.ends_with(&format!("{label}   bash on   $0.95")));
+            // An active permission has the same color as active voice.
+            let at = line.chars().count() - "bash on   $0.95".len();
+            let bash = &buf.content[23 * 60 + at..][.."bash on".len()];
+            assert!(bash.iter().all(|cell| cell.fg == s.theme.ok));
+            let mut row = vec![u32::from(cells.iter().all(|cell| cell.fg == color))];
+            row.extend(word.chars().map(u32::from));
+            rows.push(row);
+            s.status.shell_dir = None;
+            let buf = draw(&mut s, 100, 24);
+            let line = &lines(&buf)[23];
+            assert!(line.ends_with(&format!("{label}   bash off   $0.95")));
+            let at = line.chars().count() - "bash off   $0.95".len();
+            let bash = &buf.content[23 * 100 + at..][.."bash off".len()];
+            assert!(bash.iter().all(|cell| cell.fg == s.theme.dim));
+            // Another agent's permission is not ours to report.
+            s.status.antigravity = Some("model".into());
+            assert!(!lines(&draw(&mut s, 100, 24))[23].contains("bash"));
+            s.status.antigravity = None;
+            s.status.shell_dir = Some("/tmp".into());
+        }
+    }
+    crate::receipts::observe("voiceStatus.json", &rows);
+}
+
+#[test]
 fn session_economics_show_cache_and_recorded_costs() {
     use crate::{auth::Store, usage::Meter};
     use serde_json::json;
@@ -2568,7 +2630,7 @@ fn session_economics_show_cache_and_recorded_costs() {
         assert_eq!(line.width(), usize::from(width) - 2);
         if width >= 90 {
             assert!(line.starts_with("  fixture   ? for shortcuts"));
-            assert!(line.ends_with("Cache-read ratio 53.3% · $0.95"));
+            assert!(line.ends_with("cache: 53.3% · $0.95"));
         }
     }
     // First attempt was billed but failed. Only the second installed a summary.
@@ -2635,10 +2697,14 @@ fn session_economics_show_cache_and_recorded_costs() {
     screen.status.model = "model · high".into();
     for bash in [false, true] {
         screen.status.shell_dir = bash.then(|| home.path().into());
-        for width in [12, 40, 54, 100] {
+        for width in [12, 40, 60, 61, 100] {
             let footer = &lines(&draw(&mut screen, width, 24))[23];
             assert!(footer.ends_with("$0.95"));
-            assert_eq!(footer.contains("Bash"), bash);
+            assert_eq!(
+                footer.contains("bash on") || footer.starts_with("bash "),
+                bash
+            );
+            assert_eq!(footer.contains("bash off"), !bash && width > 12);
             assert!(!footer.contains("Est. "));
             rows.push(notice(footer));
         }
@@ -2647,7 +2713,7 @@ fn session_economics_show_cache_and_recorded_costs() {
     screen.status.shell_dir = Some(home.path().into());
     screen.status.cost = Some("≈$0.95".into());
     screen.status.budget = Some(astra_budget(970_000));
-    for width in [12, 16, 17, 24, 25, 28, 31, 44, 92] {
+    for width in [12, 16, 17, 19, 20, 21, 28, 31, 44, 92] {
         let buf = draw(&mut screen, width, 10);
         let frame = lines(&buf);
         let footer = &frame[9];
@@ -2657,13 +2723,18 @@ fn session_economics_show_cache_and_recorded_costs() {
             .unwrap()
             + 1;
         assert_eq!(end, (width - 2).max(11));
-        assert!(footer.contains("Bash"), "{width}: {footer}");
+        assert!(footer.contains("bash"), "{width}: {footer}");
         assert!(footer.ends_with("≈$0.95"), "{width}: {footer}");
+        let shell = screen.status.shell_dir.take();
+        let off = lines(&draw(&mut screen, width, 10)).remove(9);
+        assert!(off.ends_with("≈$0.95") && !off.contains("bash on"), "{off}");
+        screen.status.shell_dir = shell;
         rows.push(vec![
             width.into(),
             end.into(),
-            u64::from(footer.contains("Bash")),
-            u64::from(footer.contains("Bash enabled")),
+            u64::from(footer.contains("bash")),
+            u64::from(footer.contains("bash on")),
+            u64::from(off.contains("bash off")),
         ]);
     }
     crate::receipts::observe("sessionEconomics.json", &rows);

@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Journal
 
 namespace Coder.Pairs
@@ -5,7 +6,7 @@ open Journal (Slot)
 
 -- Project the transcript onto one call identifier. Other identifiers can
 -- interleave arbitrarily. The right fold sees each later result first.
-inductive Event | prompt | call | result
+@[coder_level 0] inductive Event | prompt | call | result
   deriving DecidableEq
 
 structure Scan where
@@ -31,7 +32,7 @@ theorem slot_count (xs : List Event) : (scan xs).slots.length = xs.count .call :
   | cons e xs ih => cases e <;> simp [scan, step] at ih ⊢ <;> exact ih
 
 -- A result is matched once, still available, or discarded at a prompt.
-theorem conservation (xs : List Event) :
+@[coder_level 2] theorem conservation (xs : List Event) :
     (scan xs).slots.count .saved + (scan xs).available + (scan xs).discarded =
       xs.count .result := by
   induction xs with
@@ -49,10 +50,10 @@ theorem matched (xs : List Event) :
     (scan (.call :: .result :: xs)).slots = .saved :: (scan xs).slots := by
   simp [scan, step, resume, Journal.step]
 
-def exchange (saved : Bool) : List Event :=
+@[coder_level 0] def exchange (saved : Bool) : List Event :=
   [.prompt, .call] ++ if saved then [.result] else []
 
-theorem repeated (flags : List Bool) :
+@[coder_level 2] theorem repeated (flags : List Bool) :
     let s := scan (flags.flatMap exchange)
     s.available = 0 ∧ s.slots = flags.map resume := by
   induction flags with
@@ -64,7 +65,7 @@ theorem repeated (flags : List Bool) :
 def reopen (slot : Slot) : Slot :=
   (Journal.step {slot, permission := false} (.resume true)).slot
 
-theorem idempotent (xs : List Event) :
+@[coder_level 3] theorem idempotent (xs : List Event) :
     (scan xs).slots.map reopen = (scan xs).slots := by
   induction xs with
   | nil => rfl
@@ -74,7 +75,7 @@ theorem idempotent (xs : List Event) :
     rw [ih]
     cases decide ((xs.foldr step {}).available > 0) <;> exact ⟨rfl, rfl⟩
 
-theorem no_launch (flag grant : Bool) (n : Nat) (events : List Journal.Event) :
+@[coder_level 2] theorem no_launch (flag grant : Bool) (n : Nat) (events : List Journal.Event) :
     let s : Journal.State := {slot := resume flag, permission := grant, executions := n}
     (events.foldl Journal.step s).executions = n := by
   induction events generalizing grant with
@@ -92,31 +93,31 @@ theorem reject_duplicate (seen calls : List Nat) (id : Nat) (h : id ∈ seen) :
   exact fun _ _ _ => ⟨id, h, fun ne => False.elim (ne rfl)⟩
 
 -- Candidate boundaries within the token budget, in chronological order.
-inductive Field | pending | result | user | assistant | continuation
-def fields : List Field := [.pending, .result, .user, .assistant, .continuation]
-def Field.name : Field → String
+@[coder_level 0] inductive Field | pending | result | user | assistant | continuation
+@[coder_level 0] def fields : List Field := [.pending, .result, .user, .assistant, .continuation]
+@[coder_level 0] def Field.name : Field → String
   | .pending => "pending"
   | .result => "result"
   | .user => "user"
   | .assistant => "assistant"
   | .continuation => "continuation"
 
-inductive Expr
+@[coder_level 0] inductive Expr
   | pos (field : Field)
   | neg (field : Field)
   | both (a b : Expr)
   | either (a b : Expr)
 
-abbrev Boundary := Field → Bool
+@[coder_level 0] abbrev Boundary := Field → Bool
 
-def Expr.eval (env : Boundary) : Expr → Bool
+@[coder_level 0] def Expr.eval (env : Boundary) : Expr → Bool
   | .pos f => env f
   | .neg f => !env f
   | .both a b => a.eval env && b.eval env
   | .either a b => a.eval env || b.eval env
 
 -- Disjunction is parenthesized because Rust gives && higher precedence.
-def Expr.rust : Expr → String
+@[coder_level 0] def Expr.rust : Expr → String
   | .pos f => f.name
   | .neg f => "!" ++ f.name
   | .both a b => a.rust ++ " && " ++ b.rust
@@ -126,7 +127,7 @@ def rule : Expr :=
   .both (.both (.neg .pending) (.neg .result))
     (.either (.pos .user) (.both (.pos .assistant) (.neg .continuation)))
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "//! Native transcript cut policy checked against Coder.Pairs in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\npub(super) fn eligible(\n" ++
   String.join (fields.map fun f => "    " ++ f.name ++ ": bool,\n") ++

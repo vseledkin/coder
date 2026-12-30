@@ -1,0 +1,11 @@
+sigil 0
+
+// A pure node: no host grant or provider required.
+agent Echo {
+    input text : Text
+    output text : Text
+    node copy : Identity { value = input.text }
+
+    start -> copy
+    copy.done -> success(text = copy.value)
+}

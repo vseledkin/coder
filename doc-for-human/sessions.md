@@ -24,6 +24,16 @@ it later. If another process removed the conversation, Coder keeps the
 draft in a new session and waits for you to send it. Each process keeps
 its own Bash permission.
 
+A [pause or clear](terminal.md#work-toward-a-goal) sent for an active run
+is not a draft. If the session is busy, removed or cannot reload its
+configuration, Coder drops that command. Check which chat is open and
+read `/goal` before submitting a new command.
+
+A [model picker selection](models.md#which-models-appear-in-the-picker) is
+not a draft. If Coder cannot reclaim the chat or reload its configuration,
+check which chat is open and choose the model again with Alt+P. Review any
+unsent text before pressing Enter.
+
 ## Find the right session
 
 The session list and `-c` skip empty chats and include untitled conversations.
@@ -51,8 +61,9 @@ and rejects an explicit `--auth` override.
 
 ## Switch providers without starting over
 
-In full-screen chat, use `/provider` to choose the current default or a
-saved connection. Use `/login` if you need a new credential. For an existing
+In full-screen chat, use [the model picker](models.md#which-models-appear-in-the-picker)
+to select a model and connection together, or `/provider` to choose the current
+default or a saved connection. Use `/login` if you need a new credential. For an existing
 conversation, select **Switch and keep history** to confirm. Esc keeps the
 current connection. It does not undo a key or default you already saved.
 Check `/status` before sending the next message.
@@ -71,14 +82,27 @@ not authorize the new connection.
 
 **Future requests can share the conversation with the new provider**, including
 prior messages, images and tool output. Use `/new` instead to start without
-history. Coder converts the transcript locally when moving between APIs,
+history. A model change on the same connection and API normally keeps the
+existing format. A smaller context window can require compaction. When
+changing connections or switching APIs, Coder converts the transcript locally,
 keeps tool calls paired with results, and only carries portable message data.
+Coder checks the converted text, including its own compaction summary, and
+the order and IDs of calls and results before saving. If the check fails,
+the switch stops. Conversion itself does not ask a model to summarize or
+send the conversation to the destination.
 Encrypted compaction records, reasoning, provider IDs, annotations and unknown
 record types stay behind even between providers using the same API. An image
-that requires a provider file handle is replaced with an omission note. Session usage totals carry over;
+that requires a provider file handle is replaced with an omission note.
+Switching back does not restore omitted records. Use `/fork` before switching
+if you need to keep the original conversation intact. Session usage totals carry over;
 the new provider gets a fresh request UUID.
 
 ## Remember or revoke Bash access
+
+This section describes **native** terminal grants. A [Sigil terminal agent](sigil.md#terminal-agents)
+uses temporary authority and does not persist menu choices or inherit a
+native grant. A tool-free graph resume does not revoke a native grant unless
+you explicitly pass `--no-bash`.
 
 In an idle full-screen chat, type `/tools`, select **Enable Bash** or
 **Disable Bash** with the arrow keys, and press Enter. Esc keeps the current
@@ -90,8 +114,8 @@ folder and select **Disable Bash** again before closing the chat.
 An interactive terminal chat remembers this choice just like `--allow-bash`
 or `--no-bash`. If you open a print-mode session in the full-screen UI, the
 menu changes access only while that session is open.
-`-c`, `--resume ID`, the picker and `/resume` restore it. Look for **Bash
-enabled** in the footer. Shell commands run as you, without a sandbox.
+`-c`, `--resume ID`, the picker and `/resume` restore it. Look for a green **bash
+on** in the footer; `bash off` means the model has no shell access. Shell commands run as you, without a sandbox.
 
 ```sh
 coder --resume ID --allow-bash  # enable and remember for this chat
@@ -140,7 +164,7 @@ A branch keeps the full single-line title, including names longer than
 80 characters. Forking it again keeps a single `(branch)` suffix.
 When forking an edited transcript, Coder keeps the objects in a bare list
 or in `items`. An unreadable JSON structure produces an empty branch
-transcript. Rust stats exclude the duplicated portion of a fork's journal.
+transcript. `coder stats` excludes the duplicated portion of a fork's journal.
 
 ## Rewind a turn
 

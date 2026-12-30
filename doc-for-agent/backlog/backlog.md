@@ -9,6 +9,9 @@ reordering items. When closing an item, check its box and append the
 commit and verification evidence. Open boxes include missing evidence
 as well as confirmed defects.
 
+The [whole-system Lean plan](lean-system-plan.md) is paused. Its numbered
+proof milestones are tracked separately from the `CODER-NNN` items below.
+
 ## P0 · Extend the integrated Lean product model
 
 [Product.lean](../../verification/Coder/Product.lean) follows one
@@ -66,7 +69,7 @@ Lean prediction with an observed run through the relevant product interface.
 - [ ] **CODER-012** — Map every in-scope Freehand requirement to its Coder
   implementation, test and Lean evidence where available. Record omissions
   and intentional differences explicitly. Start with the
-  [comparison suites](../../doc-for-human/parity-tests.md).
+  [comparison suites](../parity-tests.md).
 - [x] **CODER-013** — Add continuous integration for both Make commands
   below. Demonstrate an isolated model run without Cargo, a passing
   conformance run and a failing run for a changed prediction. Report
@@ -79,7 +82,7 @@ Lean prediction with an observed run through the relevant product interface.
   dependencies are available. Report native and Docker results separately
   and distinguish a skipped environment from a pass. See the
   [Make targets](../../Makefile).
-- [ ] **CODER-015** — Cross-reference the 125 baseline [Freehand defects](../../freehand-bugs.md)
+- [ ] **CODER-015** — Cross-reference the 125 baseline [Freehand defects](https://github.com/vseledkin/coder/blob/aa29271d58f0120cc1131a4bab7147b9df7566a8/freehand-bugs.md)
   with Coder regression tests. Add missing cases and record why Coder
   deliberately differs from the reference for each defect.
 
@@ -100,6 +103,11 @@ Lean prediction with an observed run through the relevant product interface.
 - [ ] **CODER-019** — Validate Harbor on additional task images. Record the
   image, execution user, task result, stop reason and usage. The seven
   existing scenarios establish behavior in the tested environments only.
+- [ ] **CODER-023** — Voice input release. Ship `coder-voice` in release
+  archives and the Homebrew formula with its license notices, build it in
+  CI, confirm the macOS microphone entitlement on a signed build, publish
+  the `models-v1` model asset and measure q5_0 latency and accuracy on
+  macOS and CPU-only Linux. See [voice.md](../voice.md#not-done-yet).
 
 ## Long-term proof objective
 
@@ -131,7 +139,7 @@ Lean prediction with an observed run through the relevant product interface.
 The agent loop, image attachments, cross-client session recovery, MCP,
 Git and worktrees passed the selected checks. ACP was exercised with SDK
 clients and Neovim. Seven native and seven Docker Harbor trials passed.
-These results cover the [documented scenarios](../../doc-for-human/parity-tests.md).
+These results cover the [documented scenarios](../parity-tests.md).
 
 Run the two independent checks from the repository root.
 

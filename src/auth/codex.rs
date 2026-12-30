@@ -24,7 +24,7 @@ use std::{
 pub(crate) const BASE: &str = "https://chatgpt.com/backend-api/codex";
 // Codex filters the model list by client compatibility. Coder's own
 // package version is unrelated and can make every model invisible.
-const MODELS_CLIENT_VERSION: &str = "0.177.4";
+const MODELS_CLIENT_VERSION: &str = "0.180.0";
 const PRIVATE: &str = "codex_private";
 const LINK: &str = "codex_account_fingerprint";
 const RETRY: &str = "Codex ChatGPT sign-in is unavailable. Run coder login codex.";
@@ -408,7 +408,7 @@ mod tests {
             if path == "/models" {
                 assert_eq!(
                     request.url().as_str(),
-                    format!("{url}?client_version=0.177.4")
+                    format!("{url}?client_version=0.180.0")
                 );
             } else {
                 assert_eq!(request.url().as_str(), url);

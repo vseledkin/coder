@@ -1,5 +1,5 @@
 name = "coder"
-version = "0.1.2"
+version = "0.1.3"
 defaultTargets = ["Coder"]
 leanOptions = { warningAsError = true }
 

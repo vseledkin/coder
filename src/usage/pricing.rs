@@ -30,6 +30,17 @@ pub(crate) struct Input {
 }
 
 impl Input {
+    /// Quote a planner request in exact integer units, rejecting overflow.
+    pub(crate) fn quote_units(&self, output: u32, rates: [u32; 5]) -> Option<u64> {
+        let [plain, cached, short, long] = self.parts;
+        [plain, cached, short, long, output.into()]
+            .into_iter()
+            .zip(rates)
+            .try_fold(0u64, |sum, (n, rate)| {
+                sum.checked_add(n.checked_mul(u64::from(rate))?)
+            })
+    }
+
     pub(crate) fn new(total: u64, cached: u64, written: u64, extended: u64) -> Option<Self> {
         Some(Self {
             measured: true,
@@ -218,4 +229,59 @@ fn per_million(array: &Value) -> Option<[f64; 4]> {
         return None;
     };
     Some([amount(plain)?, amount(read)?, amount(write)?, amount(out)?].map(|n| n / 1_000_000.0))
+}
+
+/// Return normalized recent usage without treating missing reads as zero hits.
+pub(crate) fn cache_sample(usage: &Value) -> Option<(u64, Option<u64>, u64)> {
+    let total = context_input(usage)?;
+    let input = Input::read(usage, total)?;
+    Some((
+        total,
+        input.measured.then(|| input.cached()),
+        input.written(),
+    ))
+}
+
+/// Compare warm replay with a cold rewrite, in integer picodollars.
+///
+/// Output is held constant. An observed cache write needs a distinct forecast;
+/// do not silently count it as a plain read. Use each request's own price tier.
+pub(crate) fn cache_quotes(
+    pricing: &Value,
+    total: u64,
+    hits: u64,
+    writes: u64,
+    after: u64,
+) -> Option<[u64; 2]> {
+    if writes != 0 || after > total || !published(tier(pricing, total)?)[0] {
+        return None;
+    }
+    let price = |n, read| {
+        let pico = (Input::new(n, read, 0, 0)?.estimate(pricing, 0)? * 1e12).round();
+        // Integer comparisons should not depend on floating point rounding noise.
+        (pico.is_finite() && pico < (1u64 << 53) as f64).then_some(pico as u64)
+    };
+    Some([price(total, hits)?, price(after, 0)?])
+}
+
+/// Forecast input and output in picodollars, refusing unpublished read rates.
+/// Each branch uses its own tier. Only model write-free repeated demand.
+pub(crate) fn checkpoint_cost(
+    pricing: &Value,
+    n: u64,
+    hits: u64,
+    out: u64,
+) -> Option<super::checkpoint::PathCost> {
+    if !published(tier(pricing, n)?)[0] {
+        return None;
+    }
+    let price = |reads| {
+        let usd = Input::new(n, reads, 0, 0)?.estimate(pricing, out)?;
+        let pico = (usd * 1e12).round();
+        (pico.is_finite() && pico < (1u64 << 53) as f64).then_some(pico as u64)
+    };
+    Some(super::checkpoint::PathCost {
+        first: price(hits)?,
+        later: price(n)?,
+    })
 }

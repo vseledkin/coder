@@ -50,13 +50,14 @@ jobs:
 
   conformance:
     name: Rust conformance and mutation checks
-    # Include the macOS clipboard case in the platform-specific test plan.
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: macos-15 # Include the platform-specific clipboard test.
+    timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: "1.100.1"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "3" # Limit concurrent terminal sessions.
+      CODER_VERIFY_JOBS: "3" # Each mutation starts its own Lean process.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +73,20 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           rustc --version
+      - name: Install pinned MBX for Rust conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          dir=$(mktemp -d "$RUNNER_TEMP/mbx.XXXXXXXX")
+          cd "$dir"
+          archive=mbx-aarch64-apple-darwin.tar.gz
+          curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' \
+            "https://github.com/jdx/mr-boxington/releases/download/v2.5.1/$archive" -o "$archive"
+          echo "26b5f4472faa71fa61f31fe9757d246e66361fac634b9caeec91025d76e1a612  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" mbx
+          ./mbx --version
+          echo "$dir" >> "$GITHUB_PATH"
       - name: Compare Rust results and reject changed predictions
         shell: bash
         run: |
@@ -82,14 +97,13 @@ jobs:
           fi | tee -a "$GITHUB_STEP_SUMMARY"
           log="$RUNNER_TEMP/conformance.log"
           make lean-verify-implementation-conform-to-model | tee "$log"
-          # Surface the checked counts and one failed prediction from check.sh.
           {
             grep '^Lean matched .* OpenAI API profiles' "$log"
             grep '^Lean checked .* Rust results,' "$log"
             grep -F 'Lean rejected an extra execution on a denied launch as expected.' "$log"
             grep '^Conformance passed\.' "$log"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Check macOS release binary for private paths and local symbols
+      - name: Check both macOS executables for private paths and local symbols
         run: |
           python3 - <<'PYTHON'
           import os
@@ -104,6 +118,6 @@ jobs:
           target = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
           if not target.endswith("-apple-darwin"):
               raise SystemExit("Expected a native macOS build")
-          output = dist.build(target, Path(os.environ.get("CARGO_TARGET_DIR", "target")))
-          check_binary(output.read_bytes(), target)
+          for output in dist.build(target, Path(os.environ.get("CARGO_TARGET_DIR", "target"))):
+              check_binary(output.read_bytes(), target)
           PYTHON

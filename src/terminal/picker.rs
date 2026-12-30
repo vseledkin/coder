@@ -334,6 +334,7 @@ impl Models {
             // Only a live connection can supply suggestions. A bundled
             // catalog or an endpoint-only disk cache proves no access.
             self.names.clear();
+            self.error = None;
             let store = Store(source.home.clone());
             let route = source.route.clone();
             let (tx, rx) = mpsc::channel();
@@ -356,6 +357,9 @@ impl Models {
         &self.names
     }
 }
+
+mod menu;
+pub(super) use menu::Menu;
 
 #[derive(Default)]
 pub(super) struct Sessions {

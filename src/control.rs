@@ -19,7 +19,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+// One continue_goal call, explicitly armed only by the decision fixture.
+// No extra poll, queue lock, clock read or cancellation load for observation.
+#[cfg(test)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GoalProbe {
+    pub queue: Option<[u64; 5]>,
+    pub active: Option<bool>,
+    pub check: u64,
+    pub price: Option<(u64, Option<f64>, Option<f64>)>,
+    pub saved: Option<bool>,
+}
+
 pub struct Control {
+    #[cfg(test)]
+    pub(crate) goal_probe: Cell<Option<GoalProbe>>,
+    pub(crate) scope: Option<crate::coderscope::terminal::Tap>,
+    pub(crate) session_program: Option<crate::program::SessionProgram>,
+    pub(crate) context_policy: crate::agent::context::Policy,
     pub(crate) task: Option<crate::session::task::Runtime>,
     pub check_stream: Cell<usize>,
     pub check_tool: Cell<bool>,
@@ -48,6 +65,7 @@ pub struct Control {
     pub(crate) summaries: RefCell<VecDeque<Vec<String>>>,
     tty: bool,
     pub ws_off: Cell<bool>,
+    fixture_steering: bool,
     _screen: Option<crate::terminal::Guard>,
 }
 
@@ -55,6 +73,7 @@ pub struct Control {
 /// execution limits. Its cancellation flag and deadline belong to it alone.
 #[derive(Clone)]
 pub(crate) struct Manual {
+    program: Option<crate::program::SessionProgram>,
     timeout: Option<Duration>,
     bash_timeout: Value,
     output_chars: usize,
@@ -64,6 +83,8 @@ pub(crate) struct Manual {
 impl Manual {
     pub(crate) fn start(self, cancelled: Arc<AtomicBool>) -> Control {
         let control = Control {
+            interactive: self.program.is_some(),
+            session_program: self.program,
             allow_bash: true,
             bash_timeout: self.bash_timeout,
             output_chars: self.output_chars,
@@ -77,6 +98,15 @@ impl Manual {
     }
 }
 
+pub(crate) fn full_screen(cli: &Cli) -> bool {
+    cli.prompt.is_none()
+        && !cli.plain
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && io::stderr().is_terminal()
+        && std::env::var("TERM").as_deref() != Ok("dumb")
+}
+
 impl Control {
     pub fn new(cli: &Cli) -> Result<Self> {
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -86,12 +116,7 @@ impl Control {
         let mut screen = None;
         let input = if interactive {
             let (tx, rx) = mpsc::channel();
-            if !cli.plain
-                && io::stdin().is_terminal()
-                && io::stdout().is_terminal()
-                && io::stderr().is_terminal()
-                && std::env::var("TERM").as_deref() != Ok("dumb")
-            {
+            if full_screen(cli) {
                 screen = Some(crate::terminal::Guard::start(
                     tx,
                     cancelled.clone(),
@@ -148,9 +173,11 @@ impl Control {
         interactive: bool,
     ) -> Result<Self> {
         let mut control = Self {
+            session_program: cli.session_program.clone(),
             interactive,
             _screen: screen,
-            allow_bash: cli.allow_bash,
+            // A terminal template cannot start a manual worker during setup.
+            allow_bash: cli.allow_bash && !(interactive && cli.session_program.is_some()),
             json: cli.json,
             timeout: cli.timeout_s.map(Duration::from_secs),
             input,
@@ -162,7 +189,12 @@ impl Control {
 
     fn base(cancelled: Arc<AtomicBool>) -> Self {
         Self {
+            #[cfg(test)]
+            goal_probe: Cell::new(None),
+            scope: None,
             task: None,
+            session_program: None,
+            context_policy: Default::default(),
             check_stream: Cell::new(0),
             check_tool: Cell::new(false),
             check_dir: None,
@@ -191,10 +223,22 @@ impl Control {
             summaries: RefCell::default(),
             tty: io::stdin().is_terminal(),
             ws_off: Cell::new(false),
+            fixture_steering: false,
         }
     }
 
+    pub(crate) fn policy(cli: &Cli, settings: &Value) -> Result<crate::agent::context::Policy> {
+        Ok(match (cli.context_policy, &settings["context_policy"]) {
+            (Some(policy), _) => policy,
+            (None, Value::Null) => Default::default(),
+            (None, value) => {
+                serde_json::from_value(value.clone()).context("Invalid context_policy")?
+            }
+        })
+    }
+
     pub fn configure(&mut self, cli: &Cli, settings: &Value) -> Result<()> {
+        self.context_policy = Self::policy(cli, settings)?;
         let cost_limit = match (cli.max_cost_usd, &settings["max_cost_usd"]) {
             (Some(cap), _) => Some(cap),
             (_, Value::Null) => None,
@@ -230,6 +274,7 @@ impl Control {
         self.allow_bash = enabled;
         if self._screen.is_some() {
             crate::terminal::manual_settings(enabled.then(|| Manual {
+                program: self.session_program.clone(),
                 timeout: self.timeout,
                 bash_timeout: self.bash_timeout.clone(),
                 output_chars: self.output_chars,
@@ -272,13 +317,35 @@ impl Control {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn observe_goal(&self, update: impl FnOnce(&mut GoalProbe)) {
+        if let Some(mut p) = self.goal_probe.get() {
+            update(&mut p);
+            self.goal_probe.set(Some(p));
+        }
+    }
+
     pub fn check(&self) -> Result<()> {
-        if self.cancelled.load(Ordering::Relaxed) || self.stopping() {
+        #[cfg(test)]
+        let record = |code| {
+            self.observe_goal(|p| {
+                assert_eq!(p.check, 0);
+                p.check = code;
+            })
+        };
+        let cancelled = self.cancelled.load(Ordering::Relaxed);
+        if cancelled || self.stopping() {
+            #[cfg(test)]
+            record(if cancelled { 2 } else { 3 });
             bail!("Interrupted");
         }
         if self.deadline.get().is_some_and(|t| Instant::now() >= t) {
+            #[cfg(test)]
+            record(4);
             bail!("Task time limit reached");
         }
+        #[cfg(test)]
+        record(1);
         Ok(())
     }
     pub fn line(&self) -> Option<String> {
@@ -312,8 +379,67 @@ impl Control {
     pub fn queue(&self) -> Option<&crate::terminal::Queue> {
         self._screen.as_ref().map(|guard| &guard.1)
     }
+    /// A dedicated localhost fixture has no terminal input channel. Do not
+    /// interpret instructions from the graph or provider as queued input.
+    pub(crate) fn fixture_notes(&mut self) {
+        self.fixture_steering = true;
+        self.unreserve(
+            ["fixture note A", "fixture note B", "fixture note A"]
+                .into_iter()
+                .map(|note| Input::from(note.to_owned())),
+        );
+    }
+    /// Yield to queued user input before another autonomous continuation.
+    pub(crate) fn goal_waiting(&self) -> bool {
+        if let Some(q) = self.queue() {
+            let lines = q.lines();
+            let waiting = !lines.is_empty();
+            #[cfg(test)]
+            let len = lines.len() as u64;
+            drop(lines);
+            #[cfg(test)]
+            self.observe_goal(|p| {
+                assert!(
+                    p.queue
+                        .replace([1, len, len, 0, 1 + u64::from(waiting)])
+                        .is_none()
+                );
+            });
+            return waiting;
+        }
+        let mut pending = self.pending.borrow_mut();
+        #[cfg(test)]
+        let before = pending.len() as u64;
+        #[cfg(test)]
+        let mut stashed = false;
+        if pending.is_empty()
+            && let Some(input) = self.input.as_ref().and_then(|rx| rx.try_recv().ok())
+        {
+            pending.push_back(input);
+            #[cfg(test)]
+            {
+                stashed = true;
+            }
+        }
+        let waiting = !pending.is_empty();
+        #[cfg(test)]
+        self.observe_goal(|p| {
+            let values = [
+                2,
+                before,
+                pending.len() as u64,
+                stashed.into(),
+                1 + u64::from(waiting),
+            ];
+            assert!(p.queue.replace(values).is_none());
+        });
+        waiting
+    }
+
     pub fn can_steer(&self) -> bool {
-        (self.tty && self.interactive || self.task.as_ref().is_some_and(|task| task.message))
+        (self.fixture_steering
+            || self.tty && self.interactive
+            || self.task.as_ref().is_some_and(|task| task.message))
             && !self.ws_off.get()
             && self.cost_limit.is_none()
     }
@@ -465,5 +591,101 @@ impl Control {
             );
         }
         self.check()
+    }
+}
+
+// Isolated sanity controls for nonempty and interrupted paths. No reader
+// thread, terminal input, extra probe on the live controller or receipt rows.
+#[cfg(test)]
+pub(crate) fn verify_goal_probe() {
+    let mut c = Control::base(Arc::new(AtomicBool::new(false)));
+    let (tx, rx) = mpsc::channel();
+    tx.send(Input::from(String::from("first"))).unwrap();
+    tx.send(Input::from(String::from("second"))).unwrap();
+    drop(tx);
+    c.input = Some(rx);
+    for expected in [[2, 0, 1, 1, 2], [2, 1, 1, 0, 2]] {
+        c.goal_probe.set(Some(GoalProbe::default()));
+        assert!(c.goal_waiting());
+        let p = c.goal_probe.take().unwrap();
+        assert_eq!(p.queue, Some(expected));
+        assert_eq!(p.check, 0);
+    }
+    // Consume each occurrence once to expose any extra receive by the tap.
+    assert!(c.pending.get_mut().pop_front().unwrap().text == "first");
+    assert!(c.pending.get_mut().is_empty());
+    assert!(c.input.take().unwrap().try_recv().unwrap().text == "second");
+    c.cancelled.store(true, Ordering::Relaxed);
+    c.goal_probe.set(Some(GoalProbe::default()));
+    assert!(c.check().is_err());
+    assert_eq!(c.goal_probe.take().unwrap().check, 2);
+    assert!(c.cancelled.load(Ordering::Relaxed));
+}
+
+#[test]
+fn channel_sample() {
+    let cases: &[(&[u64], &[u64])] = &[
+        (&[], &[]),
+        (&[], &[7, 9]),
+        (&[4, 5], &[7, 9]),
+        (&[], &[7, 7, 9]),
+        (&[4], &[]),
+    ];
+    let mut rows = Vec::new();
+    for (case, &(pending, channel)) in cases.iter().enumerate() {
+        let mut control = Control::base(Arc::new(AtomicBool::new(false)));
+        let (tx, rx) = mpsc::channel();
+        control.input = Some(rx);
+        control
+            .pending
+            .get_mut()
+            .extend(pending.iter().map(|n| Input::from(n.to_string())));
+        for n in channel {
+            tx.send(Input::from(n.to_string())).unwrap();
+        }
+        drop(tx);
+
+        let mut row = vec![case as u64];
+        let buffered = pending.len().max(usize::from(!channel.is_empty()));
+        for _ in 0..2 {
+            let waiting = control.goal_waiting();
+            let len = control.pending.borrow().len();
+            assert_eq!((waiting, len), (buffered != 0, buffered));
+            row.extend([u64::from(waiting), len as u64]);
+        }
+        // Bound the drain by the supplied occurrences, including duplicates.
+        for (i, expected) in pending.iter().chain(channel).enumerate() {
+            let mut polls = 0;
+            let input = control.line_with(|| polls += 1).expect("early EOF");
+            assert_eq!(polls, usize::from(i >= buffered));
+            assert_eq!(
+                control.pending.borrow().len(),
+                buffered.saturating_sub(i + 1)
+            );
+            assert_eq!(input.text, expected.to_string());
+            row.push(input.text.parse::<u64>().unwrap());
+        }
+        assert_eq!(control.line(), None);
+        let waiting = control.goal_waiting();
+        let len = control.pending.borrow().len();
+        assert_eq!((waiting, len), (false, 0));
+        row.extend([u64::from(waiting), len as u64]);
+        rows.push(row);
+    }
+    crate::receipts::observe("channelSample.json", &rows);
+}
+
+#[cfg(test)]
+impl Control {
+    pub(crate) fn prebusy_fixture(
+        guard: crate::terminal::Guard,
+        input: mpsc::Receiver<Input>,
+    ) -> Self {
+        Self {
+            interactive: true,
+            input: Some(input),
+            _screen: Some(guard),
+            ..Self::base(Arc::default())
+        }
     }
 }

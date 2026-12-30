@@ -1278,3 +1278,882 @@ fn reply_error_envelopes_preserve_terminal_codes_and_wait_advice() {
     }
     super::design::observe("replyFaults.json", &rows);
 }
+
+// The trace opens before credential re-selection. Join it to the held HTTP
+// request; a traced retry rejected locally is not a second physical POST.
+#[test]
+fn retry_identity() {
+    use sha2::{Digest, Sha256};
+    use std::time::{Duration, Instant};
+    use tiny_http::{Header, Method, Response};
+
+    const CHANGED: &str = "Provider credentials changed. Retry with the intended account.";
+    const A: u64 = 1;
+    const B: u64 = 2;
+    fn drain(pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || std::io::read_to_string(pipe).unwrap())
+    }
+    fn digest(raw: &[u8]) -> String {
+        Sha256::digest(raw)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+    // Independent wire encoding for this ASCII, no-float fixture only. Check
+    // it against every physical packet before using it for a local-only one.
+    fn encode(v: &Value) -> String {
+        match v {
+            Value::Object(map) => {
+                let fields = map
+                    .iter()
+                    .map(|(k, v)| format!("{}: {}", serde_json::to_string(k).unwrap(), encode(v)))
+                    .collect::<Vec<_>>();
+                format!("{{{}}}", fields.join(", "))
+            }
+            Value::Array(items) => format!(
+                "[{}]",
+                items.iter().map(encode).collect::<Vec<_>>().join(", ")
+            ),
+            _ => {
+                assert!(!v.is_f64());
+                v.to_string()
+            }
+        }
+    }
+    struct Running(Option<Child>);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+    // Initial alias, request allowance per leg, (status, alias verified
+    // before release). An identity change must end the physical script.
+    struct Case(u64, u64, &'static [(u16, u64)]);
+    let scripts = [
+        Case(A, 1, &[(503, A), (200, A)]),
+        Case(A, 1, &[(503, B)]),
+        Case(A, 1, &[(400, A), (200, A)]),
+        Case(A, 1, &[(400, B)]),
+        Case(A, 1, &[(503, A), (400, A), (503, A), (200, A)]),
+        Case(A, 1, &[(503, A), (400, A), (503, B)]),
+        Case(A, 1, &[(503, A), (400, B)]),
+        // Reverse the aliases and spend two retries on the original body.
+        Case(
+            B,
+            2,
+            &[(503, B), (503, B), (400, B), (503, B), (503, B), (200, B)],
+        ),
+        Case(B, 2, &[(503, B), (503, B), (400, A)]),
+        Case(B, 2, &[(503, B), (503, B), (400, B), (503, B), (503, A)]),
+        Case(B, 2, &[(503, B), (503, A)]),
+        // Compatibility is independent of ordinary retry capacity.
+        Case(B, 0, &[(400, B), (200, B)]),
+        Case(B, 0, &[(400, A)]),
+    ];
+    let mut rows = Vec::new();
+    for (case, &Case(initial, limit, script)) in scripts.iter().enumerate() {
+        let f = Fixture::new();
+        let cfg = json!({"model":"gw-gemini-3-pro","gateway":{
+            "api_base":format!("{}/shared/v1/",f.base),"api_key_env":"RETRY_FIXTURE_KEY",
+            "accounts":{"gw-":"fixture"}},"stream":true,"request_max_retries":limit,
+            "stream_max_retries":0,"unbounded_connection_retries":false,
+            "session_titles":"off","project_instructions":false,"mid_turn_steering":false});
+        fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+        let samples = [A, B].map(|_| uuid::Uuid::new_v4().simple().to_string());
+        assert!(samples[0] != samples[1]);
+        let alias = |value: &str| {
+            samples
+                .iter()
+                .position(|s| s == value)
+                .expect("unexpected identity") as u64
+                + 1
+        };
+        let stored = || {
+            alias(
+                f.read("auth.json")["api_keys"]["RETRY_FIXTURE_KEY"]
+                    .as_str()
+                    .unwrap(),
+            )
+        };
+        let install = |id: u64| {
+            let mut tmp = tempfile::NamedTempFile::new_in(f.home.path()).unwrap();
+            let data = json!({"api_keys":{"RETRY_FIXTURE_KEY":samples[id as usize-1]}});
+            writeln!(tmp, "{data}").unwrap();
+            tmp.as_file().sync_all().unwrap();
+            assert!(tmp.persist(f.home.path().join("auth.json")).is_ok());
+            assert_eq!(stored(), id);
+        };
+        let clean = |text: &str| assert!(samples.iter().all(|s| !text.contains(s.as_str())));
+        let records = |text: &str| {
+            clean(text);
+            text.lines()
+                .map(|s| serde_json::from_str::<Value>(s).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let selected = std::cell::OnceCell::new();
+        let trace = || {
+            let session = selected.get_or_init(|| super::runtime::session(&f));
+            let dir = f
+                .home
+                .path()
+                .join("trace")
+                .join(session.file_name().unwrap());
+            records(&fs::read_to_string(dir.join("requests.jsonl")).unwrap())
+        };
+        install(initial);
+        // Fixture::cmd clears the environment; no direct-provider override.
+        let mut run = Running(Some(
+            f.cmd(&[
+                "-p",
+                "route probe",
+                "--json",
+                "--no-bash",
+                "--max-turns",
+                "1",
+            ])
+            .env_remove("RETRY_FIXTURE_KEY")
+            .spawn()
+            .unwrap(),
+        ));
+        // Waiting for exit first can deadlock if either diagnostic pipe fills.
+        let child = run.0.as_mut().unwrap();
+        let stdout = drain(child.stdout.take().unwrap());
+        let stderr = drain(child.stderr.take().unwrap());
+        let mut posts = Vec::new();
+        let mut baseline = None;
+        let mut bodies = None;
+        let mut options = true;
+        let mut current = initial;
+        let until = Instant::now() + Duration::from_secs(10);
+        while run.0.as_mut().unwrap().try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until, "gateway case {case} timed out");
+            let Some(mut req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap() else {
+                continue;
+            };
+            let i = posts.len();
+            let &(status, next) = script.get(i).expect("unexpected extra gateway request");
+            assert!(req.method() == &Method::Post && req.url() == "/shared/v1/chat/completions");
+            assert_eq!(
+                req.headers()
+                    .iter()
+                    .filter(|h| h.field.equiv("Authorization"))
+                    .count(),
+                1
+            );
+            assert!(header(&req, "x-api-key").is_none());
+            let identity = alias(
+                header(&req, "Authorization")
+                    .unwrap()
+                    .strip_prefix("Bearer ")
+                    .unwrap(),
+            );
+            assert_eq!(identity, initial);
+            assert_eq!((identity, stored()), (current, current));
+            let mut raw = Vec::new();
+            req.as_reader().read_to_end(&mut raw).unwrap();
+            clean(std::str::from_utf8(&raw).unwrap());
+            let mut packet: Value = serde_json::from_slice(&raw).unwrap();
+            assert!(
+                packet["model"] == "gw/gemini-3-pro@fixture"
+                    && packet["stream"] == true
+                    && packet["tools"] == json!([])
+            );
+            assert!(
+                packet["messages"][0]["role"] == "system"
+                    && packet["messages"][1] == json!({"role":"user","content":"route probe"})
+            );
+            let encoded = encode(&packet);
+            assert!(encoded.is_ascii() && encoded.as_bytes() == raw.as_slice());
+            let option = packet.as_object_mut().unwrap().remove("stream_options");
+            assert!(option == options.then(|| json!({"include_usage":true})));
+            assert!(*baseline.get_or_insert_with(|| packet.clone()) == packet);
+            // Establish both candidates from the first POST, before releasing
+            // any error. Later packets must match their class byte for byte.
+            let candidates = bodies.get_or_insert_with(|| {
+                assert!(i == 0 && option.is_some());
+                [encode(&packet).into_bytes(), raw.clone()]
+            });
+            assert!(candidates[usize::from(option.is_some())] == raw);
+            let sha = digest(&raw);
+            let pending = trace();
+            assert_eq!(pending.len(), 2 * i + 1);
+            let issued = &pending[2 * i];
+            assert!(issued["kind"] == "request" && issued["n"] == i + 1 && issued["turn"] == 1);
+            assert!(issued["bytes"] == raw.len() && issued["sha"] == sha.as_str());
+            // Still holding the complete request. Replace even in the
+            // same-identity control, then read back before allowing recovery.
+            if status != 200 {
+                install(next);
+            }
+            current = stored();
+            assert_eq!(current, next);
+            posts.push((identity, current, u64::from(status)));
+            assert!(f.server.try_recv().unwrap().is_none());
+            if status == 200 {
+                let delta = json!({"choices":[{"index":0,"delta":{"content":"accepted"},"finish_reason":"stop"}],
+                    "usage":{"prompt_tokens":12,"completion_tokens":2}});
+                req.respond(
+                    Response::from_string(format!("data: {delta}\n\ndata: [DONE]\n\n"))
+                        .with_header(
+                            Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                        ),
+                )
+                .unwrap();
+            } else {
+                // The diagnostic and Retry-After are identical. Only 400 can
+                // take the Chat compatibility branch; 503 stays in request.
+                req.respond(
+                    Response::from_string(r#"{"error":{"message":"unsupported stream_options"}}"#)
+                        .with_status_code(status)
+                        .with_header(Header::from_bytes("Retry-After", "0").unwrap()),
+                )
+                .unwrap();
+                if status == 400 {
+                    options = false;
+                }
+            }
+        }
+        let exit = run.0.take().unwrap().wait().unwrap();
+        let stdout = stdout.join().unwrap();
+        let stderr = stderr.join().unwrap();
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert_eq!(posts.len(), script.len());
+        assert_eq!(stored(), current);
+        let &(last, final_alias) = script.last().unwrap();
+        let blocked = final_alias != initial;
+        assert_eq!(blocked, last != 200);
+        clean(&stderr);
+        assert_eq!(stderr.contains(CHANGED), blocked);
+        assert_eq!(exit.code(), Some(i32::from(blocked)));
+        let events = records(&stdout);
+        let of = |kind: &str| {
+            events
+                .iter()
+                .filter(|e| e["type"] == kind)
+                .collect::<Vec<_>>()
+        };
+        let calls = of("model_call");
+        assert!(calls.len() == 1 && calls[0]["turn"] == 1 && calls[0]["model"] == cfg["model"]);
+        let retries = of("retry");
+        assert_eq!(retries.len(), posts.iter().filter(|p| p.2 == 503).count());
+        let mut notices = retries.iter();
+        let mut attempt = 0;
+        for &(_, _, status) in &posts {
+            if status == 400 {
+                attempt = 0;
+            }
+            if status == 503 {
+                attempt += 1;
+                assert!(attempt <= limit);
+                let e = notices.next().unwrap();
+                assert!(
+                    e["layer"] == "request" && e["attempt"] == attempt && e["max_retries"] == limit
+                );
+                assert!(
+                    e["status"] == 503 && e["wait_s"] == 0.0 && e["waiting_for_network"] == false
+                );
+            }
+        }
+        assert!(notices.next().is_none());
+        let results = of("result");
+        let [result] = results.as_slice() else {
+            panic!("expected one result")
+        };
+        assert!(result["status"] == if blocked { "error" } else { "done" });
+        assert!(result["summary"] == if blocked { CHANGED } else { "accepted" });
+        let session = selected.get().unwrap();
+        assert_eq!(
+            fs::read_dir(f.home.path().join("sessions"))
+                .unwrap()
+                .count(),
+            1
+        );
+        assert!(result["session"].as_str() == session.file_name().unwrap().to_str());
+        // Retry notices and text deltas go directly to stdout. Match the
+        // remaining events in order, without dumping private values on failure.
+        let journal = records(&fs::read_to_string(session.join("log/journal.jsonl")).unwrap());
+        assert!(
+            events
+                .iter()
+                .filter(|e| !matches!(e["type"].as_str(), Some("retry" | "text")))
+                .eq(&journal)
+        );
+        assert!(events.last() == Some(*result) && of("transport_fallback").is_empty());
+        let read = |name: &str| {
+            let text = fs::read_to_string(session.join(name)).unwrap();
+            clean(&text);
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        let meta = read(".state/meta.json");
+        assert!(meta["status"] == result["status"] && meta["finish_summary"] == result["summary"]);
+        for meter in [&meta, &result["usage"]] {
+            assert!(meter["auth"] == "api_key" && meter["throttle_waits"] == retries.len());
+            assert!(
+                meter["model_calls"] == usize::from(!blocked)
+                    && meter["turn"] == meter["model_calls"]
+            );
+        }
+        let transcript = read("transcript.json");
+        let items = transcript["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1 + usize::from(!blocked));
+        assert!(items[0] == json!({"role":"user","content":"route probe"}));
+        if !blocked {
+            assert!(items[1] == json!({"role":"assistant","content":"accepted"}));
+        }
+        let blobs = f
+            .home
+            .path()
+            .join("trace")
+            .join(session.file_name().unwrap())
+            .join("blobs.jsonl");
+        // records also checks the original file text for either synthetic key.
+        let mut content = std::collections::HashMap::new();
+        for mut row in records(&fs::read_to_string(blobs).unwrap()) {
+            let value = row.get_mut("v").unwrap().take();
+            let h = digest(&serde_json::to_vec(&value).unwrap());
+            assert!(row["h"] == h.as_str() && content.insert(h, value).is_none());
+        }
+        let resolve = |id: &Value| {
+            content
+                .get(id.as_str().unwrap())
+                .expect("missing trace blob")
+                .clone()
+        };
+        let saved = read("config.json");
+        assert!(
+            saved["provider"] == "openai-chat"
+                && saved["auth"] == "api_key"
+                && saved["gateway"]["accounts"] == cfg["gateway"]["accounts"]
+        );
+        assert!(
+            saved["request_max_retries"] == limit
+                && saved["stream_max_retries"] == 0
+                && saved["unbounded_connection_retries"] == false
+        );
+        let usage = of("usage");
+        assert_eq!(usage.len(), usize::from(!blocked));
+        let settled = usage.first().map_or(0, |u| u["request"].as_u64().unwrap());
+        assert_eq!(settled, if blocked { 0 } else { posts.len() as u64 });
+        let log = trace();
+        assert_eq!(log.len(), 2 * (posts.len() + usize::from(blocked)));
+        let count = |id| posts.iter().filter(|p| p.0 == id).count() as u64;
+        let bodies = bodies.unwrap();
+        let hashes = bodies.each_ref().map(|bytes| digest(bytes));
+        assert!(hashes[0] != hashes[1]);
+        let mut messages = Vec::new();
+        let (pairs, tail) = log.as_chunks::<2>();
+        assert!(tail.is_empty());
+        for (i, [ask, reply]) in pairs.iter().enumerate() {
+            assert!(ask["kind"] == "request" && ask["turn"] == 1 && ask["n"] == i + 1);
+            assert!(
+                ask["key"] == "messages"
+                    && ask["items"] == 2
+                    && ask["keep"] == if i == 0 { 0 } else { 2 }
+            );
+            assert!(reply["kind"] == "response" && reply["n"] == ask["n"]);
+            let (wire, after, status) = posts.get(i).copied().unwrap_or_default();
+            let sha = ask["sha"].as_str().unwrap();
+            let has_option = hashes[1] == sha;
+            assert_ne!(has_option, hashes[0] == sha);
+            assert_eq!(has_option, posts[..i].iter().all(|p| p.2 != 400));
+            let expected = &bodies[usize::from(has_option)];
+            assert!(ask["bytes"] == expected.len() && ask.get("cache_points").is_none());
+            // Rebuild the trace, including an unsent fallback. A missing peer
+            // observation is never evidence that stream_options was removed.
+            messages.truncate(ask["keep"].as_u64().unwrap() as usize);
+            messages.extend(ask["add"].as_array().unwrap().iter().map(&resolve));
+            assert_eq!(messages.len(), 2);
+            let mut frame = resolve(&ask["frame"]);
+            assert!(frame["messages"] == "<items>");
+            frame["messages"] = Value::Array(messages.clone());
+            assert!(encode(&frame).as_bytes() == expected.as_slice());
+            assert!(reply["ok"] == (status == 200));
+            let outcome = match status {
+                503 => {
+                    assert!(reply["status"] == 503);
+                    1
+                }
+                400 => {
+                    assert!(
+                        reply.get("status") == Some(&Value::Null)
+                            && reply["error"] == "Provider rejected stream_options"
+                    );
+                    2
+                }
+                0 => {
+                    assert!(
+                        blocked
+                            && reply["error"] == CHANGED
+                            && reply.get("status") == Some(&Value::Null)
+                    );
+                    3
+                }
+                200 => {
+                    assert!(
+                        reply.get("status").is_none() && reply["usage"]["completion_tokens"] == 2
+                    );
+                    assert!(reply["n"] == settled && reply["usage"]["prompt_tokens"] == 12);
+                    4
+                }
+                _ => unreachable!(),
+            };
+            rows.push(vec![
+                case as u64 + 1,
+                ask["n"].as_u64().unwrap(),
+                ask["turn"].as_u64().unwrap(),
+                if wire == 0 { 0 } else { i as u64 + 1 },
+                wire,
+                after,
+                status,
+                has_option.into(),
+                outcome,
+                reply["status"].as_u64().unwrap_or_default(),
+                count(A),
+                count(B),
+                retries.len() as u64,
+                calls.len() as u64,
+                settled,
+                exit.success().into(),
+            ]);
+        }
+    }
+    super::design::observe("retryIdentity.json", &rows);
+}
+
+const FAILURE_CANARY: &str = "discarded-diagnostic-canary";
+
+// Wait for process exit, never infer a stopped request from a quiet interval.
+fn failure_output(f: &Fixture, mut child: Child, success: bool) -> Vec<Value> {
+    use std::time::{Duration, Instant};
+    use wait_timeout::ChildExt;
+    let until = Instant::now() + Duration::from_secs(6);
+    let tick = Duration::from_millis(25);
+    while child.wait_timeout(tick).unwrap().is_none() {
+        let extra = f.server.try_recv().unwrap();
+        if extra.is_some() || Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            assert!(extra.is_none(), "unexpected provider replay");
+            panic!("provider fixture stalled");
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert_eq!(out.status.success(), success);
+    let stdout = std::str::from_utf8(&out.stdout).unwrap();
+    assert!(!stdout.contains(FAILURE_CANARY));
+    let stderr = std::str::from_utf8(&out.stderr).unwrap();
+    assert!(!stderr.contains(FAILURE_CANARY));
+    stdout
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect()
+}
+
+#[test]
+fn failed_model_listing_does_not_post_usage() {
+    let f = Fixture::new();
+    let child = f
+        .cmd(&["--api-base", &f.base, "--auth", "none", "models"])
+        .spawn()
+        .unwrap();
+    let req = f.request("/models");
+    assert!(req.method() == &tiny_http::Method::Get && header(&req, "authorization").is_none());
+    let failure =
+        json!({"error":{"message":FAILURE_CANARY},"usage":{"input_tokens":10,"cost_usd":0.02}});
+    reply(req, 503, failure);
+    assert!(failure_output(&f, child, false).is_empty());
+    let sessions = f.home.path().join("sessions");
+    if sessions.try_exists().unwrap() {
+        assert!(fs::read_dir(sessions).unwrap().next().is_none());
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FailedReply {
+    Event,
+    FailedStatus,
+    QuoteOnly,
+    QuotaOnly,
+    Reasoning(bool),
+    StreamOptions(bool),
+}
+
+impl FailedReply {
+    fn repairs(self) -> bool {
+        matches!(self, Self::Reasoning(false) | Self::StreamOptions(false))
+    }
+}
+
+// A failed ordinary call can carry a charge, but never an assistant answer.
+fn check_failed_reply(case: FailedReply) {
+    use FailedReply::*;
+
+    let chat = matches!(case, StreamOptions(_));
+    let seeded = matches!(case, Reasoning(_));
+    let repair = case.repairs();
+    let stream = chat || matches!(case, Event);
+    let (provider, path) = if chat {
+        ("openai-chat", "/chat/completions")
+    } else {
+        ("openai-responses", "/responses")
+    };
+    let f = Fixture::new();
+    let cfg = json!({"api_base":f.base,"auth":"none","provider":provider,"model":"unpriced-local",
+        "session_titles":"off","context_policy":"full","mid_turn_steering":false,
+        "keep_reasoning_items":true,"stream":stream,
+        "request_max_retries":1,"stream_max_retries":1,"unbounded_connection_retries":false});
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let launch = |prompt: &str, resume: bool| {
+        let mut cmd = f.cmd(&["--json", "--no-bash", "--max-turns", "1", "-p", prompt]);
+        if resume {
+            cmd.arg("-c");
+        }
+        cmd.spawn().unwrap()
+    };
+    let take = || {
+        let mut req = f.request(path);
+        assert!(
+            req.method() == &tiny_http::Method::Post && header(&req, "authorization").is_none()
+        );
+        let packet = body(&mut req);
+        assert!(packet["model"] == "unpriced-local" && packet["stream"] == stream);
+        (req, packet)
+    };
+    let details = json!({"cached_tokens":8,"cache_write_tokens":2});
+    let usage = if chat {
+        json!({"prompt_tokens":10,"prompt_tokens_details":details,"completion_tokens":7,"cost_usd":0.02})
+    } else {
+        json!({"input_tokens":10,"input_tokens_details":details,"output_tokens":7,"cost_usd":0.02})
+    };
+    if seeded {
+        let child = launch("original", false);
+        let mut prior = text("prior answer");
+        prior["output"].as_array_mut().unwrap().insert(
+            0,
+            json!({"type":"reasoning","encrypted_content":"opaque-fixture"}),
+        );
+        prior["usage"] = usage.clone();
+        reply(take().0, 200, prior);
+        let seed = failure_output(&f, child, true);
+        assert_eq!(seed.iter().filter(|e| e["type"] == "usage").count(), 1);
+    }
+    let child = launch("probe", seeded);
+    let (req, mut sent) = take();
+    let mut report = usage.clone();
+    report["diagnostic"] = json!(FAILURE_CANARY);
+    match case {
+        Event => super::events(
+            req,
+            json!({"type":"response.failed","response":{"usage":report,
+            "error":{"code":"server_overloaded","retry_after_ms":0,"message":FAILURE_CANARY}}}),
+        ),
+        FailedStatus => {
+            // No error key: validate_reply, not the early error decoder.
+            report.as_object_mut().unwrap().remove("cost_usd");
+            let failed = json!({"status":"failed","output":[],"usage":report});
+            reply(req, 200, failed);
+        }
+        QuoteOnly => reply(
+            req,
+            200,
+            json!({"error":{"message":FAILURE_CANARY},"usage":{"cost":0.02}}),
+        ),
+        QuotaOnly => reply(
+            req,
+            429,
+            json!({"error":{"code":"insufficient_quota","debug":FAILURE_CANARY},
+            "usage":{"quota":100,"remaining":0,"reset_seconds":30}}),
+        ),
+        Reasoning(reported) | StreamOptions(reported) => {
+            let message = if chat {
+                let option = sent.as_object_mut().unwrap().remove("stream_options");
+                assert!(option == Some(json!({"include_usage":true})));
+                "unsupported stream_options"
+            } else {
+                let items = sent["input"].as_array_mut().unwrap();
+                let prior = items.iter().find(|v| v["type"] == "reasoning").unwrap();
+                assert!(prior["encrypted_content"] == "opaque-fixture");
+                items.retain(|v| v["type"] != "reasoning");
+                "invalid_encrypted_content"
+            };
+            let mut error = json!({"error":{"message":message,"debug":FAILURE_CANARY}});
+            if reported {
+                error["usage"] = report;
+            }
+            reply(req, 400, error);
+            if !reported {
+                let (retry, repaired) = take();
+                assert!(repaired == sent);
+                let mut answer = if chat {
+                    json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"repaired"}}]})
+                } else {
+                    text("repaired")
+                };
+                answer["usage"] = usage;
+                reply(retry, 200, answer);
+            }
+        }
+    }
+    let mut events = failure_output(&f, child, repair);
+    events.retain(|e| e["type"] != "text");
+    check_failed_ledger(&f, &events, case);
+}
+
+fn check_failed_ledger(f: &Fixture, events: &[Value], case: FailedReply) {
+    use FailedReply::*;
+    let seeded = matches!(case, Reasoning(_));
+    let repair = case.repairs();
+    let dir = super::runtime::session(f);
+    let read = |file: std::path::PathBuf| {
+        let raw = fs::read_to_string(file).unwrap();
+        assert!(!raw.contains(FAILURE_CANARY));
+        raw
+    };
+    let trace = f.home.path().join("trace").join(dir.file_name().unwrap());
+    let _ = read(trace.join("blobs.jsonl"));
+    let requests = read(trace.join("requests.jsonl"));
+    let posts = 1 + usize::from(seeded) + usize::from(repair);
+    assert_eq!(requests.lines().count(), 2 * posts);
+    let meta: Value = serde_json::from_str(&read(dir.join(".state/meta.json"))).unwrap();
+    let history = read(dir.join("transcript.json"));
+    assert_eq!(history.contains("opaque-fixture"), seeded && !repair);
+    assert_eq!(history.contains("repaired"), repair);
+    let journal: Vec<Value> = read(dir.join("log/journal.jsonl"))
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert!(journal.ends_with(events));
+    let kind = |k: &str| events.iter().filter(|e| e["type"] == k).collect::<Vec<_>>();
+    assert_eq!(kind("model_call").len(), 1);
+    assert!(kind("retry").is_empty());
+    let strips = kind("reasoning_recovery").len();
+    assert_eq!(strips, usize::from(seeded && repair));
+    assert_eq!(kind("assistant").len(), usize::from(repair));
+    assert_eq!(kind("result").len(), 1);
+    let result = events.last().unwrap();
+    assert!(result["type"] == "result");
+    if repair {
+        assert!(result["summary"] == "repaired");
+        assert!(result["status"] == if seeded { "replied" } else { "done" });
+        assert!(meta["status"] == if seeded { "idle" } else { "done" });
+    } else {
+        assert!(result["status"] == "error" && meta["status"] == "error");
+        assert!(result["summary"] == meta["finish_summary"]);
+    }
+    // Separate an unknown price, missing counters, and no posting at all.
+    let billed = !matches!(case, QuotaOnly);
+    let complete = !matches!(case, QuoteOnly);
+    let known = !matches!(case, FailedStatus);
+    let calls = u64::from(seeded) + u64::from(billed);
+    let counters = |v: &Value, n: u64| {
+        assert!(v["input_tokens"] == 10 * n && v["cached_tokens"] == 8 * n);
+        assert!(v["cache_write_tokens"] == 2 * n && v["output_tokens"] == 7 * n);
+        assert!(v["usage_complete"] == complete && v["cost_known"] == known);
+    };
+    let charges = kind("usage");
+    assert_eq!(charges.len(), usize::from(billed));
+    if billed {
+        let e = charges[0];
+        counters(e, u64::from(complete));
+        assert!(
+            e["cache_measured"] == complete && e["kind"] == "model_call" && e["purpose"].is_null()
+        );
+        assert!(e["turn"] == calls && e["request"] == posts);
+        if known {
+            assert!(e["cost_usd"] == 0.02 && e["provider_cost_usd"] == 0.02);
+        } else {
+            assert!(
+                e.get("cost_usd") == Some(&Value::Null) && e.get("provider_cost_usd").is_none()
+            );
+        }
+        assert!(e["billing_id"] == meta["last_billing_id"]);
+    } else {
+        assert!(meta["last_billing_id"].is_null());
+        assert!(result["summary"].as_str().unwrap().contains("quota"));
+    }
+    let mut stamps = std::collections::HashSet::new();
+    for e in journal.iter().filter(|e| e["type"] == "usage") {
+        let id = uuid::Uuid::parse_str(e["billing_id"].as_str().unwrap()).unwrap();
+        assert!(!id.is_nil() && stamps.insert(id));
+    }
+    assert_eq!(stamps.len() as u64, calls);
+    assert!(meta["billing_receipt"].is_null());
+    for m in [&meta, &result["usage"]] {
+        counters(m, if complete { calls } else { 0 });
+        assert!(
+            m["turn"] == calls && m["model_calls"] == calls && m["economics"]["calls"] == calls
+        );
+        assert!(m["cost_usd"] == if known { 0.02 * calls as f64 } else { 0.0 });
+        assert!(m["cost_limit_extra_usd"] == 0.0 && m["economics"]["summary_calls"] == 0);
+    }
+}
+
+#[test]
+fn ordinary_failed_reply_bills_only_usage_evidence() {
+    use FailedReply::*;
+    for case in [QuotaOnly, QuoteOnly, FailedStatus, Event] {
+        check_failed_reply(case);
+    }
+}
+
+#[test]
+fn reported_usage_prevents_validation_replay() {
+    for reported in [false, true] {
+        check_failed_reply(FailedReply::Reasoning(reported));
+        check_failed_reply(FailedReply::StreamOptions(reported));
+    }
+}
+
+// Keep a real stream retry available. Only the alternative-only control uses it.
+fn capture_post(f: &Fixture, chat: bool) -> (Child, tiny_http::Request, Value) {
+    let (provider, path) = if chat {
+        ("openai-chat", "/chat/completions")
+    } else {
+        ("openai-responses", "/responses")
+    };
+    let cfg = json!({"provider":provider,"auth":"none","model":"unpriced-local",
+        "session_titles":"off","stream":true,"mid_turn_steering":false,
+        "stream_idle_timeout_ms":750,"stream_max_retries":1,"request_max_retries":0,
+        "unbounded_connection_retries":false});
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let child = f.task(&[
+        "--json",
+        "--no-bash",
+        "--max-turns",
+        "1",
+        "--timeout-s",
+        "5",
+    ]);
+    let mut req = f.request(path);
+    let sent = body(&mut req);
+    assert!(req.method() == &tiny_http::Method::Post && sent["stream"] == true);
+    (child, req, sent)
+}
+
+#[test]
+fn plan_limit_at_body_bound_does_not_require_the_final_chunk() {
+    let error = json!({"error":{"code":"subscription_sharing_usage_limit_exceeded",
+        "message":FAILURE_CANARY}})
+    .to_string();
+    let mut payload = error;
+    payload.extend(std::iter::repeat_n(' ', 64 * 1024 - payload.len()));
+    assert_eq!(payload.len(), 64 * 1024);
+    for end in ["0\r\n\r\n", ""] {
+        let f = Fixture::new();
+        let (child, req, _) = capture_post(&f, false);
+        let mut writer = req.into_writer();
+        write!(
+            writer,
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n\
+            Retry-After: 0\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n\
+            {:x}\r\n{payload}\r\n{end}",
+            payload.len()
+        )
+        .unwrap();
+        writer.flush().unwrap();
+        // Hold the connection open until exit, not for a fixed sleep.
+        let events = failure_output(&f, child, false);
+        drop(writer);
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e["type"].as_str(), Some("retry" | "usage")))
+        );
+        let result = events.last().unwrap();
+        assert!(result["type"] == "result" && result["status"] == "stopped_usage_limit");
+        assert!(result["usage"]["model_calls"] == 0 && result["usage"]["throttle_waits"] == 0);
+    }
+}
+
+#[test]
+fn chat_finish_evidence_survives_junk_but_yields_to_the_trailer() {
+    use std::time::{Duration, Instant};
+    // Event's exact ledger, versus a distinct earlier quote or retry success.
+    let usage = json!({"prompt_tokens":10,"completion_tokens":7,"cost_usd":0.02,
+        "prompt_tokens_details":{"cached_tokens":8,"cache_write_tokens":2}});
+    let other = json!({"prompt_tokens":31,"completion_tokens":3,"cost_usd":0.06});
+    for (index, trailer) in [(0, false), (0, true), (1, false)] {
+        let f = Fixture::new();
+        let (mut child, req, sent) = capture_post(&f, true);
+        let finish = json!({"choices":[{"index":index,"delta":{},"finish_reason":"stop"}],
+            "usage":if trailer {&other} else {&usage}});
+        let mut wire = format!("data: {finish}\n\n");
+        if trailer {
+            let tail = json!({"choices":[],"usage":usage});
+            wire.push_str(&format!("data: {tail}\n\n"));
+        }
+        wire.push_str("data: {\n\n");
+        req.respond(tiny_http::Response::from_string(wire).with_header(
+            tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+        ))
+        .unwrap();
+        if index == 0 {
+            let events = failure_output(&f, child, false);
+            check_failed_ledger(&f, &events, FailedReply::Event);
+            continue;
+        }
+        // A later choice alone is not a primary finish. Require one real replay,
+        // not just a retry announcement or a failure without a receipt.
+        let until = Instant::now() + Duration::from_secs(4);
+        while child.try_wait().unwrap().is_none() && Instant::now() < until {
+            if let Some(mut retry) = f.server.recv_timeout(Duration::from_millis(25)).unwrap() {
+                assert!(retry.url() == "/chat/completions" && body(&mut retry) == sent);
+                reply(
+                    retry,
+                    200,
+                    json!({"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":other}),
+                );
+                break;
+            }
+        }
+        let events = failure_output(&f, child, true);
+        assert_eq!(events.iter().filter(|e| e["type"] == "retry").count(), 1);
+        let mut charges = events.iter().filter(|e| e["type"] == "usage");
+        let paid = charges.next().unwrap();
+        assert!(charges.next().is_none() && paid["request"] == 2 && paid["turn"] == 1);
+        assert!(
+            paid["input_tokens"] == 31 && paid["output_tokens"] == 3 && paid["cost_usd"] == 0.06
+        );
+    }
+}
+
+#[test]
+fn responses_select_one_report_before_transport_or_semantic_failure() {
+    use FailedReply::{Event, QuoteOnly};
+    let usage = json!({"input_tokens":10,"output_tokens":7,"cost_usd":0.02,
+        "input_tokens_details":{"cached_tokens":8,"cache_write_tokens":2}});
+    let other = json!({"input_tokens":31,"output_tokens":3,"cost_usd":0.06});
+    for (outer, inner, expected) in [
+        (&usage, None, Event),
+        (&usage, Some(json!({"quota_remaining":0})), Event),
+        (&other, Some(usage.clone()), Event),
+        // A recognizable nested quote must not borrow the outer counters.
+        (&other, Some(json!({"cost_usd":0.02})), QuoteOnly),
+    ] {
+        for completed in [false, true] {
+            let f = Fixture::new();
+            let (child, req, _) = capture_post(&f, false);
+            let mut packet = if completed {
+                // Structurally complete; only the message decoder rejects this.
+                json!({"type":"response.completed","usage":outer,
+                    "response":{"status":"completed","output":[{"type":"message"}]}})
+            } else {
+                json!({"type":"response.failed","usage":outer,
+                    "response":{"error":{"code":"server_error","message":FAILURE_CANARY}}})
+            };
+            if let Some(u) = &inner {
+                packet["response"]["usage"] = u.clone();
+            }
+            super::events(req, packet);
+            let events = failure_output(&f, child, false);
+            if completed {
+                assert!(events.last().unwrap()["summary"] == "Missing message content");
+            }
+            check_failed_ledger(&f, &events, expected);
+        }
+    }
+}

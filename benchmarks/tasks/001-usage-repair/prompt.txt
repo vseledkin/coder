@@ -1,0 +1,1 @@
+The usage accounting system produces incorrect costs for some cached requests and inconsistent cumulative totals after session restoration. Investigate the implementation, identify the root causes, fix them, and verify your solution. Preserve the public API. Do not modify existing tests. Change only the existing Rust files in src/.

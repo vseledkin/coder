@@ -70,7 +70,7 @@ fn record(dir: &Path, client: Client, cap: Cap, charge: u64, calls: u64, sent: b
     ]
 }
 
-fn run(client: Client, cap: Cap, charge: u64) -> Vec<u64> {
+fn run(client: Client, cap: Cap, charge: u64, graph: bool) -> Vec<u64> {
     let f = Fixture::new();
     let allow = cap == Cap::Unlimited || charge == 1;
     let setting = match cap {
@@ -94,6 +94,12 @@ fn run(client: Client, cap: Cap, charge: u64) -> Vec<u64> {
         Client::Editor => {
             let mut cmd = f.cmd(&args);
             cmd.args(["acp", "--api-base", &f.base, "--model", "unpriced-local"]);
+            if graph {
+                cmd.args([
+                    "--program",
+                    concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl"),
+                ]);
+            }
             let mut peer = Peer::start(cmd);
             peer.send(
                 2,
@@ -199,6 +205,15 @@ fn run(client: Client, cap: Cap, charge: u64) -> Vec<u64> {
         }
     };
     assert!(f.server.try_recv().unwrap().is_none());
+    if client == Client::Editor {
+        let log = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+        let turns = log
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|e| e["type"] == "sigil_graph")
+            .count();
+        assert_eq!(turns, if graph { 1 + usize::from(sent) } else { 0 });
+    }
     let row = record(&dir, client, cap, charge, calls, sent);
     assert_eq!(sent, allow, "{row:?}");
     if !allow {
@@ -224,7 +239,11 @@ fn session_cost_admission() {
             (Cap::Quoted, 2),
             (Cap::Override, 1),
         ] {
-            rows.push(run(client, cap, charge));
+            let row = run(client, cap, charge, false);
+            if client == Client::Editor {
+                assert_eq!(run(client, cap, charge, true), row, "ACP graph spending");
+            }
+            rows.push(row);
         }
     }
     observe("spending.json", &rows);
@@ -242,6 +261,18 @@ fn invalid_spending_data_fails_closed() {
         let reason = String::from_utf8_lossy(&out.stderr).contains("positive cost limit");
         let sent = f.server.try_recv().unwrap().is_some();
         assert!(reason && !sent);
+        let denied = f
+            .task(&[
+                "--timeout-s",
+                "2",
+                "--session-program",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl"),
+            ])
+            .wait_with_output()
+            .unwrap();
+        assert!(!denied.status.success());
+        assert!(String::from_utf8_lossy(&denied.stderr).contains("positive cost limit"));
+        assert!(f.server.try_recv().unwrap().is_none());
         rows.push(vec![
             rows.len() as u64,
             out.status.success().into(),

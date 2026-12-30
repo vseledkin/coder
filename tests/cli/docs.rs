@@ -87,17 +87,27 @@ fn links(page: &Path) -> HashSet<String> {
 #[test]
 fn guides_are_linked_and_configuration_examples_parse() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let guides = root.join("doc-for-human");
     assert!(links(&root.join("README.md")).contains("doc-for-human/README.md"));
+    for directory in ["doc-for-human", "doc-for-agent"] {
+        check_guides(&root.join(directory));
+    }
+}
+
+fn check_guides(guides: &Path) {
     let index = links(&guides.join("README.md"));
-    for entry in fs::read_dir(&guides).unwrap() {
+    for entry in fs::read_dir(guides).unwrap() {
         let page = entry.unwrap().path();
         if page.extension().is_some_and(|ext| ext == "md") && page != guides.join("README.md") {
             let name = page.file_name().unwrap().to_str().unwrap();
-            assert!(index.contains(name), "Missing index entry for {name}");
+            assert!(
+                index.contains(name),
+                "Missing index entry for {}",
+                page.display()
+            );
             assert!(
                 links(&page).contains("README.md"),
-                "No link back to the index in {name}"
+                "No link back to the index in {}",
+                page.display()
             );
         }
     }

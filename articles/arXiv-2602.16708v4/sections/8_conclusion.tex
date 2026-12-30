@@ -1,0 +1,6 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+
+We present \sys, a runtime enforcement framework for agentic systems. \sys allows users to express policies and enforce them by tracking execution history and dependencies across agents and their events. Candidate actions are evaluated before they take effect, allowing deterministic enforcement of context-dependent authorization and workflow constraints.
+We implement \sys and evaluate it across four case studies and two real-world deployments. In these settings, \sys blocked policy violations while preserving task success with modest overhead. Under the complete mediation and faithful observation assumptions, \sys provides formal guarantees that policy-violating actions cannot execute. To our knowledge, it is the first framework to combine expressive declarative policies, causal dependency tracking, and deterministic enforcement for multi-agent systems.

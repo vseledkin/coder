@@ -1,0 +1,11 @@
+sigil 0
+agent BoundedLoop {
+    input x : Nat
+    output y : Nat
+    node copy : Identity { value = input.x }
+    node use  : Identity { value = copy.value }
+    start -> copy
+    copy.done -> use
+    use.done -> use when use.value < 3
+    use.done -> success(y = use.value) otherwise
+}

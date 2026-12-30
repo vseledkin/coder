@@ -14,7 +14,7 @@ cost. A reported zero remains visible.
 
 ## Read the footer and compaction notices
 
-`Cache-read ratio` is the sum of cache-read tokens divided by the sum of
+In the footer, `cache: 97.1%` means 97.1% of input tokens came from cache. The percentage divides total cache-read tokens by total
 input tokens, including summary calls. It measures tokens, not requests or
 money. Compaction never subtracts past usage. Cache writes count as input,
 not hits. `0%` means confirmed misses. `≥` marks a lower bound when only
@@ -151,6 +151,10 @@ The additional amount used by the limit is saved as `cost_limit_extra_usd`
 so reopening a session keeps the same protection. If a call cannot be priced,
 the session retains its known subtotal and sets `cost_known` to false.
 A capped run then stops before the next request.
+
+The limit controls whether a request can start. An admitted call can take
+the total over the limit, even if the call [ends in an HTTP error](scripting.md#control-retries-and-backoff)
+instead of returning an answer.
 
 ## ChatGPT plans
 

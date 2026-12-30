@@ -1,0 +1,34 @@
+# Frozen, pre-interpreter comparison. Digests refer to this Git revision.
+revision = "0157bac418d72db5bbe20653e3c625f93ac62fbc"
+platform = "macOS arm64"
+rust = "1.100.1"
+mbx = "2.5.1"
+lean = "4.35.0"
+commands = [
+  "mise exec -- make lean-verify-model",
+  "mise exec -- make lean-verify-implementation-conform-to-model",
+]
+covered = ["guarded transitions", "fixed Bash permission, one prompt and at most one tool per reply", "offline numeric planner"]
+excluded = ["Sigil parser", "complete file execution", "live teams", "desktop", "security isolation"]
+
+[sha256]
+"Cargo.lock" = "bb5e0516859645b2b5cef944339faf3ecb630dba74991d945585302c9acc1633"
+"rust-toolchain.toml" = "a28f5dcc5cbeb3fe45425efaf10a4bb1a46cd22b50af04328f394b39a3fd1636"
+"verification/lean-toolchain" = "ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c"
+"verification/lake-manifest.json" = "8b97203a437fccc05c828ce6ea70b383b031b6512c56d72ca19afdb974187ba9"
+"benchmarks/sigil/brief.sgl" = "68557087e8a6d13a39a940431e1f7ce670ec51da0e127cad3c43513717780287"
+"benchmarks/sigil/coder.sgl" = "0fbf47d4ceaeff5aa0631e96c91b29c93c7ac5b29d712c9fb5abebec0fae0eb6"
+"benchmarks/planner/example.json" = "83cb03f43881663242f51c160b8e1d6e064f3fb94b981314ab168288af705be4"
+
+[observed]
+model_declarations = 628
+rust_results = 582
+reference_results = 11
+source_comparisons = 29
+behavior_comparisons = 160
+planner_rows = 48
+conformance_attempts = [
+  "failed: compaction::summary_admission_preserves_usage_and_blocks_ambiguous_retries missing temporary adapter PID file",
+  "passed: isolated rerun of compaction case",
+  "passed: full unchanged conformance rerun",
+]

@@ -1,17 +1,18 @@
+import Coder.System.Levels
 /- The request budget belongs to one batch. Interrupted streams can begin
    another batch. All waits count toward the same model call's time budget. -/
 namespace Coder.Retry
 
-inductive Cause | server | network | localRefusal | disconnected | stream | malformed
+@[coder_level 0] inductive Cause | server | network | localRefusal | disconnected | stream | malformed
   deriving DecidableEq
-inductive Step | request | reconnect | stream | fallback | stop
+@[coder_level 0] inductive Step | request | reconnect | stream | fallback | stop
   deriving DecidableEq
-inductive Rule | batch | reconnect | refused | noAdvice | stream | fallback
+@[coder_level 0] inductive Rule | batch | reconnect | refused | noAdvice | stream | fallback
   deriving DecidableEq
 
 def priority := [Rule.batch, .reconnect, .refused, .noAdvice, .stream, .fallback]
 
-def Rule.action : Rule → Step
+@[coder_level 0] def Rule.action : Rule → Step
   | .batch => .request
   | .reconnect => .reconnect
   | .refused | .noAdvice => .stop
@@ -46,7 +47,7 @@ theorem fallback_exhausted (c : Cause) (r n a s f : Bool)
   revert h
   cases c <;> cases r <;> cases n <;> cases a <;> cases s <;> cases f <;> decide
 
-def fits (limit : Option Nat) (spent delay : Nat) : Bool :=
+@[coder_level 0] def fits (limit : Option Nat) (spent delay : Nat) : Bool :=
   limit.all fun cap => spent + delay ≤ cap
 
 def wait (limit : Option Nat) (spent delay : Nat) :=
@@ -63,7 +64,7 @@ theorem accumulated_bound (cap spent : Nat) (delays : List Nat) (h : spent ≤ c
 
 /-- Count attempts and record the ordered retry layers on the HTTP wire.
     Each failure specifies a server-advised wait in milliseconds. -/
-def run (c : Cause) (requests streams : Nat) (cap : Option Nat)
+@[coder_level 2] def run (c : Cause) (requests streams : Nat) (cap : Option Nat)
     (batch retries spent : Nat) : List Nat → List Nat × Bool
   | [] => ([], true)
   | delay :: failures =>
@@ -78,7 +79,7 @@ def run (c : Cause) (requests streams : Nat) (cap : Option Nat)
         (2 :: (retries + 1) :: events, ok)
       | _ => ([], false)
 
-def runs : List (List Nat) :=
+@[coder_level 2] def runs : List (List Nat) :=
   let scenarios : List (Cause × Nat × Nat × Option Nat × List Nat) := [
     (.server,0,0,none,[10]), (.server,1,1,some 0,[10]), (.server,1,1,some 10,[10,10,10]),
     (.server,1,1,some 20,[10,10,10]), (.server,1,1,none,[10,10,10]),
@@ -93,7 +94,7 @@ def runs : List (List Nat) :=
 -- interval, but only a non-heartbeat packet resets the stall deadline.
 namespace Heartbeat
 
-def remaining (idle last now : Nat) := min idle (last + 4 * idle - now)
+@[coder_level 0] def remaining (idle last now : Nat) := min idle (last + 4 * idle - now)
 
 def packet (last : Nat) (event : Nat × Bool) := if event.2 then event.1 else last
 
@@ -125,14 +126,14 @@ def recovery :=
 
 end Heartbeat
 
-def Step.rust : Step → String
+@[coder_level 0] def Step.rust : Step → String
   | .request => "Step::Request"
   | .reconnect => "Step::Reconnect"
   | .stream => "Step::Stream"
   | .fallback => "Step::Fallback"
   | .stop => "Step::Stop"
 
-def Rule.rust (r : Rule) :=
+@[coder_level 0] def Rule.rust (r : Rule) :=
   let label := r.action.rust
   match r with
   | .batch => "        Cause::Server | Cause::Network | Cause::LocalRefusal | Cause::Disconnected\n            if requests_left =>\n        {\n            " ++ label ++ "\n        }\n"
@@ -146,7 +147,7 @@ def Rule.rust (r : Rule) :=
       | .batch => ""
     "        " ++ guard ++ " => " ++ label ++ ",\n"
 
-def source := r#"//! Decide which retry budget is eligible after a failed provider attempt.
+@[coder_level 0] def source := r#"//! Decide which retry budget is eligible after a failed provider attempt.
 
 // Rust guideline compliant 2026-08-12
 

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 466" width="1000" height="466" role="img" aria-labelledby="title desc">
+  <title id="title">Where the Colima rehearsal time went</title>
+  <desc id="desc">Two observed scripted rehearsals, one in each environment. With Colima running, setup took 0.50 seconds, dispatch through runtime release 9.10 seconds and preservation 4.62 seconds. With Colima stopped and the image missing, the same phases took 40.16, 5.40 and 0.12 seconds. This measures the lab, not model latency.</desc>
+  <defs>
+    <style>
+      text {font-family:'Helvetica Neue',Arial,sans-serif;fill:#f4f8ff}
+      .cap {font:bold 15px 'Courier New',monospace;letter-spacing:1.8px;fill:#b6cae4}
+      .head {font-size:34px;font-weight:bold;letter-spacing:-.6px}
+      .label {font-size:21px;font-weight:bold}
+      .sub {font-size:18px;fill:#c5d6eb}
+      .time {font:bold 26px 'Courier New',monospace}
+    </style>
+    <pattern id="setup" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <rect width="9" height="9" fill="#86c3ff"/><path d="M0 0V9" stroke="#488ac6" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <rect width="1000" height="466" rx="22" fill="#0e1e33"/>
+  <text x="34" y="40" class="cap">03 / LAB TIMELINE</text>
+  <text x="966" y="40" class="cap" text-anchor="end">OBSERVED · SCRIPTED REHEARSALS</text>
+  <text x="32" y="87" class="head">Where the time went</text>
+  <rect x="34" y="117" width="20" height="16" rx="3" fill="url(#setup)"/>
+  <text x="64" y="132" class="sub">Setup</text>
+  <rect x="166" y="117" width="20" height="16" rx="3" fill="#5fe8cf"/>
+  <text x="196" y="132" class="sub">Dispatch to runtime release</text>
+  <rect x="472" y="117" width="20" height="16" rx="3" fill="#c8baff"/>
+  <text x="502" y="132" class="sub">Save, verify and clean up</text>
+  <text x="966" y="132" class="cap" text-anchor="end">ELAPSED</text>
+  <!-- Linear scale: 15 units per second. Offsets use the unrounded UTC journal differences. -->
+  <g fill="none" stroke="#3e5470" stroke-dasharray="4 5">
+    <path d="M46 186V362M196 186V362M346 186V362M496 186V362M646 186V362M796 186V362"/>
+  </g>
+  <text x="45" y="176" class="label">Colima running · image available</text>
+  <rect x="46" y="191" width="750" height="40" fill="#20344d"/>
+  <rect x="46" y="191" width="7.45" height="40" fill="url(#setup)"/>
+  <rect x="53.45" y="191" width="136.47" height="40" fill="#5fe8cf"/>
+  <rect x="189.92" y="191" width="69.27" height="40" fill="#c8baff"/>
+  <text x="966" y="220" class="time" text-anchor="end">14.21 s</text>
+  <rect x="36" y="257" width="540" height="32" rx="5" fill="#0e1e33"/>
+  <text x="45" y="280" class="label">Colima stopped · image missing</text>
+  <rect x="46" y="295" width="750" height="40" fill="#20344d"/>
+  <rect x="46" y="295" width="602.33" height="40" fill="url(#setup)"/>
+  <rect x="648.33" y="295" width="80.95" height="40" fill="#5fe8cf"/>
+  <rect x="729.28" y="295" width="1.80" height="40" fill="#c8baff"/>
+  <text x="347" y="322" text-anchor="middle" class="label" style="fill:#0d2138">40.16 s before dispatch</text>
+  <text x="966" y="324" class="time" text-anchor="end">45.67 s</text>
+  <g text-anchor="middle">
+    <text x="46" y="384" class="sub">0 s</text><text x="196" y="384" class="sub">10 s</text>
+    <text x="346" y="384" class="sub">20 s</text><text x="496" y="384" class="sub">30 s</text>
+    <text x="646" y="384" class="sub">40 s</text><text x="796" y="384" class="sub">50 s</text>
+  </g>
+  <path d="M34 406H966" stroke="#3e5470"/>
+  <text x="500" y="441" text-anchor="middle" class="sub">One batch per setup · Four workers in parallel · No paid inference</text>
+</svg>

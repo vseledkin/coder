@@ -1,0 +1,4 @@
+# whisper-rs-sys forwards CMAKE_* to CMake. Scope this to the whisper.cpp
+# project only, including when invoked by `cargo install --path voice`.
+[env]
+"CMAKE_PROJECT_whisper.cpp_INCLUDE" = { value = "voice/native/whisper.cmake", relative = true }

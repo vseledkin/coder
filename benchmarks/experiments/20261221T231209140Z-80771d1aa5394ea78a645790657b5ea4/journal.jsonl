@@ -1,0 +1,10 @@
+{"utc":"2026-12-21T23:12:09.148400+00:00","event":"experiment_started"}
+{"utc":"2026-12-21T23:12:16.997579+00:00","event":"colima_started"}
+{"utc":"2026-12-21T23:12:22.699897+00:00","event":"rust_image_pulled"}
+{"utc":"2026-12-21T23:12:22.781680+00:00","event":"team_ready"}
+{"utc":"2026-12-21T23:12:22.785079+00:00","event":"dispatching_four_policies"}
+{"utc":"2026-12-21T23:13:23.000379+00:00","event":"runtime_released"}
+{"utc":"2026-12-21T23:13:23.082840+00:00","event":"results_saved"}
+{"utc":"2026-12-21T23:13:23.163117+00:00","event":"pareto_saved"}
+{"utc":"2026-12-21T23:13:23.244606+00:00","event":"verified_copies_ready"}
+{"utc":"2026-12-21T23:13:23.258446+00:00","event":"scratch_removed"}

@@ -114,6 +114,9 @@ impl Screen {
         if self.dialog.is_some() || self.models.waiting.is_some() {
             return false;
         }
+        if self.voice.animation_due(drawn, now) {
+            return true;
+        }
         if self.edit.is_some() {
             return self.edit_bar(drawn, width) != self.edit_bar(now, width);
         }

@@ -1,17 +1,18 @@
+import Coder.System.Levels
 /- An explicit session prefix addresses on-disk directories, including
    directories whose metadata can no longer be read. -/
 namespace Coder.Selection
 
-structure Entry where
+@[coder_level 0] structure Entry where
   name : String
   metadata : Option String
   directory : Bool := true
   deriving DecidableEq
 
-inductive Check | starts | directory
-def checks := [Check.starts, .directory]
+@[coder_level 0] inductive Check | starts | directory
+@[coder_level 0] def checks := [Check.starts, .directory]
 
-def Check.test (key : String) (e : Entry) : Check → Bool
+@[coder_level 0] def Check.test (key : String) (e : Entry) : Check → Bool
   | .starts => key.toList.isPrefixOf e.name.toList
   | .directory => e.directory
 
@@ -81,7 +82,7 @@ def removals : List (List Nat) :=
     let moved := result == some first
     [i, result.isSome.toNat, (!moved).toNat, moved.toNat, (!moved).toNat]
 
-inductive Format | markdown | html | json deriving DecidableEq
+@[coder_level 0] inductive Format | markdown | html | json deriving DecidableEq
 
 def format (flag : Option Format) (extension : Format) := flag.getD extension
 
@@ -110,11 +111,11 @@ def exports : List (List Nat) :=
   let kept := publish (some "keep") (some "transcript")
   formats ++ [[6,failed.isSome.toNat],[7,retried.isSome.toNat],[8,(kept == some "keep").toNat]]
 
-def Check.rust : Check → String
+@[coder_level 0] def Check.rust : Check → String
   | .starts => "entry\n            .file_name()\n            .as_encoded_bytes()\n            .starts_with(prefix.as_bytes())"
   | .directory => "entry.file_type()?.is_dir()"
 
-def source :=
+@[coder_level 0] def source :=
   r#"//! Resolve explicit session IDs before reading potentially damaged metadata.
 
 // Rust guideline compliant 2026-08-12

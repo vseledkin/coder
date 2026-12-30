@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="674" viewBox="0 0 1140 674" role="img" aria-labelledby="title desc">
+<title id="title">Cost and time · Task 003 v1 · observed Pareto frontier</title>
+<desc id="desc">Lower left is better. Only successful live attempts can be optimal. Each policy has one observation. Exact values and classification follow in the key.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#14283d}.muted{fill:#506680;font-size:15px}.label{font-size:13px;letter-spacing:1.6px;font-weight:700}.num{font-variant-numeric:tabular-nums}.grid{stroke:#dbe3ea;stroke-width:1}.letter{font-weight:700;font-size:13px;fill:white;text-anchor:middle}</style>
+<rect width="1140" height="674" rx="20" fill="#f6f9fb"/>
+<text x="40" y="42" class="label" style="fill:#007567">LIVE EXPERIMENT   /   TASK 003   ·   V1</text>
+<text x="40" y="88" font-size="36" font-weight="700">Cost vs. time</text>
+<text x="40" y="119" class="muted">gpt-6.1-sol · medium reasoning · one attempt per policy</text>
+<rect x="802" y="38" width="303" height="70" rx="12" fill="#d8f3ec"/>
+<text x="825" y="66" class="label" style="fill:#007567">PARETO FRONTIER</text>
+<text x="825" y="93" font-size="21" font-weight="700">1 of 4 policies</text>
+<rect x="30" y="143" width="752" height="454" rx="16" fill="white"/>
+<text x="48" y="167" class="label">API-EQUIVALENT COST · USD</text>
+<path class="grid" d="M114.00 180V524"/><text class="muted num" x="114.00" y="549" text-anchor="middle">180</text>
+<path class="grid" d="M240.00 180V524"/><text class="muted num" x="240.00" y="549" text-anchor="middle">190</text>
+<path class="grid" d="M366.00 180V524"/><text class="muted num" x="366.00" y="549" text-anchor="middle">200</text>
+<path class="grid" d="M492.00 180V524"/><text class="muted num" x="492.00" y="549" text-anchor="middle">210</text>
+<path class="grid" d="M618.00 180V524"/><text class="muted num" x="618.00" y="549" text-anchor="middle">220</text>
+<path class="grid" d="M744.00 180V524"/><text class="muted num" x="744.00" y="549" text-anchor="middle">230</text>
+<path class="grid" d="M114 524.00H744"/><text class="muted num" x="104" y="529.00" text-anchor="end">$0.140</text>
+<path class="grid" d="M114 455.20H744"/><text class="muted num" x="104" y="460.20" text-anchor="end">$0.150</text>
+<path class="grid" d="M114 386.40H744"/><text class="muted num" x="104" y="391.40" text-anchor="end">$0.160</text>
+<path class="grid" d="M114 317.60H744"/><text class="muted num" x="104" y="322.60" text-anchor="end">$0.170</text>
+<path class="grid" d="M114 248.80H744"/><text class="muted num" x="104" y="253.80" text-anchor="end">$0.180</text>
+<path class="grid" d="M114 180.00H744"/><text class="muted num" x="104" y="185.00" text-anchor="end">$0.190</text>
+<path d="M114 180V524H744" fill="none" stroke="#7890a5"/><text x="429" y="582" text-anchor="middle" class="label">WALL TIME · SECONDS</text>
+<path stroke="#007567" stroke-width="3" fill="none" d="M167.20 484.25"/>
+<g transform="translate(441.44 387.78)"><title>F: $0.159800, 205.987 s — DOMINATED</title><circle r="14" fill="#536781" stroke="white" stroke-width="2"/><text class="letter" y="5">F</text></g>
+<g transform="translate(802 143)"><rect width="303" height="106" rx="12" fill="white"/>
+<circle cx="27" cy="30" r="14" fill="#536781"/><text x="27" y="35" class="letter">F</text>
+<text x="50" y="36" font-size="19" font-weight="700">Full</text><text x="286" y="35" text-anchor="end" style="fill:#536781" font-size="12" font-weight="700">DOMINATED</text>
+<text class="num" x="18" y="78" font-size="20" font-weight="600">$0.159800</text><text class="num" x="285" y="78" font-size="20" text-anchor="end">205.987 s</text></g>
+<g transform="translate(540.62 319.36)"><title>C: $0.169744, 213.859 s — DOMINATED</title><circle r="14" fill="#536781" stroke="white" stroke-width="2"/><text class="letter" y="5">C</text></g>
+<g transform="translate(802 259)"><rect width="303" height="106" rx="12" fill="white"/>
+<circle cx="27" cy="30" r="14" fill="#536781"/><text x="27" y="35" class="letter">C</text>
+<text x="50" y="36" font-size="19" font-weight="700">Core</text><text x="286" y="35" text-anchor="end" style="fill:#536781" font-size="12" font-weight="700">DOMINATED</text>
+<text class="num" x="18" y="78" font-size="20" font-weight="600">$0.169744</text><text class="num" x="285" y="78" font-size="20" text-anchor="end">213.859 s</text></g>
+<g transform="translate(598.66 266.96)"><title>E: $0.177361, 218.465 s — DOMINATED</title><circle r="14" fill="#536781" stroke="white" stroke-width="2"/><text class="letter" y="5">E</text></g>
+<g transform="translate(802 375)"><rect width="303" height="106" rx="12" fill="white"/>
+<circle cx="27" cy="30" r="14" fill="#536781"/><text x="27" y="35" class="letter">E</text>
+<text x="50" y="36" font-size="19" font-weight="700">Economic</text><text x="286" y="35" text-anchor="end" style="fill:#536781" font-size="12" font-weight="700">DOMINATED</text>
+<text class="num" x="18" y="78" font-size="20" font-weight="600">$0.177361</text><text class="num" x="285" y="78" font-size="20" text-anchor="end">218.465 s</text></g>
+<g transform="translate(167.20 484.25)"><title>A: $0.145778, 184.222 s — FRONTIER</title><circle r="14" fill="#007567" stroke="white" stroke-width="2"/><text class="letter" y="5">A</text></g>
+<g transform="translate(802 491)"><rect width="303" height="106" rx="12" fill="white"/>
+<circle cx="27" cy="30" r="14" fill="#007567"/><text x="27" y="35" class="letter">A</text>
+<text x="50" y="36" font-size="19" font-weight="700">Adaptive</text><text x="286" y="35" text-anchor="end" style="fill:#007567" font-size="12" font-weight="700">FRONTIER</text>
+<text class="num" x="18" y="78" font-size="20" font-weight="600">$0.145778</text><text class="num" x="285" y="78" font-size="20" text-anchor="end">184.222 s</text></g>
+<text x="40" y="631" font-size="17" font-weight="700">Lower left is better.</text><text class="muted" x="215" y="631">A frontier result cannot be improved on one axis without giving up ground on the other.</text>
+<text x="40" y="654" class="muted">Only successful repairs are plotted. Axes are zoomed. Logged estimates are not invoices. One batch cannot establish a winner.</text>
+</svg>

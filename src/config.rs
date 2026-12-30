@@ -37,6 +37,25 @@ pub fn settings(store: &Store) -> Result<Value> {
     Ok(v)
 }
 
+const STARTER_CONFIG: &str = include_str!("default-config.json");
+
+/// Seed only new user files. Call under the config lock before a settings write.
+pub(crate) fn settings_for_update(store: &Store) -> Result<Value> {
+    if store.0.join("config.json").try_exists()? {
+        return settings(store);
+    }
+    Ok(serde_json::from_str(STARTER_CONFIG)?)
+}
+
+/// Materialize the starter file before the first explicit voice session.
+pub(crate) fn initialize_settings(store: &Store) -> Result<()> {
+    let _guard = store.lock("config.lock")?;
+    if !store.0.join("config.json").try_exists()? {
+        store.write("config.json", STARTER_CONFIG.trim_end().as_bytes())?;
+    }
+    Ok(())
+}
+
 pub fn read_line(prompt: &str, offered: &str) -> Result<String> {
     if io::stdin().is_terminal() {
         print!("{prompt} [{offered}]: ");
@@ -204,7 +223,7 @@ pub(crate) fn same_connection(a: &Value, b: &Value) -> bool {
     identity(a) == identity(b)
 }
 
-fn connection_label(cfg: &Value) -> Result<&'static str> {
+pub(crate) fn connection_label(cfg: &Value) -> Result<&'static str> {
     if !cfg["gateway"].is_null() {
         return Ok("Gateway");
     }
@@ -268,7 +287,7 @@ pub(crate) fn switch_profile(
     deployment: Option<&str>,
 ) -> Result<()> {
     let _lock = store.lock("config.lock")?;
-    let mut data = settings(store)?;
+    let mut data = settings_for_update(store)?;
     let mut old = json!({});
     for key in [
         "provider",
@@ -633,7 +652,7 @@ impl Route {
 
     pub fn save_preference(&self, store: &Store, connection: &Value, model: bool) -> Result<()> {
         let _guard = store.lock("config.lock")?;
-        let mut data = settings(store)?;
+        let mut data = settings_for_update(store)?;
         let active = data["active_connection"].clone();
         if connection != &active || !self.matches_connection(&data) {
             return Ok(());

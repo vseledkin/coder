@@ -1,0 +1,13 @@
+sigil 0
+agent Stale {
+    input x : Nat
+    output y : Nat
+    node choose : Identity { value = input.x }
+    node cache  : Identity { value = choose.value }
+    node use    : Identity { value = cache.value }
+    start -> choose
+    choose.done -> cache when choose.value < 3
+    choose.done -> use otherwise
+    cache.done -> use
+    use.done -> success(y = use.value)
+}

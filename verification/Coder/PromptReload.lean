@@ -1,14 +1,15 @@
+import Coder.System.Levels
 /- Idle edits in a Responses agent session. Model parsed placeholders and
    count generated progress sections, not their explanatory prose. -/
 namespace Coder.PromptReload
 
-inductive Part where
+@[coder_level 0] inductive Part where
   | text (s : String)
   | transcript
   | image
   deriving DecidableEq
 
-structure Edit where
+@[coder_level 0] structure Edit where
   template : List Part
   progress : Bool
   deriving DecidableEq
@@ -18,14 +19,14 @@ structure Result where
   sections : List Unit
   saved : String
 
-def render (path image : String) (parts : List Part) : String :=
+@[coder_level 0] def render (path image : String) (parts : List Part) : String :=
   parts.foldl (fun s part => s ++ match part with
     | .text t => t
     | .transcript => path
     | .image => image) ""
 
-def source := render "{transcript_path}" "{image_part}"
-def expand (path : String) := render path "an input_image part"
+@[coder_level 0] def source := render "{transcript_path}" "{image_part}"
+@[coder_level 0] def expand (path : String) := render path "an input_image part"
 
 def reload (path : String) (edit : Edit) : Result :=
   ⟨expand path edit.template, if edit.progress then [()] else [], source edit.template⟩
@@ -57,15 +58,15 @@ theorem no_stack (path : String) (edits : List Edit) :
   | nil => rfl
   | cons e es ih => cases h : e.progress <;> simp [reload, h, ih]
 
-def template (a b c : String) : List Part :=
+@[coder_level 0] def template (a b c : String) : List Part :=
   [.text a, .transcript, .text b, .image, .text c]
 
-theorem substitutions (path a b c : String) :
+@[coder_level 0] theorem substitutions (path a b c : String) :
     expand path (template a b c) = a ++ path ++ b ++ "an input_image part" ++ c ∧
     source (template a b c) = a ++ "{transcript_path}" ++ b ++ "{image_part}" ++ c := by
   simp [expand, source, render, template]
 
-private def codes (s : String) := s.toList.map Char.toNat
+@[coder_level 0] private def codes (s : String) := s.toList.map Char.toNat
 
 def runs : List (List Nat) :=
   [true, true, false].zipIdx.flatMap fun (enabled, i) =>

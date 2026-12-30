@@ -1,0 +1,51 @@
+{
+  "schema": "pareto-v1",
+  "results_sha256": "c01a9bb236c43037d2a734471d3c69e8651ae1e922bb2832ccef762f9e7cf2bd",
+  "task_id": "001",
+  "version": 1,
+  "frontier": [
+    "full",
+    "economic"
+  ],
+  "points": [
+    {
+      "policy": "full",
+      "passed": true,
+      "wall_ms": 57094,
+      "logged_micro_usd": 39546,
+      "optimal": true,
+      "dominated_by": []
+    },
+    {
+      "policy": "core",
+      "passed": true,
+      "wall_ms": 80129,
+      "logged_micro_usd": 52642,
+      "optimal": false,
+      "dominated_by": [
+        "full",
+        "economic",
+        "adaptive"
+      ]
+    },
+    {
+      "policy": "economic",
+      "passed": true,
+      "wall_ms": 55394,
+      "logged_micro_usd": 40516,
+      "optimal": true,
+      "dominated_by": []
+    },
+    {
+      "policy": "adaptive",
+      "passed": true,
+      "wall_ms": 67017,
+      "logged_micro_usd": 47732,
+      "optimal": false,
+      "dominated_by": [
+        "full",
+        "economic"
+      ]
+    }
+  ]
+}

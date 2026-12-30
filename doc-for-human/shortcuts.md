@@ -11,11 +11,17 @@ Press `?` on an empty draft for the built-in key map. Use `/help` for commands. 
 | Manage conversations | `/sessions`, `/resume ID`, `/new`, `/fork`, `/rewind NUMBER`, `/rename TITLE`, `/export FILE` |
 | Enable or disable Bash for this chat | `/tools` |
 | Switch connections or sign in | `/provider`, `/login`, `/logout` |
+| [Pursue an objective](terminal.md#work-toward-a-goal) | `/goal OBJECTIVE`, `/goal`, `/goal pause`, `/goal edit` (restarts a completed goal and can cost money), `/goal resume`, `/goal clear` |
 | Inspect or change a run | `/model NAME`, `/effort high`, `/status`, `/usage`, `/context`, `/compact` |
 | Find tools and instructions | `/skills`, `/mcp [SERVER]`, `/init`, `/review` |
 | Inspect files and Git | `/git`, `/git diff --staged`, `/worktree`, `/diff`, `/diff PATH`, `/diff all`, `/undo` |
+| Dictate with the local Whisper model | `/voice`, `/voice off` ([guide](voice.md)) |
 | Configure the screen | `/theme auto`, `/theme light`, `/theme dark`, `/thinking titles`, `/thinking full`, `/thinking off`, `/mouse off`, `/vim on` |
 | Copy a reply or select a code block | `/copy`, `/copy 2`, `/copy code`, `/copy code 2` |
+
+`/init` asks the model to create or improve project instructions. `/review`
+asks it to review uncommitted changes. Both submit prompts, unlike `/help`.
+Check what the model can access before sending either request.
 
 ## Copy replies and code
 
@@ -74,8 +80,9 @@ Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
 from other sessions.
 
-Alt+P opens the [model picker](models.md#which-models-appear-in-the-picker).
-While the current connection loads, the picker shows a loading message.
+Alt+P opens the [model picker](models.md#which-models-appear-in-the-picker)
+without losing your draft. Type to filter models and connections. Use ↑/↓
+and Enter to choose a row, or Esc to cancel. Results appear as services reply.
 It picks up edits to a matching custom profile's saved list, including
 the legacy `connections.current` profile when there is no active ID.
 The picker and `coder models` use the gateway's shared `api_base` for discovery, even
@@ -98,6 +105,7 @@ commands use temporary output storage. The terminal, shell environment,
 hooks and files created by the command can still contain local data.
 A leading space sends a command as literal text. For example, ` !pwd`
 goes to the model, while `!pwd` runs locally when Bash is enabled.
+The standalone `/voice off` command stays local even with a leading space.
 
 ---
 

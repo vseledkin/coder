@@ -1,9 +1,10 @@
+import Coder.System.Levels
 /- A valid failure is still a tool result. An invalid envelope may not
    reach the renderer or the media writer, even in raw JSON mode. -/
 namespace Coder.ToolResult
 
-inductive Flag | absent | no | yes | invalid
-inductive Verdict | success | failure | reject
+@[coder_level 0] inductive Flag | absent | no | yes | invalid
+@[coder_level 0] inductive Verdict | success | failure | reject
   deriving BEq, DecidableEq
 
 def classify (valid : Bool) (flag : Flag) : Verdict :=
@@ -12,7 +13,7 @@ def classify (valid : Bool) (flag : Flag) : Verdict :=
   | true, .yes => .failure
   | _, _ => .reject
 
-structure Output where
+@[coder_level 0] structure Output where
   ok : Bool
   stdout : Bool
   save : Bool
@@ -40,14 +41,14 @@ theorem raw_preserves_errors (printable media : Bool) :
 theorem no_raw_writes (valid printable media : Bool) (flag : Flag) :
     (emit valid flag true printable media).save = false := by simp [emit]
 
-inductive Block | text (hasString : Bool) | media | other | malformed
+@[coder_level 0] inductive Block | text (hasString : Bool) | media | other | malformed
 
 def Block.valid : Block → Bool
   | .text ok => ok
   | .malformed => false
   | _ => true
 
-inductive Content
+@[coder_level 0] inductive Content
   | blocks (parts : List Block)
   | absent (structured : Bool)
   | malformed
@@ -58,7 +59,7 @@ def valid : Content → Bool
   | .absent structured => structured
   | _ => false
 
-theorem no_partial (before after : List Block) (bad : Block)
+@[coder_level 2] theorem no_partial (before after : List Block) (bad : Block)
     (h : bad.valid = false) (flag : Flag) (raw printable media : Bool) :
     emit (valid (.blocks (before ++ bad :: after))) flag raw printable media =
       ⟨false,false,false⟩ := by
@@ -66,13 +67,13 @@ theorem no_partial (before after : List Block) (bad : Block)
   left
   simp [valid, h]
 
-def casesToRun : List Content :=
+@[coder_level 0] def casesToRun : List Content :=
   [.blocks [.text true, .media], .blocks [], .absent true, .blocks [.other],
    .absent false, .nonObject, .nonObject, .nonObject, .malformed,
    .blocks [.media,.malformed], .blocks [.media,.malformed],
    .blocks [.media,.text false], .malformed]
 
-def observed :=
+@[coder_level 2] def observed :=
   casesToRun.zipIdx.flatMap fun (body,i) =>
     let flags := match body with
       | .nonObject => [Flag.absent]
@@ -85,18 +86,18 @@ def observed :=
         let o := emit (valid body) flag raw printable media
         [i,j,raw.toNat,o.ok.toNat,o.stdout.toNat,o.save.toNat]
 
-def Flag.rust : Flag → String
+@[coder_level 0] def Flag.rust : Flag → String
   | .absent => "(true, None)"
   | .no => "(true, Some(Value::Bool(false)))"
   | .yes => "(true, Some(Value::Bool(true)))"
   | .invalid => "_"
 
-def Verdict.rust : Verdict → String
+@[coder_level 0] def Verdict.rust : Verdict → String
   | .success => "Ok(false)"
   | .failure => "Ok(true)"
   | .reject => "bail!(\"Invalid tools/call result\")"
 
-def source :=
+@[coder_level 0] def source :=
   "//! Validate the tool result before displaying it or saving media.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++
   "use super::field;\nuse anyhow::{Result, bail};\nuse serde_json::Value;\n\n" ++

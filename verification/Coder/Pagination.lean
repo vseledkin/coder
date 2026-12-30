@@ -1,14 +1,15 @@
+import Coder.System.Levels
 /- A cursor is opaque. Its number represents identity, never lexical order.
    A page supplies named tools in wire order, or fails to supply an array. -/
 namespace Coder.Pagination
 
-def limit := 50
+@[coder_level 0] def limit := 50
 
-inductive Cursor | absent | empty | key (id : Nat) | invalid
-inductive Page | malformed | data (tools : List Nat) (cursor : Cursor)
-inductive Failure | malformed | invalid | repeated | exhausted
-inductive Action | finish | advance | reject (reason : Failure)
-inductive Branch | absent | empty | fresh | seen | invalid
+@[coder_level 0] inductive Cursor | absent | empty | key (id : Nat) | invalid
+@[coder_level 0] inductive Page | malformed | data (tools : List Nat) (cursor : Cursor)
+@[coder_level 0] inductive Failure | malformed | invalid | repeated | exhausted
+@[coder_level 0] inductive Action | finish | advance | reject (reason : Failure)
+@[coder_level 0] inductive Branch | absent | empty | fresh | seen | invalid
 
 def classify (seen : List Nat) : Cursor → Branch
   | .absent => .absent
@@ -22,10 +23,10 @@ def policy : Branch → Action
   | .seen => .reject .repeated
   | .invalid => .reject .invalid
 
-abbrev Result := Except Failure (List Nat)
+@[coder_level 0] abbrev Result := Except Failure (List Nat)
 
 /-- Track how many requests were made, including the last failed page. -/
-def run : Nat → List Nat → List Nat → List Page → Nat × Result
+@[coder_level 2] def run : Nat → List Nat → List Nat → List Page → Nat × Result
   | 0, _, _, _ => (0, .error .exhausted)
   | _+1, _, _, [] => (0, .error .malformed)
   | _+1, _, _, .malformed :: _ => (1, .error .malformed)
@@ -40,7 +41,7 @@ def run : Nat → List Nat → List Nat → List Page → Nat × Result
         (count + 1, result)
       | _ => (1, .error .invalid)
 
-theorem bounded (n : Nat) (seen acc : List Nat) (pages : List Page) :
+@[coder_level 2] theorem bounded (n : Nat) (seen acc : List Nat) (pages : List Page) :
     (run n seen acc pages).1 ≤ n := by
   induction n generalizing seen acc pages with
   | zero => simp [run]
@@ -65,21 +66,21 @@ theorem cycle (n id : Nat) (seen acc items : List Nat) (rest : List Page)
 theorem last_allowed (seen acc items : List Nat) (rest : List Page) :
     run 1 seen acc (.data items .absent :: rest) = (1, .ok (acc ++ items)) := rfl
 
-theorem no_overrun (id : Nat) (seen acc items : List Nat) (rest : List Page)
+@[coder_level 2] theorem no_overrun (id : Nat) (seen acc items : List Nat) (rest : List Page)
     (fresh : id ∉ seen) :
     run 1 seen acc (.data items (.key id) :: rest) = (1, .error .exhausted) := by
   simp [run, classify, policy, fresh]
 
 -- A successful result certifies a finite sequence of fresh cursors
 -- ending at a real final page. The tail after that page is irrelevant.
-inductive Complete : List Nat → List Page → List Nat → Prop
+@[coder_level 2] inductive Complete : List Nat → List Page → List Nat → Prop
   | last (seen items rest) (c : Cursor) (endOfList : c = .absent ∨ c = .empty) :
       Complete seen (.data items c :: rest) items
   | more (seen items rest suffix id) (fresh : id ∉ seen)
       (later : Complete (id :: seen) rest suffix) :
       Complete seen (.data items (.key id) :: rest) (items ++ suffix)
 
-theorem complete (n : Nat) (seen acc : List Nat) (pages : List Page) (tools : List Nat)
+@[coder_level 2] theorem complete (n : Nat) (seen acc : List Nat) (pages : List Page) (tools : List Nat)
     (success : (run n seen acc pages).2 = .ok tools) :
     ∃ suffix, Complete seen pages suffix ∧ tools = acc ++ suffix := by
   induction n generalizing seen acc pages with
@@ -102,7 +103,7 @@ theorem complete (n : Nat) (seen acc : List Nat) (pages : List Page) (tools : Li
             obtain ⟨xs, ok, eq⟩ := ih (id :: seen) (acc ++ items) rest success
             exact ⟨items ++ xs, .more _ _ _ _ _ h ok, eq.trans (List.append_assoc ..)⟩
 
-def casesToRun : List (List Page) :=
+@[coder_level 0] def casesToRun : List (List Page) :=
   let first := Page.data [1] (.key 1)
   let many := (List.range 49).map fun n => Page.data [n+1] (.key (n+1))
   let empty := Page.data [] .absent
@@ -115,7 +116,7 @@ def casesToRun : List (List Page) :=
   [Page.data [50] (.key 50), .data [50] (.key 1), .malformed].map fun last =>
     many ++ [last, .data [51] .absent]
 
-def observed := casesToRun.zipIdx.map fun (pages, i) =>
+@[coder_level 2] def observed := casesToRun.zipIdx.map fun (pages, i) =>
   let (count,result) := run limit [] [] pages
   i :: count :: match result with
     | .ok names => 0 :: names
@@ -124,20 +125,20 @@ def observed := casesToRun.zipIdx.map fun (pages, i) =>
     | .error .repeated => [3]
     | .error .exhausted => [4]
 
-def Branch.rust : Branch → String
+@[coder_level 0] def Branch.rust : Branch → String
   | .absent => "Value::Null"
   | .empty => "Value::String(s) if s.is_empty()"
   | .fresh => "Value::String(s) if cursors.insert(s.clone())"
   | .seen => "Value::String(_)"
   | .invalid => "_"
 
-def Action.rust : Action → String
+@[coder_level 0] def Action.rust : Action → String
   | .finish => "return Ok(found)"
   | .advance => "params = json!({\"cursor\":s})"
   | .reject .repeated => "bail!(\"Repeated tools/list cursor\")"
   | .reject _ => "bail!(\"Invalid tools/list cursor\")"
 
-def source :=
+@[coder_level 0] def source :=
   let branches := [Branch.absent,.empty,.fresh,.seen,.invalid]
   "//! Publish a tool list only after a complete final page.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++

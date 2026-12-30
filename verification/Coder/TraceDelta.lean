@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /- Successive requests retain a common prefix of item hashes. The remaining
    items follow that prefix verbatim, even when a transcript shrinks. -/
 namespace Coder.TraceDelta
@@ -85,16 +86,16 @@ def Check.test (d : Delta) : Check → Bool
   | .prefixFits => d.keep ≤ d.len
   | .length => d.keep + d.added == d.items
 
-def valid (d : Delta) := checks.all (Check.test d)
+@[coder_level 1] def valid (d : Delta) := checks.all (Check.test d)
 
-theorem valid_iff (d : Delta) : valid d = true ↔
+@[coder_level 1] theorem valid_iff (d : Delta) : valid d = true ↔
     d.previous < d.n ∧ d.keep ≤ d.len ∧ d.keep + d.added = d.items := by
   simp [valid, checks, Check.test]
 
 def encode (previous : Nat) (before after : List α) : Delta :=
   ⟨previous, before.length, previous+1, common before after, (added before after).length, after.length⟩
 
-theorem accepted (previous : Nat) (before after : List α) :
+@[coder_level 1] theorem accepted (previous : Nat) (before after : List α) :
     valid (encode previous before after) = true := by
   obtain ⟨h, k⟩ := bounded before after
   simp only [valid_iff, encode, added, List.length_drop]

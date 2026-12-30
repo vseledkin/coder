@@ -1,32 +1,33 @@
+import Coder.System.Levels
 /- Pure Rust predicates over immutable booleans. A literal is a variable
    or its negation. A nonempty conjunction is the entire function body. -/
 namespace Coder.Manual
 
-inductive Field | granted | available | privateMode | killed | cancelled
+@[coder_level 0] inductive Field | granted | available | privateMode | killed | cancelled
 
-def Field.name : Field → String
+@[coder_level 0] def Field.name : Field → String
   | .granted => "granted"
   | .available => "available"
   | .privateMode => "private"
   | .killed => "killed"
   | .cancelled => "cancelled"
 
-abbrev Literal := Field × Bool
+@[coder_level 0] abbrev Literal := Field × Bool
 
-def allows (env : Field → Bool) (guard : List Literal) : Bool :=
+@[coder_level 0] def allows (env : Field → Bool) (guard : List Literal) : Bool :=
   guard.all fun (field, polarity) => env field == polarity
 
 def runGuard : List Literal := [(.granted, true), (.available, true)]
 def shareGuard : List Literal :=
   [(.privateMode, false), (.killed, false), (.cancelled, false)]
 
-def rust (name : String) (guard : List Literal) : String :=
+@[coder_level 0] def rust (name : String) (guard : List Literal) : String :=
   let params := guard.map fun (f, _) => f.name ++ ": bool"
   let terms := guard.map fun (f, value) => (if value then "" else "!") ++ f.name
   "pub(super) fn " ++ name ++ "(" ++ String.intercalate ", " params ++ ") -> bool {\n    " ++
     String.intercalate " && " terms ++ "\n}\n"
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "//! Pure manual shell gates checked against Coder.Manual in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++
   rust "may_run" runGuard ++ "\n" ++ rust "may_share" shareGuard
@@ -42,7 +43,7 @@ theorem sharing (env : Field → Bool) :
 
 -- In an empty, ordinary chat draft the foreground shell owns input until
 -- its worker exits, independently of whether the provider has replied.
-inductive InputMode | shell | queue | draft
+@[coder_level 0] inductive InputMode | shell | queue | draft
   deriving DecidableEq
 
 def inputMode (turn shell : Bool) : InputMode :=
@@ -60,20 +61,20 @@ def readiness :=
     [(mode == InputMode.shell).toNat, (mode == InputMode.queue).toNat,
      (mode == InputMode.draft).toNat, (mode == InputMode.draft).toNat]
 
-structure Attempt where
+@[coder_level 0] structure Attempt where
   env : Field → Bool
   exited : Bool
   busy : Bool
 
-inductive Destination | queue | context
+@[coder_level 0] inductive Destination | queue | context
   deriving DecidableEq
 
-def deliver (a : Attempt) : Option Destination :=
+@[coder_level 2] def deliver (a : Attempt) : Option Destination :=
   if allows a.env runGuard && a.exited && allows a.env shareGuard then
     some (if a.busy then .queue else .context)
   else none
 
-theorem delivered_only_if (a : Attempt) (d : Destination) (h : deliver a = some d) :
+@[coder_level 2] theorem delivered_only_if (a : Attempt) (d : Destination) (h : deliver a = some d) :
     a.env .granted = true ∧ a.env .available = true ∧ a.exited = true ∧
     a.env .privateMode = false ∧ a.env .killed = false ∧ a.env .cancelled = false ∧
     d = (if a.busy then .queue else .context) := by
@@ -102,7 +103,7 @@ theorem private_history (history : List Attempt)
     simp [none, ih (fun x hx => h x (by simp [hx]))]
 
 /-- The tool remains named bash when the only interpreter is sh. -/
-inductive Interpreter | bash | sh
+@[coder_level 0] inductive Interpreter | bash | sh
   deriving DecidableEq
 
 def select (bash sh : Bool) : Option Interpreter :=

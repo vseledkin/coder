@@ -11,10 +11,14 @@ use std::{fs, io::ErrorKind, os::unix::fs::MetadataExt};
 /// Changes to transcript.json *alone* are manual edits. They must still go
 /// through validation, rollback and edit accounting in Session::prepare.
 #[derive(PartialEq)]
-pub(crate) struct Revision(Vec<Option<(u64, u64, i64, i64)>>);
+pub(crate) struct Revision {
+    files: Vec<Option<(u64, u64, i64, i64)>>,
+    recovery_required: bool,
+}
 
 fn revision(dir: &Store) -> Result<Revision> {
     let mut files = Vec::new();
+    let mut recovery_required = false;
     for name in [
         ".state/meta.json",
         "config.json",
@@ -23,12 +27,18 @@ fn revision(dir: &Store) -> Result<Revision> {
         PENDING,
     ] {
         files.push(match fs::symlink_metadata(dir.0.join(name)) {
-            Ok(m) => Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec())),
+            Ok(m) => {
+                recovery_required |= matches!(name, STATE | PENDING);
+                Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
+            }
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         });
     }
-    Ok(Revision(files))
+    Ok(Revision {
+        files,
+        recovery_required,
+    })
 }
 
 pub(crate) enum Refresh {
@@ -68,14 +78,19 @@ impl Session {
             Err(fs::TryLockError::Error(e)) => return Err(e.into()),
             Ok(()) => (),
         }
-        let path = fs::metadata(self.dir.0.join(".state/session.lock"))
+        self.check_lock()?;
+        Ok(true)
+    }
+
+    pub(super) fn check_lock(&self) -> Result<()> {
+        let path = fs::symlink_metadata(self.dir.0.join(".state/session.lock"))
             .context("This session was removed while the prompt was open")?;
         let held = self.lock.file().metadata()?;
         ensure!(
             (path.dev(), path.ino()) == (held.dev(), held.ino()),
             "Session lock was replaced"
         );
-        Ok(true)
+        Ok(())
     }
 
     /// Load completed turns, pending tool results and usage as a single unit.
@@ -101,17 +116,36 @@ impl Session {
         // through the same guarded reload as an idle edit.
         if let Some(before) = before
             && revision(&self.dir)? == before
+            // A failed turn can predate both snapshots. Recover its charge and
+            // transcript before another input advances the generation or a
+            // summary replaces the last billing ID.
+            && !before.recovery_required
+            && !self.checkpoint_failed
+            && self.published.is_none()
             // Equal-length edits can share an mtime. Compare against the last
             // load or write, not a snapshot taken after the previous turn.
             && super::stored_prompt(&self.dir)?.as_deref().map(super::prompt_hash) == self.prompt_hash
             // A temporary --model can legitimately use a different window.
             && (self.run_options.model.is_some()
                 || saved["context_window"] == self.record.config["context_window"])
-            && ["progress_updates", "status_line", "compaction", "pricing_per_token"]
+            // Compare the same effective value that open_locked inherits.
+            // Otherwise a missing saved setting can force a reload on every
+            // Enter, invalidating even a newly drawn completion badge.
+            && saved.get("compaction").or_else(|| settings.get("compaction").filter(|v| !v.is_null()))
+                == self.record.config.get("compaction")
+            && ["progress_updates", "status_line", "pricing_per_token"]
             .iter()
             .all(|key| saved.get(key) == self.record.config.get(key))
         {
             let info = session_json(&self.dir, "session.json", Value::Null)?;
+            // A rename need not force a reload, so revision excludes session.json.
+            // Check its identity even when the other files are unchanged.
+            ensure!(
+                info["id"].as_str() == Some(self.record.id.as_str())
+                    && info["cwd"].as_str().map(std::path::Path::new)
+                        == Some(self.record.cwd.as_path()),
+                "Session identity changed"
+            );
             if let Some(title) = info["title"].as_str() {
                 self.record.title = title.to_owned();
             }

@@ -6,6 +6,11 @@ Use `coder -p` for one task, `-p -` to read from stdin, and `--json` for newline
 
 ## Run a task or manage saved conversations
 
+`--print` (also `-p` or `--prompt`) runs one task instead of opening chat.
+Use `--print -` to read the task from standard input. This can make paid
+requests. To find a saved conversation without contacting a provider, run
+`coder sessions list`.
+
 Replace the sample ID with one from `coder sessions`. Run the examples individually. The removal command moves the selected conversation to trash.
 
 ```sh
@@ -77,7 +82,13 @@ before cancellation takes effect.
 
 ## Control retries and backoff
 
-Transient HTTP and network errors retry with backoff. Explicit quota
+A failed model request can still cost money. If an ordinary session HTTP
+request fails with a recognized usage report, Coder counts the call toward
+the session and any active goal. It stops instead of retrying, even if the
+server sends `Retry-After`. Check `/usage` before starting another turn.
+A missing report does not tell you whether the provider billed the request.
+
+Without a report, transient HTTP and network errors retry with backoff. Explicit quota
 errors such as `insufficient_quota` and `quota_exceeded` end the request
 immediately, even on HTTP 429 or 503. Provider errors include the host,
 status and a short service message when available. Coder filters the
@@ -93,7 +104,10 @@ at most four idle intervals without progress.
 network connection can restart the request cycle with increasing waits
 up to 60 seconds. Set `unbounded_connection_retries` to `false` to bound
 reconnection attempts. Set both retry counts to zero as well to disable
-transient retries. A failed WebSocket can still fall back to HTTP.
+transient retries. If a [live steering](terminal.md#steer-a-live-response)
+connection drops without a recognized usage report, Coder can still switch
+to HTTP without waiting. Look for `WebSocket unavailable. Continuing over
+HTTP with follow-ups between steps.`
 
 New sessions inherit retry preferences. Changing the home configuration
 leaves earlier sessions on their saved settings or runtime defaults.

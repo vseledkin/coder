@@ -1,30 +1,31 @@
+import Coder.System.Levels
 /- The standalone runner must take the lock before it attempts to load
    metadata. A failed load can write a diagnostic, never a new transcript. -/
 namespace Coder.Startup
 
-inductive Result | accepted | invalid | busy
+@[coder_level 0] inductive Result | accepted | invalid | busy
   deriving DecidableEq
 
-def openTask (busy valid : Bool) : Result :=
+@[coder_level 1] def openTask (busy valid : Bool) : Result :=
   if busy then .busy else if valid then .accepted else .invalid
 
-structure Disk (α : Type) where
+@[coder_level 1] structure Disk (α : Type) where
   data : α
   diagnostic : Bool
 
 -- The caller supplies the saved contents and the proposed next state.
-def commit (d : Disk α) (next : α) : Result → Disk α
+@[coder_level 1] def commit (d : Disk α) (next : α) : Result → Disk α
   | .busy => d
   | .invalid => {d with diagnostic := true}
   | .accepted => {d with data := next}
 
-theorem busy_untouched (d : Disk α) (next : α) (valid : Bool) :
+@[coder_level 1] theorem busy_untouched (d : Disk α) (next : α) (valid : Bool) :
     commit d next (openTask true valid) = d := rfl
 
-theorem diagnostic_only (d : Disk α) (next : α) :
+@[coder_level 1] theorem diagnostic_only (d : Disk α) (next : α) :
     commit d next (openTask false false) = {d with diagnostic := true} := rfl
 
-theorem failed_attempts_preserve (d : Disk α) (attempts : List (Result × α))
+@[coder_level 1] theorem failed_attempts_preserve (d : Disk α) (attempts : List (Result × α))
     (h : ∀ a ∈ attempts, a.1 ≠ .accepted) :
     (attempts.foldl (fun old a => commit old a.2 a.1) d).data = d.data := by
   induction attempts generalizing d with
@@ -37,35 +38,35 @@ theorem failed_attempts_preserve (d : Disk α) (attempts : List (Result × α))
 
 -- While the foreground session is locked, refresh shares ownership. A
 -- descriptor inherited by an unrelated child is never a session owner.
-structure Lease where
+@[coder_level 1] structure Lease where
   owners : Nat
   copies : Nat
   held : Bool
 
-def beginLease (owners copies : Nat) : Lease :=
+@[coder_level 1] def beginLease (owners copies : Nat) : Lease :=
   ⟨owners, copies, decide (0 < owners)⟩
 
-inductive Action | share | release | inherit | closeCopy
+@[coder_level 0] inductive Action | share | release | inherit | closeCopy
 
-def step (s : Lease) : Action → Lease
+@[coder_level 1] def step (s : Lease) : Action → Lease
   | .share => if s.held then {s with owners := s.owners + 1} else s
   | .release => ⟨s.owners - 1, s.copies, if s.owners ≤ 1 then false else s.held⟩
   | .inherit => {s with copies := s.copies + 1}
   | .closeCopy => {s with copies := s.copies - 1}
 
-def valid (s : Lease) := s.held = decide (0 < s.owners)
+@[coder_invariant, coder_level 1] def valid (s : Lease) := s.held = decide (0 < s.owners)
 
-theorem preserves (s : Lease) (a : Action) (h : valid s) : valid (step s a) := by
+@[coder_level 1] theorem preserves (s : Lease) (a : Action) (h : valid s) : valid (step s a) := by
   cases a <;> unfold valid at h ⊢ <;> simp [step] <;> grind
 
-theorem valid_history (n k : Nat) (es : List Action) :
+@[coder_level 1] theorem valid_history (n k : Nat) (es : List Action) :
     valid (es.foldl step (beginLease n k)) := by
   suffices ∀ s, valid s → valid (es.foldl step s) from this _ rfl
   induction es with
   | nil => exact fun _ h => h
   | cons a es ih => exact fun s h => ih _ (preserves s a h)
 
-theorem released (n k : Nat) :
+@[coder_level 1] theorem released (n k : Nat) :
     (List.replicate n Action.release).foldl step (beginLease n k) = beginLease 0 k := by
   induction n with
   | zero => rfl
@@ -75,48 +76,48 @@ theorem released (n k : Nat) :
       cases n <;> simp [step, beginLease]
     rw [eq, ih]
 
-theorem refresh (s : Lease) (h : s.held = true) (v : valid s) :
+@[coder_level 1] theorem refresh (s : Lease) (h : s.held = true) (v : valid s) :
     step (step s .share) .release = s := by
   unfold valid at v
   have pos : 0 < s.owners := by grind
   simp [step, h, Nat.ne_of_gt pos]
   rw [← h]
 
-def available (s : Lease) := !s.held
+@[coder_level 0] def available (s : Lease) := !s.held
 
-def moveToTrash (busy confirmed : Bool) :=
+@[coder_level 1] def moveToTrash (busy confirmed : Bool) :=
   confirmed && match openTask busy true with
     | .accepted => true
     | _ => false
 
-theorem only_confirmed (busy confirmed : Bool) :
+@[coder_level 1] theorem only_confirmed (busy confirmed : Bool) :
     moveToTrash busy confirmed = true ↔ busy = false ∧ confirmed = true := by
   cases busy <;> cases confirmed <;> decide
 
 -- Failure accounting begins only after acquiring the lease and loading
 -- prior state. A diagnostic on its own cannot stand in for the first input.
-structure Task where
+@[coder_level 1] structure Task where
   crashes : Nat := 0
   diagnostic : Bool := false
   transcript : Bool := false
   deriving DecidableEq
 
-inductive Attempt | busy | unreadable | failed | completed deriving DecidableEq
+@[coder_level 0] inductive Attempt | busy | unreadable | failed | completed deriving DecidableEq
 
-def attempt (s : Task) : Attempt → Task
+@[coder_level 1] def attempt (s : Task) : Attempt → Task
   | .busy => s
   | .unreadable => {s with diagnostic := true}
   | .failed => {s with diagnostic := true, crashes := s.crashes + 1}
   | .completed => {s with transcript := true}
 
-theorem only_loaded_failures (s : Task) (xs : List Attempt) :
+@[coder_level 1] theorem only_loaded_failures (s : Task) (xs : List Attempt) :
     (xs.foldl attempt s).crashes = s.crashes + xs.count .failed := by
   induction xs generalizing s with
   | nil => simp
   | cons x xs ih =>
     cases x <;> simp [ih, attempt] <;> omega
 
-theorem retry_keeps_input (s : Task) (xs : List Attempt)
+@[coder_level 1] theorem retry_keeps_input (s : Task) (xs : List Attempt)
     (h : Attempt.completed ∉ xs) :
     (xs.foldl attempt s).transcript = s.transcript := by
   induction xs generalizing s with
@@ -126,9 +127,9 @@ theorem retry_keeps_input (s : Task) (xs : List Attempt)
     rw [List.foldl_cons, ih _ h.2]
     cases x <;> simp_all [attempt]
 
-theorem busy_no_effect (s : Task) : attempt s .busy = s := rfl
+@[coder_level 1] theorem busy_no_effect (s : Task) : attempt s .busy = s := rfl
 
-def taskRuns : List (List Nat) :=
+@[coder_level 1] def taskRuns : List (List Nat) :=
   [false,true].flatMap fun structured =>
     let events := [Attempt.busy, .failed, .failed, .completed, .failed]
     let states := events.scanl attempt {}
