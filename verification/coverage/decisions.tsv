@@ -2718,7 +2718,9 @@ Coder.System.ActiveReplay.Witness.segment	L3	definition	mixed	Constructs a physi
 Coder.System.ActiveReplay.Witness.start	L3	definition	mixed	Executes the launch through window actions and accounted lifecycle authorization.
 Coder.System.ActiveReplay.Witness.witness	L3	theorem	mixed	Proves legal delivery, billing and budget-dependent readmission, not the Full graph or transport replay.
 Coder.System.ActiveReplay.beginState	L3	definition	mixed	Runs goal replacement and first paid window against the accounted lifecycle.
-Coder.System.ActiveReplay.context	L0	definition	mixed	Calculates before and after token estimates by fixed text lengths and rounding.
+Coder.System.ActiveReplay.chars	L0	definition	integration	Sums character counts of supplied text fragments without pricing or a state transition.
+Coder.System.ActiveReplay.chars_join	L0	theorem	integration	Proves that counting fragments preserves the character length of their concatenation.
+Coder.System.ActiveReplay.context	L0	definition	integration	Combines fragment lengths before rounding the same before and after token estimates.
 Coder.System.ActiveReplay.first	L0	definition	mixed	Instantiates the receipt calculation with the first measured input and quote.
 Coder.System.ActiveReplay.last	L0	definition	mixed	Instantiates the receipt calculation with final reply counts and quote.
 Coder.System.ActiveReplay.main	L1	definition	mixed	Constructs one job with the next local turn key, without checking admission.

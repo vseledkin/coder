@@ -30,18 +30,40 @@ open Session (Receipt)
   [s.localState.issued,b.calls,contextInput,b.input,b.cached,writes,b.output,
    Lifecycle.used s.localState,b.cost / 1000,b.extra / 1000]
 
--- chars counts string values, not JSON syntax. Reuse the first main
--- request's measured context and subtract only the removed item tokens.
+-- Reducing String.length on the entire prompt in the kernel is expensive.
+-- Count short fragments, then round only after combining the character counts.
+@[coder_level 0] def chars (parts : List String) : Nat :=
+  (parts.map String.length).sum
+
+@[coder_level 0] theorem chars_join (parts : List String) :
+    chars parts = (String.join parts).length := String.length_join.symm
+
+-- Count string values, excluding JSON syntax. Reuse the first main request's
+-- measured context and subtract only the removed item tokens.
 @[coder_level 0] def context (budget room : Nat) : Nat × Nat :=
   let allowance := fun n => s!"Token budget: {budget}; remaining: {n}."
-  let prompt := "Pursue this session goal: verify the ledger\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status. " ++ allowance budget
-  let note := "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. " ++ allowance room
-  let replacement := "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Current Task (Early Messages)\nledger checkpoint\n</summary>"
+  let prompt := chars [
+    "Pursue this session goal: verify the ledger\n\n",
+    "Keep the full objective intact. Verify each requirement against ",
+    "current evidence before calling update_goal with status complete. ",
+    "Report concrete progress; unfinished work continues automatically. ",
+    "Use get_goal after compaction. Only use blocked after the same ",
+    "unavoidable blocker persists for three consecutive goal turns. ",
+    "Explain the outcome before updating status. ", allowance budget]
+  let note := chars [
+    "[harness] Goal turn 2. Continue the user's active goal. ",
+    "Recover the objective with get_goal if needed. ",
+    "Take the next concrete step, verify results and use update_goal ",
+    "when complete or genuinely blocked. ", allowance room]
+  let replacement := chars [
+    "The conversation history before this point was compacted ",
+    "into the following summary:\n\n<summary>\n",
+    "## Current Task (Early Messages)\nledger checkpoint\n</summary>"]
   let tokens := fun n : Nat => (n + 3) / 4
-  let tail := "messageassistantoutput_textfirst section checkedmessagedeveloperinput_text".length + note.length
+  let tail := "messageassistantoutput_textfirst section checkedmessagedeveloperinput_text".length + note
   let base := "messageuserinput_text".length + tail
   let before := first.call.input + tokens tail
-  let removed := tokens (base + prompt.length) - tokens (base + replacement.length)
+  let removed := tokens (base + prompt) - tokens (base + replacement)
   (before,before - removed)
 
 @[coder_level 0] def prices (r : Receipt) := [r.call.quote / 1000,r.charge.getD 0 / 1000]

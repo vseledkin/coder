@@ -50,13 +50,14 @@ jobs:
 
   conformance:
     name: Rust conformance and mutation checks
-    # Include the macOS clipboard case in the platform-specific test plan.
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: macos-15 # Include the platform-specific clipboard test.
+    timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: "1.100.1"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "3" # Limit concurrent terminal sessions.
+      CODER_VERIFY_JOBS: "3" # Each mutation starts its own Lean process.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,7 +97,6 @@ jobs:
           fi | tee -a "$GITHUB_STEP_SUMMARY"
           log="$RUNNER_TEMP/conformance.log"
           make lean-verify-implementation-conform-to-model | tee "$log"
-          # Surface the checked counts and one failed prediction from check.sh.
           {
             grep '^Lean matched .* OpenAI API profiles' "$log"
             grep '^Lean checked .* Rust results,' "$log"
